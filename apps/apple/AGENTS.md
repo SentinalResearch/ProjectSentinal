@@ -44,6 +44,22 @@ rules (fixtures, contract tests) in its own commit, and only then use it here.
   A new target (widget, extension) does need a project edit: keep the IDs
   24 hex characters and build both schemes afterwards.
 
+## 3a. Design rules
+
+The apps follow `sentinal-brand-package/BRAND.md` and sentinalresearch.com,
+through `SentinalUI/Theme.swift` and `Components.swift`. Use those; do not
+use system colours, rounded cards or SF fonts in content.
+
+- Dark is the default; light and "match system" are the owner's choice.
+- Blue (`Theme.accent` / `accentText`) is for one thing per view: the
+  headline's key phrase, the time left, the primary button.
+- Archivo (`Theme.ui`) for words; JetBrains Mono (`Theme.mono`) for labels,
+  numbers, paths and meta lines. Fixed units: `3h25m`, `40m left`
+  (`compactUnits`).
+- Square corners. Sections start with a heavy rule (`RuledSection`), rows
+  are split by 1 px lines (`RowRule`). No boxes, shadows or gradients.
+- A state is always a colour plus a word (`StateTag`, `Theme.color/fill`).
+
 ## 4. Testing
 
 - `cd SentinalKit && xcodebuild test -scheme SentinalKit-Package -destination 'platform=macOS'`
@@ -55,8 +71,7 @@ rules (fixtures, contract tests) in its own commit, and only then use it here.
   fix the Swift types, never the fixture.
 - Look at UI changes with
   `Sentinal.app/Contents/MacOS/Sentinal --mock --snapshot <dir>` and read
-  the PNGs. It needs no Screen Recording permission. The off-screen sidebar
-  looks wrong (no translucent material); the rest is exact.
+  the PNGs (light and dark). It needs no Screen Recording permission.
 - Before saying you are done: build both schemes, run the tests, and report
   what you checked and what you did not.
 
@@ -85,6 +100,9 @@ Each item is one change. Tick it here when done.
 - [x] A0 Prototype: shared package, Mac window + menu bar, iPhone app,
       password and token-file sign-in, Keychain, live WebSocket with
       reconnect, run cards, mock mode, `--snapshot`, tests against fixtures.
+- [x] A0.1 Brand pass: the website's look (Archivo + JetBrains Mono, one
+      blue phrase, Swiss rules, brand state colours, the slash + dot mark
+      in the sidebar and menu bar), dark default with a light option.
 - [ ] A1 Run the iPhone app in a simulator with `--mock` and against a dev
       daemon; fix what is wrong. (Not done in A0: the simulator's disk was full.)
 - [ ] A2 Look at the real menu bar item and the window on screen; tune the

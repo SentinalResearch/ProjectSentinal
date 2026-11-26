@@ -13,7 +13,9 @@ let package = Package(
     ],
     targets: [
         .target(name: "SentinalKit"),
-        .target(name: "SentinalUI", dependencies: ["SentinalKit"]),
+        // Fonts/ holds the brand's Archivo and JetBrains Mono (SIL Open Font
+        // License, texts alongside), copied from the brand package.
+        .target(name: "SentinalUI", dependencies: ["SentinalKit"], resources: [.copy("Fonts")]),
         // `Fixtures/` links to the daemon's own contract fixtures in
         // `crates/protocol/tests/fixtures/`, so the Swift types cannot drift.
         .testTarget(

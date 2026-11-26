@@ -1,9 +1,10 @@
 import SentinalKit
 import SwiftUI
 
-/// One run (`sentinal watch --group`) as a card, like the web's `RunCards`
+/// One run (`sentinal watch --group`) as a block, like the web's `RunCards`
 /// and a future Live Activity: the lead's progress, what each live part is
-/// doing, time left, and which parts failed.
+/// doing, time left, and which parts failed. Swiss: a heavy rule on top,
+/// no box.
 public struct RunCardView: View {
     let run: RunGroup
     var compact = false
@@ -16,54 +17,73 @@ public struct RunCardView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 6 : 10) {
-            header
+        VStack(alignment: .leading, spacing: 0) {
+            Rectangle().fill(Theme.color(run.tone)).frame(height: 2)
+            header.padding(.top, compact ? 8 : 12)
             if let percent = run.percent {
-                Bar(percent: percent, color: Theme.color(run.tone), height: compact ? 4 : 6)
+                Bar(percent: percent, color: Theme.color(run.tone), height: compact ? 3 : 4)
+                    .padding(.top, compact ? 8 : 12)
             }
-            Text(run.summaryText)
-                .font(compact ? .caption : .subheadline)
-                .foregroundStyle(.secondary)
-            if !run.live.isEmpty {
-                VStack(alignment: .leading, spacing: compact ? 4 : 8) {
-                    ForEach(run.live) { member in
-                        MemberRow(member: member, compact: compact)
-                            .contentShape(Rectangle())
-                            .onTapGesture { open(member.id) }
-                    }
+            Text(compactUnits(run.summaryText))
+                .font(Theme.mono(compact ? 11 : 12))
+                .foregroundStyle(Theme.text2)
+                .padding(.top, compact ? 6 : 10)
+                .padding(.bottom, compact ? 6 : 10)
+            ForEach(run.live) { member in
+                RowRule()
+                Button { open(member.id) } label: {
+                    MemberRow(member: member, compact: compact).contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
             ForEach(run.failedParts) { member in
+                RowRule()
                 Button { open(member.id) } label: {
-                    Label("Failed · \(member.label)", systemImage: "xmark.octagon.fill")
-                        .font(compact ? .caption : .subheadline)
-                        .foregroundStyle(.red)
+                    HStack(spacing: 8) {
+                        StateTag(state: .failed)
+                        Text(member.label).font(Theme.ui(compact ? 12 : 14)).foregroundStyle(Theme.color(SessionState.failed))
+                        Spacer()
+                    }
+                    .padding(.vertical, compact ? 6 : 9)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .cardStyle()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Run \(run.name), \(run.summaryText)")
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
-            StateDot(color: Theme.color(run.tone))
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
             Button {
                 if let lead = run.lead { open(lead.id) }
             } label: {
-                Text(run.name).font(compact ? .subheadline.weight(.semibold) : .headline)
+                Text(run.name)
+                    .font(Theme.ui(compact ? 15 : 22, .heavy))
+                    .tracking(compact ? -0.2 : -0.6)
+                    .foregroundStyle(Theme.text1)
+                    .lineLimit(1)
             }
             .buttonStyle(.plain)
             .disabled(run.lead == nil)
+            StateTag(state: Theme.state(run.tone), text: toneWord)
             Spacer()
             if let percent = run.percent {
                 Text("\(percent)%")
-                    .font(compact ? .subheadline.weight(.semibold) : .headline)
-                    .monospacedDigit()
+                    .font(Theme.mono(compact ? 15 : 24, bold: true))
+                    .foregroundStyle(Theme.text1)
             }
+        }
+    }
+
+    private var toneWord: String {
+        switch run.tone {
+        case .failed: return "\(run.failed) failed"
+        case .waiting: return "needs you"
+        case .running: return "running"
+        case .done: return "done"
         }
     }
 }
@@ -74,34 +94,36 @@ private struct MemberRow: View {
     let compact: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                StateDot(color: Theme.color(member.live.state))
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                StateDot(color: Theme.color(member.live.state), size: compact ? 6 : 7)
                 Text(member.label)
-                    .font(compact ? .caption : .callout)
+                    .font(Theme.ui(compact ? 12 : 14, .bold))
+                    .foregroundStyle(Theme.text1)
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 Text(facts)
-                    .font(compact ? .caption2 : .caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
+                    .font(Theme.mono(compact ? 11 : 12))
+                    .foregroundStyle(Theme.text2)
                     .lineLimit(1)
             }
             if !compact, let percent = member.live.percent {
-                Bar(percent: percent, color: Theme.color(member.live.state), height: 3)
+                Bar(percent: percent, color: Theme.color(member.live.state), height: 2)
             }
         }
+        .padding(.vertical, compact ? 6 : 9)
     }
 
     private var facts: String {
         let task = member.live.session.agentState?.task
-        return [
-            member.live.percent.map { "\($0)%" },
+        return compactUnits([
+            member.live.percent.map { "\($0) %" },
             member.live.state == .waiting ? "needs you" : nil,
             estimateShort(member.live.session.estimate),
             task == member.label ? nil : task,
         ]
         .compactMap { $0 }
-        .joined(separator: " · ")
+        .joined(separator: " · "))
+
     }
 }

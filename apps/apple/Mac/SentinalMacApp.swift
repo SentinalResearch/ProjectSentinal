@@ -6,8 +6,10 @@ import SwiftUI
 @main
 struct SentinalMacApp: App {
     @State private var model: AppModel
+    @AppStorage(AppearanceChoice.storageKey) private var appearance = AppearanceChoice.dark.rawValue
 
     init() {
+        Theme.registerFonts()
         let model = AppModel()
         _model = State(initialValue: model)
         Snapshot.runIfAsked(model: model)
@@ -16,12 +18,14 @@ struct SentinalMacApp: App {
     var body: some Scene {
         Window("Sentinal", id: "main") {
             MacMainView(model: model)
-                .frame(minWidth: 760, minHeight: 520)
+                .frame(minWidth: 820, minHeight: 560)
+                .sentinalAppearance(appearance)
         }
-        .defaultSize(width: 1080, height: 720)
+        .defaultSize(width: 1180, height: 780)
 
         MenuBarExtra {
             MenuBarContent(model: model)
+                .sentinalAppearance(appearance)
         } label: {
             MenuBarLabel(model: model)
         }
@@ -29,16 +33,16 @@ struct SentinalMacApp: App {
     }
 }
 
-/// The menu bar title: an icon plus "2 running · 1 needs you · 4 m left".
+/// The menu bar title: the Sentinal mark plus "2 running · 1 needs you · 4 m left".
 struct MenuBarLabel: View {
     let model: AppModel
 
     var body: some View {
         let summary = model.store.summary
         HStack(spacing: 4) {
-            Image(systemName: summary.needsOwner > 0 ? "exclamationmark.circle.fill" : "dot.radiowaves.left.and.right")
+            Image(nsImage: MenuBarMark.image)
             if model.mode != .signedOut && summary.text != "All quiet" {
-                Text(summary.text).monospacedDigit()
+                Text(compactUnits(summary.text)).monospacedDigit()
             }
         }
     }

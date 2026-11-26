@@ -24,7 +24,8 @@ enum Snapshot {
                     await render(MacMainView(model: model, selection: .session(id)), size: CGSize(width: 1180, height: 760),
                                  appearance: appearance, to: file("mac-session"))
                 }
-                await render(MenuBarContent(model: model), size: CGSize(width: 360, height: 600), appearance: appearance, to: file("mac-menubar"))
+                await render(MenuBarContent(model: model), size: CGSize(width: 370, height: 620), appearance: appearance, to: file("mac-menubar"))
+                await render(SignInView(model: model), size: CGSize(width: 900, height: 760), appearance: appearance, to: file("mac-signin"))
             }
             print("Sentinal: snapshots written to \(directory.path)")
             NSApplication.shared.terminate(nil)
@@ -40,7 +41,8 @@ enum Snapshot {
         // An off-screen window draws no background of its own, so give one.
         let host = NSHostingView(rootView: view
             .frame(width: size.width, height: size.height)
-            .background(Color(nsColor: .windowBackgroundColor)))
+            .background(Theme.bg0)
+            .environment(\.colorScheme, appearance == .darkAqua ? .dark : .light))
         host.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: appearance)

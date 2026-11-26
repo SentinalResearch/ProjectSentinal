@@ -13,17 +13,22 @@ cards, the same cards a Live Activity will show later. Read-only for now.
 
 Rules for anyone (or any AI agent) continuing this work: [AGENTS.md](AGENTS.md).
 
-| Overview (sample data) | Menu bar (sample data, dark) |
-| --- | --- |
-| ![Mac overview](docs/mac-window.png) | ![Menu bar](docs/mac-menubar-dark.png) |
+The look follows the Sentinal brand (`sentinal-brand-package/BRAND.md`) and
+sentinalresearch.com: dark first, Archivo headlines with one blue phrase,
+JetBrains Mono for labels and numbers, square corners, heavy rules instead
+of boxes, and state colours that always carry a label. Light and "match
+system" are in the toolbar.
 
-| One Session (dark) | Live daemon on 127.0.0.1 |
+| Overview (sample data) | Menu bar panel |
 | --- | --- |
-| ![Session](docs/mac-session-dark.png) | ![Live](docs/mac-window-live.png) |
+| ![Mac overview](docs/mac-window-dark.png) | ![Menu bar](docs/mac-menubar-dark.png) |
 
-These are the app's own off-screen renders (`--snapshot`, below). Off-screen,
-the sidebar's translucent material is not drawn, so the sidebar's dots and
-selected row look wrong there; the content area is exact.
+| One Session | Sign in |
+| --- | --- |
+| ![Session](docs/mac-session-dark.png) | ![Sign in](docs/mac-signin-dark.png) |
+
+Light versions sit beside them in `docs/` (`mac-window.png`, …). These are
+the app's own renders (`--snapshot`, below).
 
 ## Build and run
 
@@ -70,7 +75,7 @@ run on a real iPhone, pick your team in the target's Signing settings.
 | `--mock` or `SENTINAL_MOCK=1` | Sample data, no daemon. |
 | `--daemon http://127.0.0.1:7420` | Sign in with this Mac's CLI token file. |
 | `SENTINAL_CONFIG_DIR=<dir>` | Read the token from `<dir>/token`, e.g. a dev daemon's. |
-| `--snapshot <dir>` | Render the window, one Session and the menu bar panel to PNGs in light and dark, then quit. Needs no Screen Recording permission. |
+| `--snapshot <dir>` | Render the window, one Session, the menu bar panel and sign-in to PNGs in light and dark, then quit. Needs no Screen Recording permission. |
 
 Example against an isolated dev daemon (`just dev` keeps its config in
 `~/.local/share/sentinal-dev/config`):
@@ -134,7 +139,8 @@ apps/apple/
   iOS/                   iPhone/iPad app: navigation stack
   SentinalKit/           Swift package shared by both apps
     Sources/SentinalKit/ wire types, auth, Keychain, live + mock feeds, store, runs
-    Sources/SentinalUI/  SwiftUI views both apps use, AppModel, sign-in
+    Sources/SentinalUI/  SwiftUI views both apps use, AppModel, sign-in, the
+                         brand (Theme, Components) and its fonts (Fonts/, OFL)
     Tests/               decoding against the contract fixtures, runs, wording
   docs/                  screenshots
 ```
@@ -163,7 +169,7 @@ it can read the CLI's token file; see AGENTS.md before shipping.
 - 11 package tests pass, including decoding every daemon message fixture.
 - Mac app with `--mock`: window, Session details and menu bar panel render
   with live-ticking sample data (screenshots above).
-- Mac app against a real isolated daemon on 127.0.0.1 (`sentinald` from this
+- Mac app (first design) against a real isolated daemon on 127.0.0.1 (`sentinald` from this
   repo, its own data folder): the token file sign-in worked, and password
   login returned a token (checked with curl). Four grouped Sessions made with
   `sentinal watch --group` showed as one run card, with real estimates
@@ -174,7 +180,7 @@ Not checked yet:
 - The iPhone app has not been run. The simulator could not install it on the
   machine it was built on because the disk holding the simulators was full.
   The build succeeds.
-- The real menu bar item and the window's sidebar were not looked at on
-  screen. Only the off-screen renders were checked.
+- The real menu bar item was not looked at on screen; only the off-screen
+  renders were checked.
 - Sign-in through the app's own password form (the same call as the curl
   check) and the Keychain round trip were not clicked through by hand.
