@@ -18,6 +18,13 @@ public enum ConnectionState: Sendable, Equatable {
 public final class SessionStore {
     public private(set) var sessions: [SessionID: LiveSession] = [:]
     public private(set) var machine: Machine?
+    /// The latest pushed reading of the Machine's resources.
+    public private(set) var metrics: MachineMetrics?
+    /// Each Session's latest Command (`COMMAND_UPDATED`).
+    public private(set) var commands: [SessionID: Command] = [:]
+    /// Each Session's recent Events, oldest first, at most `eventLimit`.
+    public private(set) var events: [SessionID: [Event]] = [:]
+    static let eventLimit = 200
     public var connection: ConnectionState = .idle
     /// The latest `ERROR` message from the daemon.
     public private(set) var lastError: String?
@@ -51,9 +58,15 @@ public final class SessionStore {
             applyEvent(event)
         case .events(let events):
             for event in events.sorted(by: { $0.id < $1.id }) { applyEvent(event) }
+        case .commandUpdated(let command):
+            if let current = commands[command.sessionId], current.id > command.id { break }
+            commands[command.sessionId] = command
+        case .machineMetrics(let metrics):
+            self.metrics = metrics
         case .error(let message):
             lastError = message
-        case .other:
+        case .history, .recipes, .chat, .machineDetails, .other:
+            // Replies to one screen's request; the screen keeps them.
             return
         }
         updatedAt = Date()
@@ -63,12 +76,21 @@ public final class SessionStore {
     public func reset() {
         sessions = [:]
         machine = nil
+        metrics = nil
+        commands = [:]
+        events = [:]
         lastError = nil
         updatedAt = nil
         connection = .idle
     }
 
     private func applyEvent(_ event: Event) {
+        var list = events[event.sessionId] ?? []
+        if !list.contains(where: { $0.id == event.id }) {
+            list.append(event)
+            if list.count > Self.eventLimit { list.removeFirst(list.count - Self.eventLimit) }
+            events[event.sessionId] = list
+        }
         guard var live = sessions[event.sessionId] else { return }
         switch event.kind {
         case .progressUpdated(let progress): live.progress = progress
@@ -89,6 +111,17 @@ public final class SessionStore {
                 let ra = rank(a.state), rb = rank(b.state)
                 return ra != rb ? ra < rb : a.session.updatedAt > b.session.updatedAt
             }
+    }
+
+    /// Hidden (dismissed) Sessions, newest first, as the web's Hidden page.
+    public var hidden: [LiveSession] {
+        sessions.values.filter { $0.session.dismissedAt != nil }
+            .sorted { ($0.session.dismissedAt ?? 0) > ($1.session.dismissedAt ?? 0) }
+    }
+
+    /// Ungrouped Sessions whose Command finished, for the dashboard's Done list.
+    public var done: [LiveSession] {
+        ungrouped.filter { $0.state == .completed || $0.state == .interrupted }
     }
 
     /// Visible Sessions that are not part of a run.

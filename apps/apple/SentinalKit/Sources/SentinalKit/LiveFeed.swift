@@ -6,6 +6,16 @@ import Foundation
 public protocol SessionFeed: AnyObject {
     func start()
     func stop()
+    /// Sends one request and returns the message that answers it
+    /// (`ClientRequest.isAnswered(by:)`); an `ERROR` reply throws.
+    func request(_ request: ClientRequest) async throws -> DaemonMessage
+}
+
+/// Why a request got no answer.
+public struct FeedError: Error, Sendable, LocalizedError, Equatable {
+    public var message: String
+    public init(_ message: String) { self.message = message }
+    public var errorDescription: String? { message }
 }
 
 /// The daemon's WebSocket (`/api/v1/ws`), kept open: it asks for the
@@ -18,6 +28,8 @@ public final class LiveFeed: SessionFeed {
     private let urlSession: URLSession
     private var task: URLSessionWebSocketTask?
     private var loop: Task<Void, Never>?
+    private var pending: [(id: Int, request: ClientRequest, reply: CheckedContinuation<DaemonMessage, Error>)] = []
+    private var nextPending = 0
     /// Called when the daemon rejects the token, so the app can sign out.
     public var onUnauthorized: (() -> Void)?
 
@@ -32,7 +44,48 @@ public final class LiveFeed: SessionFeed {
         loop = Task { [weak self] in await self?.run() }
     }
 
+    public func request(_ request: ClientRequest) async throws -> DaemonMessage {
+        guard let task, store.connection == .connected else {
+            throw FeedError("Not connected to the daemon.")
+        }
+        nextPending += 1
+        let id = nextPending
+        let frame = try request.frame()
+        let reply: DaemonMessage = try await withCheckedThrowingContinuation { continuation in
+            pending.append((id, request, continuation))
+            task.send(.string(frame)) { [weak self] error in
+                guard let error else { return }
+                Task { @MainActor in self?.finish(id, with: .failure(error)) }
+            }
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(15))
+                self?.finish(id, with: .failure(FeedError("The daemon did not answer in time.")))
+            }
+        }
+        if case .error(let message) = reply { throw FeedError(message) }
+        return reply
+    }
+
+    private func finish(_ id: Int, with result: Result<DaemonMessage, Error>) {
+        guard let index = pending.firstIndex(where: { $0.id == id }) else { return }
+        let entry = pending.remove(at: index)
+        entry.reply.resume(with: result)
+    }
+
+    /// Hands a frame to the oldest request it answers.
+    private func answer(_ message: DaemonMessage) {
+        if let entry = pending.first(where: { $0.request.isAnswered(by: message) }) {
+            finish(entry.id, with: .success(message))
+        }
+    }
+
+    private func failPending(_ reason: String) {
+        for entry in pending { entry.reply.resume(throwing: FeedError(reason)) }
+        pending = []
+    }
+
     public func stop() {
+        failPending("Signed out.")
         loop?.cancel()
         loop = nil
         task?.cancel(with: .goingAway, reason: nil)
@@ -69,7 +122,10 @@ public final class LiveFeed: SessionFeed {
         let socket = urlSession.webSocketTask(with: request)
         task = socket
         socket.resume()
-        defer { socket.cancel(with: .goingAway, reason: nil) }
+        defer {
+            socket.cancel(with: .goingAway, reason: nil)
+            failPending("The connection to the daemon dropped.")
+        }
         for request in [ClientRequest.getMachine, .listSessions, .getEvents(limit: 500)] {
             try await socket.send(.string(try request.frame()))
         }
@@ -90,6 +146,7 @@ public final class LiveFeed: SessionFeed {
             // One frame the app does not understand must not end the connection.
             if let message = try? DaemonMessage.decodeFrame(data) {
                 store.apply(message)
+                answer(message)
             }
         }
     }

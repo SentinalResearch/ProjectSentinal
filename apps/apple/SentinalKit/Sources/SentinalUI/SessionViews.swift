@@ -42,18 +42,18 @@ public struct SessionRowView: View {
 /// breadcrumb, title, state, the large progress number, metric tiles, then
 /// Health and where it runs.
 public struct SessionDetailView: View {
+    let model: AppModel
     let live: LiveSession
-    let machineName: String?
     var topInset: CGFloat = 76
 
-    public init(live: LiveSession, machineName: String? = nil, topInset: CGFloat = 76) {
+    public init(model: AppModel, live: LiveSession, topInset: CGFloat = 76) {
+        self.model = model
         self.live = live
-        self.machineName = machineName
         self.topInset = topInset
     }
 
     private var session: Session { live.session }
-    private var machine: String { machineName ?? session.machineId }
+    private var machine: String { model.store.machine?.name ?? session.machineId }
 
     public var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -64,7 +64,10 @@ public struct SessionDetailView: View {
                     tiles
                     if let prompt = live.prompt, live.state == .waiting { asks(prompt) }
                     agent
+                    if session.codingAgent != nil { ChatSection(model: model, sessionId: session.id) }
+                    CommandsSection(model: model, sessionId: session.id)
                     health
+                    EventsSection(model: model, sessionId: session.id)
                     VStack(alignment: .leading, spacing: 0) {
                         Overline("Where").padding(.bottom, 4)
                         if let group = session.group { FactRow(key: "Run") { Text(group).font(Theme.mono(12.5)) } }
@@ -113,6 +116,9 @@ public struct SessionDetailView: View {
                 if let code = session.exitCode {
                     Text("exit \(code)").font(Theme.mono(12)).foregroundStyle(code == 0 ? Theme.text2 : Theme.color(SessionState.failed))
                 }
+            }
+            if let command = model.store.commands[session.id] {
+                Text(command.text).font(Theme.mono(13)).foregroundStyle(Theme.text2).lineLimit(2)
             }
             Text(compactUnits([session.cwd, machine, elapsedText(since: session.processStartedAt ?? session.createdAt, now: now)]
                 .joined(separator: " · ")))

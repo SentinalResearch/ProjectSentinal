@@ -17,6 +17,8 @@ public final class AppModel {
 
     public private(set) var mode: Mode = .signedOut
     public let store = SessionStore()
+    /// Where the app is and how it got there.
+    public let navigator = Navigator()
     /// The address last signed in to, shown in the sign-in form.
     public var address: String
     private var feed: SessionFeed?
@@ -70,7 +72,14 @@ public final class AppModel {
     public func signOut() {
         if case .live(let url) = mode { Keychain.delete(baseURL: url) }
         stopFeed()
+        navigator.reset()
         mode = .signedOut
+    }
+
+    /// Asks the daemon (or the sample data) something and waits for the answer.
+    public func request(_ request: ClientRequest) async throws -> DaemonMessage {
+        guard let feed else { throw FeedError("Not signed in.") }
+        return try await feed.request(request)
     }
 
     /// "Sample data" or the daemon's address, for a toolbar.

@@ -3,14 +3,16 @@ import Foundation
 /// Sample Sessions that move, so the apps run without a daemon: a grouped
 /// `layout-tests` run (a lead queue, gemma and ministral parts with one
 /// failed, qwen done) and two ungrouped Sessions, one waiting on the owner.
-/// It feeds the store through `apply`, the same path as `LiveFeed`.
+/// It feeds the store through `apply`, the same path as `LiveFeed`, and
+/// answers requests from `MockSamples`.
 @MainActor
 public final class MockFeed: SessionFeed {
     private let store: SessionStore
     private var timer: Task<Void, Never>?
     private var sessions: [Session] = []
     private var progress: [SessionID: Progress] = [:]
-    private var eventID = 0
+    private var eventID = 10_000
+    private var ticks = 0
     /// Seconds between ticks; tests set 0 and call `tick()` themselves.
     private let interval: Double
 
@@ -23,8 +25,11 @@ public final class MockFeed: SessionFeed {
         let now = Timestamp(Date().timeIntervalSince1970 * 1000)
         sessions = MockFeed.sampleSessions(now: now)
         progress = MockFeed.sampleProgress
-        store.apply(.machine(Machine(id: "mock", name: "Sample Mac")))
+        store.apply(.machine(MockSamples.machine()))
         store.apply(.sessions(sessions))
+        for command in MockSamples.commands(now: now).sorted(by: { $0.id < $1.id }) { store.apply(.commandUpdated(command)) }
+        store.apply(.events(MockSamples.events(now: now)))
+        store.apply(.machineMetrics(MockSamples.metrics(now: now, tick: 0)))
         store.apply(.events(progress.sorted { $0.key < $1.key }.map { nextEvent($0.key, .progressUpdated($0.value), now) }))
         store.apply(.event(nextEvent(201, .waitingForInput(prompt: "Allow Claude to edit web/e2e/session-smoke.spec.ts?"), now)))
         store.connection = .connected
@@ -43,9 +48,37 @@ public final class MockFeed: SessionFeed {
         store.connection = .idle
     }
 
+    /// Answers a request from the samples, as the daemon would.
+    public func request(_ request: ClientRequest) async throws -> DaemonMessage {
+        let now = Timestamp(Date().timeIntervalSince1970 * 1000)
+        let reply: DaemonMessage
+        switch request {
+        case .getMachine: reply = .machine(MockSamples.machine())
+        case .listSessions: reply = .sessions(sessions)
+        case .getEvents(let sessionId, _, let limit):
+            let all = (store.events.values.flatMap { $0 }).filter { sessionId == nil || $0.sessionId == sessionId }
+            reply = .events(Array(all.sorted { $0.id < $1.id }.suffix(limit)))
+        case .getHistory(let sessionId, let limit):
+            let all = MockSamples.commands(now: now).filter { sessionId == nil || $0.sessionId == sessionId }
+            reply = .history(Array(all.sorted { $0.startedAt > $1.startedAt }.prefix(limit)))
+        case .searchCommands(let query, let limit):
+            let all = MockSamples.commands(now: now).filter { $0.text.localizedCaseInsensitiveContains(query) }
+            reply = .history(Array(all.sorted { $0.startedAt > $1.startedAt }.prefix(limit)))
+        case .listRecipes: reply = .recipes(MockSamples.recipes)
+        case .getChat(let sessionId):
+            let linked = sessionId == 201
+            reply = .chat(sessionId: sessionId, linked: linked, entries: linked ? MockSamples.chat(now: now) : [])
+        case .getMachineDetails: reply = .machineDetails(MockSamples.details(now: now))
+        }
+        store.apply(reply)
+        return reply
+    }
+
     /// Moves every running sample along by one step.
     public func tick() {
         let now = Timestamp(Date().timeIntervalSince1970 * 1000)
+        ticks += 1
+        store.apply(.machineMetrics(MockSamples.metrics(now: now, tick: ticks)))
         for index in sessions.indices where sessions[index].state == .running {
             let id = sessions[index].id
             if var counted = progress[id], let total = counted.total {
@@ -125,6 +158,13 @@ public final class MockFeed: SessionFeed {
         var training = make(202, "Qwen Training", group: nil, state: .running, startedMinutesAgo: 140, cwd: "~/Projects/TIM")
         training.estimate = ProgressEstimate(basis: .counts, confidence: .high, leftSecs: 3 * 3600 + 25 * 60, perMinute: 0.3)
 
-        return [lead, gemma1, gemma2, ministral1, ministral2, qwen, claude, training]
+        var build = make(203, "release build", group: nil, state: .completed, startedMinutesAgo: 35, cwd: "~/work/sentinal")
+        build.exitCode = 0
+
+        var site = make(204, "site tests", group: nil, state: .completed, startedMinutesAgo: 300, cwd: "~/work/site")
+        site.exitCode = 0
+        site.dismissedAt = now - 200 * minute
+
+        return [lead, gemma1, gemma2, ministral1, ministral2, qwen, claude, training, build, site]
     }
 }

@@ -13,7 +13,7 @@ public typealias SessionID = Int
 public typealias Timestamp = Int64
 
 /// A versioned wrapper around every WebSocket frame and REST reply.
-public struct Envelope<Payload: Codable & Sendable>: Codable, Sendable {
+public struct Envelope<Payload: Sendable>: Sendable {
     public var version: Int
     public var payload: Payload
 
@@ -22,6 +22,9 @@ public struct Envelope<Payload: Codable & Sendable>: Codable, Sendable {
         self.payload = payload
     }
 }
+
+extension Envelope: Decodable where Payload: Decodable {}
+extension Envelope: Encodable where Payload: Encodable {}
 
 /// Encoders and decoders set up for the daemon's JSON.
 public enum Wire {
@@ -174,12 +177,6 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
     public var updatedAt: Timestamp
 }
 
-/// One Machine running a daemon.
-public struct Machine: Codable, Sendable, Hashable {
-    public var id: String
-    public var name: String
-}
-
 /// Counted progress, from a `PROGRESS_UPDATED` Event.
 public struct Progress: Codable, Sendable, Hashable {
     public var current: Double
@@ -207,11 +204,13 @@ public struct Event: Codable, Sendable, Hashable, Identifiable {
         case progressUpdated(Progress)
         case waitingForInput(prompt: String?)
         case errorDetected(message: String)
+        case warningDetected(message: String)
+        case checkpointCreated(path: String)
         case possiblyStalled
         case other(String)
 
         private enum Keys: String, CodingKey {
-            case type, text, exitCode, current, total, unit, prompt, message
+            case type, text, exitCode, current, total, unit, prompt, message, path
         }
 
         public init(from decoder: Decoder) throws {
@@ -227,6 +226,8 @@ public struct Event: Codable, Sendable, Hashable, Identifiable {
                     unit: try c.decode(String.self, forKey: .unit)))
             case "WAITING_FOR_INPUT": self = .waitingForInput(prompt: try c.decodeIfPresent(String.self, forKey: .prompt))
             case "ERROR_DETECTED": self = .errorDetected(message: try c.decode(String.self, forKey: .message))
+            case "WARNING_DETECTED": self = .warningDetected(message: try c.decode(String.self, forKey: .message))
+            case "CHECKPOINT_CREATED": self = .checkpointCreated(path: try c.decode(String.self, forKey: .path))
             case "POSSIBLY_STALLED": self = .possiblyStalled
             default: self = .other(type)
             }
@@ -252,6 +253,12 @@ public struct Event: Codable, Sendable, Hashable, Identifiable {
             case .errorDetected(let message):
                 try c.encode("ERROR_DETECTED", forKey: .type)
                 try c.encode(message, forKey: .message)
+            case .warningDetected(let message):
+                try c.encode("WARNING_DETECTED", forKey: .type)
+                try c.encode(message, forKey: .message)
+            case .checkpointCreated(let path):
+                try c.encode("CHECKPOINT_CREATED", forKey: .type)
+                try c.encode(path, forKey: .path)
             case .possiblyStalled:
                 try c.encode("POSSIBLY_STALLED", forKey: .type)
             case .other(let type):

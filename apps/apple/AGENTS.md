@@ -103,7 +103,8 @@ pnpm -C web dev --host 127.0.0.1`). Use `SentinalUI/Theme.swift` and
 
 ## 6. Roadmap (in order)
 
-Each item is one change. Tick it here when done.
+Each item is one change. Tick it here when done. Web parity is tracked
+feature by feature in `PARITY.md`; its batches 2–6 are the order for A3–A8.
 
 - [x] A0 Prototype: shared package, Mac window + menu bar, iPhone app,
       password and token-file sign-in, Keychain, live WebSocket with
@@ -111,6 +112,10 @@ Each item is one change. Tick it here when done.
 - [x] A0.1 Design pass: the Glass look of the web app (island instead of a
       sidebar, "N need you.", glass run cards, state icons, the Session page's
       big number and tiles), Archivo + JetBrains Mono, dark by default.
+- [x] A0.2 Parity batch 1: places menu and back history, History with
+      search, Recipes (list), Machine (live resources, details), Hidden,
+      Done, and on the Session page the command, Commands, Events and agent
+      chat; a request/reply layer the mock also answers.
 - [ ] A1 Run the iPhone app in a simulator with `--mock` and against a dev
       daemon; fix what is wrong. (Not done in A0: the simulator's disk was full.)
 - [ ] A2 Look at the real menu bar item and the window on screen; tune the

@@ -106,7 +106,16 @@ public struct OverviewView: View {
         return line
     }
 
-    // MARK: Right: runs, needs you, the lane
+    // MARK: Right: runs, needs you, the lane, done
+
+    /// "CPU 45 % · RAM 19.0 / 32.0 GB · GPU 86 %", as the web's lane head.
+    private var resources: String {
+        guard let metrics = store.metrics else { return "\(store.lane.count) running here" }
+        var parts = ["CPU \(Int(metrics.cpuPercent.rounded())) %",
+                     "RAM \(bytesText(metrics.ramUsedBytes)) / \(bytesText(metrics.ramTotalBytes))"]
+        for gpu in metrics.gpus { parts.append("GPU \(Int(gpu.utilPercent.rounded())) %") }
+        return parts.joined(separator: " · ")
+    }
 
     private var main: some View {
         VStack(alignment: .leading, spacing: 34) {
@@ -132,11 +141,26 @@ public struct OverviewView: View {
             if !lane.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     SectionHead(title: store.machine?.name ?? "This Machine") {
-                        Text("\(lane.count) running here").font(Theme.mono(11.5)).foregroundStyle(Theme.text3)
+                        Text(resources).font(Theme.mono(11.5)).foregroundStyle(Theme.text3)
                     }
                     ForEach(lane) { live in
                         Button { open(live.id) } label: { LaneRow(live: live).contentShape(Rectangle()) }
                             .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            let done = store.done
+            if !done.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    SectionHead(title: "Done") {
+                        Text("\(done.count) finished").font(Theme.mono(11.5)).foregroundStyle(Theme.text3)
+                    }
+                    ForEach(done) { live in
+                        Button { open(live.id) } label: {
+                            DoneRow(live: live, command: store.commands[live.id]).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -200,6 +224,28 @@ struct NeedRow: View {
             return live.session.agentState?.task ?? "Waiting for input"
         default:
             return live.session.agentState?.detail ?? stateWord(live.state)
+        }
+    }
+}
+
+/// A finished Session: its Command and how it ended, as the web's Done list.
+struct DoneRow: View {
+    let live: LiveSession
+    let command: Command?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                StateIcon(state: live.session.exitCode.map { $0 == 0 ? .completed : .failed } ?? live.state, size: 20)
+                Text(live.name).font(Theme.ui(14.5)).foregroundStyle(Theme.text1).lineLimit(1)
+                    .frame(minWidth: 120, alignment: .leading)
+                Text(command?.text ?? live.session.cwd).font(Theme.mono(12)).foregroundStyle(Theme.text3).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text([command.map { commandFacts($0) }, command?.finishedAt.map { agoText($0) }].compactMap { $0 }.joined(separator: " · "))
+                    .font(Theme.ui(12)).foregroundStyle(Theme.text3)
+            }
+            .padding(.vertical, 12)
+            RowRule()
         }
     }
 }

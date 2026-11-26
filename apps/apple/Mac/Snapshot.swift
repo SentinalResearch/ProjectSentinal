@@ -17,13 +17,19 @@ enum Snapshot {
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             // Give the feed time to deliver the Session list.
             try? await Task.sleep(for: .seconds(3))
+            let shots: [(String, Place?)] = [
+                ("mac-window", .overview), ("mac-session", detailSession(model).map { .session($0) }),
+                ("mac-history", .history), ("mac-recipes", .recipes), ("mac-machine", .machine), ("mac-hidden", .hidden), ("mac-agent", .session(201)),
+            ]
             for (suffix, appearance) in [("", NSAppearance.Name.aqua), ("-dark", .darkAqua)] {
                 func file(_ name: String) -> URL { directory.appending(path: "\(name)\(suffix).png") }
-                await render(MacMainView(model: model), size: CGSize(width: 1280, height: 820), appearance: appearance, to: file("mac-window"))
-                if let id = detailSession(model) {
-                    await render(MacMainView(model: model, selection: id), size: CGSize(width: 1280, height: 820),
-                                 appearance: appearance, to: file("mac-session"))
+                for (name, place) in shots {
+                    guard let place else { continue }
+                    model.navigator.go(place)
+                    await render(MacMainView(model: model), size: CGSize(width: 1280, height: name == "mac-agent" || name == "mac-session" ? 1600 : 820),
+                                 appearance: appearance, to: file(name))
                 }
+                model.navigator.reset()
                 await render(MenuBarContent(model: model), size: CGSize(width: 370, height: 620), appearance: appearance, to: file("mac-menubar"))
                 await render(SignInView(model: model), size: CGSize(width: 900, height: 760), appearance: appearance, to: file("mac-signin"))
             }

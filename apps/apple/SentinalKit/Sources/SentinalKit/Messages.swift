@@ -3,18 +3,25 @@ import Foundation
 /// What the daemon sends on `/api/v1/ws` (`DaemonMessage` in
 /// `crates/protocol/src/message.rs`). Types the apps do not use yet decode as
 /// `.other`, so new daemon messages are harmless.
-public enum DaemonMessage: Codable, Sendable {
+public enum DaemonMessage: Decodable, Sendable {
     case machine(Machine)
     case sessions([Session])
     case sessionUpdated(Session)
     case sessionsDeleted([SessionID])
+    case commandUpdated(Command)
     case event(Event)
     case events([Event])
+    case history([Command])
+    case recipes([Recipe])
+    case chat(sessionId: SessionID, linked: Bool, entries: [ChatEntry])
+    case machineMetrics(MachineMetrics)
+    case machineDetails(MachineDetails)
     case error(String)
     case other(String)
 
     private enum Keys: String, CodingKey {
-        case type, machine, sessions, session, sessionIds, event, events, message
+        case type, machine, sessions, session, sessionIds, command, event, events, commands, recipes
+        case sessionId, linked, entries, metrics, details, message
     }
 
     public init(from decoder: Decoder) throws {
@@ -25,39 +32,19 @@ public enum DaemonMessage: Codable, Sendable {
         case "SESSIONS": self = .sessions(try c.decode([Session].self, forKey: .sessions))
         case "SESSION_UPDATED": self = .sessionUpdated(try c.decode(Session.self, forKey: .session))
         case "SESSIONS_DELETED": self = .sessionsDeleted(try c.decode([SessionID].self, forKey: .sessionIds))
+        case "COMMAND_UPDATED": self = .commandUpdated(try c.decode(Command.self, forKey: .command))
         case "EVENT": self = .event(try c.decode(Event.self, forKey: .event))
         case "EVENTS": self = .events(try c.decode([Event].self, forKey: .events))
+        case "HISTORY": self = .history(try c.decode([Command].self, forKey: .commands))
+        case "RECIPES": self = .recipes(try c.decode([Recipe].self, forKey: .recipes))
+        case "CHAT":
+            self = .chat(sessionId: try c.decode(SessionID.self, forKey: .sessionId),
+                         linked: try c.decode(Bool.self, forKey: .linked),
+                         entries: try c.decode([ChatEntry].self, forKey: .entries))
+        case "MACHINE_METRICS": self = .machineMetrics(try c.decode(MachineMetrics.self, forKey: .metrics))
+        case "MACHINE_DETAILS": self = .machineDetails(try c.decode(MachineDetails.self, forKey: .details))
         case "ERROR": self = .error(try c.decode(String.self, forKey: .message))
         default: self = .other(type)
-        }
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: Keys.self)
-        switch self {
-        case .machine(let machine):
-            try c.encode("MACHINE", forKey: .type)
-            try c.encode(machine, forKey: .machine)
-        case .sessions(let sessions):
-            try c.encode("SESSIONS", forKey: .type)
-            try c.encode(sessions, forKey: .sessions)
-        case .sessionUpdated(let session):
-            try c.encode("SESSION_UPDATED", forKey: .type)
-            try c.encode(session, forKey: .session)
-        case .sessionsDeleted(let ids):
-            try c.encode("SESSIONS_DELETED", forKey: .type)
-            try c.encode(ids, forKey: .sessionIds)
-        case .event(let event):
-            try c.encode("EVENT", forKey: .type)
-            try c.encode(event, forKey: .event)
-        case .events(let events):
-            try c.encode("EVENTS", forKey: .type)
-            try c.encode(events, forKey: .events)
-        case .error(let message):
-            try c.encode("ERROR", forKey: .type)
-            try c.encode(message, forKey: .message)
-        case .other(let type):
-            try c.encode(type, forKey: .type)
         }
     }
 
@@ -72,37 +59,63 @@ public enum DaemonMessage: Codable, Sendable {
 public enum ClientRequest: Encodable, Sendable, Equatable {
     case getMachine
     case listSessions
-    /// Recent Events for every Session, to seed progress after connecting.
-    case getEvents(limit: Int)
+    /// Recent Events, for one Session or all of them.
+    case getEvents(sessionId: SessionID?, after: Int?, limit: Int)
+    /// Commands, newest first, for one Session or all of them.
+    case getHistory(sessionId: SessionID?, limit: Int)
+    /// Commands whose text matches.
+    case searchCommands(query: String, limit: Int)
+    case listRecipes
+    /// An agent Session's conversation.
+    case getChat(sessionId: SessionID)
+    case getMachineDetails
 
-    private enum Keys: String, CodingKey { case type, sessionId, after, limit }
+    /// All Sessions' recent Events, to seed progress after connecting.
+    public static func getEvents(limit: Int) -> ClientRequest { .getEvents(sessionId: nil, after: nil, limit: limit) }
+
+    private enum Keys: String, CodingKey { case type, sessionId, after, limit, query }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: Keys.self)
         switch self {
         case .getMachine: try c.encode("GET_MACHINE", forKey: .type)
         case .listSessions: try c.encode("LIST_SESSIONS", forKey: .type)
-        case .getEvents(let limit):
+        case .getEvents(let sessionId, let after, let limit):
             try c.encode("GET_EVENTS", forKey: .type)
-            try c.encodeNil(forKey: .sessionId)
-            try c.encodeNil(forKey: .after)
+            try c.encode(sessionId, forKey: .sessionId)
+            try c.encode(after, forKey: .after)
             try c.encode(limit, forKey: .limit)
+        case .getHistory(let sessionId, let limit):
+            try c.encode("GET_HISTORY", forKey: .type)
+            try c.encode(sessionId, forKey: .sessionId)
+            try c.encode(limit, forKey: .limit)
+        case .searchCommands(let query, let limit):
+            try c.encode("SEARCH_COMMANDS", forKey: .type)
+            try c.encode(query, forKey: .query)
+            try c.encode(limit, forKey: .limit)
+        case .listRecipes: try c.encode("LIST_RECIPES", forKey: .type)
+        case .getChat(let sessionId):
+            try c.encode("GET_CHAT", forKey: .type)
+            try c.encode(sessionId, forKey: .sessionId)
+        case .getMachineDetails: try c.encode("GET_MACHINE_DETAILS", forKey: .type)
         }
     }
 
     /// The frame to send: `{"payload":{…},"version":1}`.
     public func frame() throws -> String {
-        let data = try Wire.encoder.encode(Envelope(AnyRequest(self)))
-        return String(decoding: data, as: UTF8.self)
+        String(decoding: try Wire.encoder.encode(Envelope(self)), as: UTF8.self)
     }
-}
 
-/// `Envelope` needs `Codable`; requests are only ever encoded.
-private struct AnyRequest: Codable, Sendable {
-    let request: ClientRequest
-    init(_ request: ClientRequest) { self.request = request }
-    init(from decoder: Decoder) throws {
-        throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "requests are not decoded"))
+    /// Which reply answers this request.
+    public func isAnswered(by message: DaemonMessage) -> Bool {
+        switch (self, message) {
+        case (_, .error): return true
+        case (.getMachine, .machine), (.listSessions, .sessions), (.getEvents, .events),
+             (.getHistory, .history), (.searchCommands, .history), (.listRecipes, .recipes),
+             (.getMachineDetails, .machineDetails):
+            return true
+        case (.getChat(let wanted), .chat(let sessionId, _, _)): return wanted == sessionId
+        default: return false
+        }
     }
-    func encode(to encoder: Encoder) throws { try request.encode(to: encoder) }
 }

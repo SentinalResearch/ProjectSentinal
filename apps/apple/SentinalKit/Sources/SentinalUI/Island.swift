@@ -10,17 +10,23 @@ public struct Island<Trailing: View>: View {
     var context: String?
     var onBack: (() -> Void)?
     let open: (SessionID) -> Void
+    /// Opens a place from the location's menu; nil shows a plain label.
+    var places: ((Place) -> Void)?
+    var hiddenCount = 0
     @ViewBuilder var trailing: Trailing
 
     public init(
         store: SessionStore, location: String, context: String? = nil, onBack: (() -> Void)? = nil,
-        open: @escaping (SessionID) -> Void, @ViewBuilder trailing: () -> Trailing
+        open: @escaping (SessionID) -> Void, places: ((Place) -> Void)? = nil, hiddenCount: Int = 0,
+        @ViewBuilder trailing: () -> Trailing
     ) {
         self.store = store
         self.location = location
         self.context = context
         self.onBack = onBack
         self.open = open
+        self.places = places
+        self.hiddenCount = hiddenCount
         self.trailing = trailing()
     }
 
@@ -30,7 +36,7 @@ public struct Island<Trailing: View>: View {
             SentinalMark(size: 17)
             if let onBack {
                 Button(action: onBack) {
-                    Text("‹ Overview").font(Theme.ui(12))
+                    Text("‹ Back").font(Theme.ui(12))
                         .foregroundStyle(Theme.text2)
                         .padding(.horizontal, 9).padding(.vertical, 4)
                         .background(Capsule().fill(Theme.chip))
@@ -42,7 +48,23 @@ public struct Island<Trailing: View>: View {
                 Text(context).font(Theme.mono(11.5)).foregroundStyle(Theme.text3).lineLimit(1)
                 Text("›").font(Theme.ui(12)).foregroundStyle(Theme.text3)
             }
-            Text(location).font(Theme.ui(13, .bold)).foregroundStyle(Theme.text1).lineLimit(1)
+            if let places {
+                Menu {
+                    ForEach(Place.menu, id: \.self) { place in
+                        Button(place == .hidden && hiddenCount > 0 ? "Hidden (\(hiddenCount))" : place.title) { places(place) }
+                    }
+                } label: {
+                    // One Text, so the chevron stays after the name on every platform.
+                    (Text(location).font(Theme.ui(13, .bold)).foregroundStyle(Theme.text1)
+                        + Text("  ") + Text(Image(systemName: "chevron.down")).font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.text3))
+                        .lineLimit(1)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+            } else {
+                Text(location).font(Theme.ui(13, .bold)).foregroundStyle(Theme.text1).lineLimit(1)
+            }
             if !attention.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(attention.prefix(4)) { live in

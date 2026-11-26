@@ -12,6 +12,14 @@ cards, the same cards a Live Activity will show later. Read-only for now.
   "What works").
 
 Rules for anyone (or any AI agent) continuing this work: [AGENTS.md](AGENTS.md).
+What is ported from the web app and what is left, feature by feature:
+[PARITY.md](PARITY.md).
+
+Pages so far (all read-only): the dashboard, a Session (command, progress,
+time left, agent conversation, Commands, Health, Events), History with
+search, Recipes, the Machine (live CPU, RAM and GPU, hardware, daemon),
+Hidden Sessions, and the menu bar panel. The island's location opens the
+places menu; ‹ Back walks back through where you have been.
 
 The look follows the Sentinal product design, "Glass"
 (`sentinal-glass-handoff/specs/`), as the web app shows it today: a

@@ -34,12 +34,36 @@ private func fixture(_ name: String) throws -> [Any] {
             types.append("ERROR")
         case .machine(let machine):
             #expect(machine.name == "RTX-PC")
+            #expect(machine.gpus?.first?.name == "NVIDIA GeForce RTX 4090")
             types.append("MACHINE")
+        case .commandUpdated(let command):
+            #expect(command.text == "python train.py --config moe.yaml")
+            #expect(command.class == "ML_TRAINING")
+            types.append("COMMAND_UPDATED")
+        case .history(let commands):
+            #expect(commands.first?.exitCode == 0)
+            types.append("HISTORY")
+        case .recipes(let recipes):
+            #expect(recipes.first?.params.first?.default == "--workspace")
+            types.append("RECIPES")
+        case .chat(let sessionId, let linked, let entries):
+            #expect(sessionId == 128 && linked)
+            #expect(entries.first?.item == .user("Fix the failing parser test"))
+            types.append("CHAT")
+        case .machineMetrics(let metrics):
+            #expect(metrics.gpus.first?.tempC == 71.5)
+            types.append("MACHINE_METRICS")
+        case .machineDetails(let details):
+            #expect(details.hostname == "pop-os")
+            types.append("MACHINE_DETAILS")
         default:
             continue
         }
     }
-    #expect(Set(types).isSuperset(of: ["SESSION_UPDATED", "EVENTS", "SESSIONS_DELETED", "ERROR", "MACHINE"]))
+    #expect(Set(types).isSuperset(of: [
+        "SESSION_UPDATED", "EVENTS", "SESSIONS_DELETED", "ERROR", "MACHINE", "COMMAND_UPDATED",
+        "HISTORY", "RECIPES", "CHAT", "MACHINE_METRICS", "MACHINE_DETAILS",
+    ]))
 }
 
 @Test func requestsMatchTheClientFixtures() throws {
@@ -50,6 +74,15 @@ private func fixture(_ name: String) throws -> [Any] {
     #expect(fixtures.contains(try ClientRequest.getMachine.frame()))
     #expect(try ClientRequest.getEvents(limit: 5).frame()
         == #"{"payload":{"after":null,"limit":5,"session_id":null,"type":"GET_EVENTS"},"version":1}"#)
+    // Every request the apps send must be one the daemon's fixtures know.
+    for request: ClientRequest in [.listRecipes, .getMachineDetails] {
+        #expect(fixtures.contains(try request.frame()))
+    }
+    for request: ClientRequest in [.getHistory(sessionId: 128, limit: 50), .searchCommands(query: "train", limit: 20),
+                                   .getChat(sessionId: 128), .getEvents(sessionId: 128, after: 3, limit: 100)] {
+        let type = try #require(try request.frame().firstMatch(of: /"type":"([A-Z_]+)"/)?.1)
+        #expect(fixtures.contains { $0.contains("\"type\":\"\(type)\"") }, "\(type) is not in client_requests.json")
+    }
 }
 
 @Test func newerDaemonValuesDoNotBreakDecoding() throws {
