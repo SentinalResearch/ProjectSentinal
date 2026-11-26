@@ -10,13 +10,16 @@ import UIKit
 private typealias PlatformColor = UIColor
 #endif
 
-/// The Sentinal brand in SwiftUI, from `sentinal-brand-package/BRAND.md` and
-/// `web/src/styles/tokens.css`: dark first, one blue accent per view, Archivo
-/// for words, JetBrains Mono for labels and numbers, square corners, rules
-/// instead of boxes, and state colours that always come with a label.
+/// The Sentinal product design ("Glass", `sentinal-glass-handoff/specs/` and
+/// `web/src/styles/tokens.css`) in SwiftUI: a near-black ground with soft blue
+/// light, translucent rounded panels, one blue accent, Archivo for words,
+/// JetBrains Mono for commands, paths and numbers, and states that are never
+/// colour alone (a glyph and a word).
 public enum Theme {
     // MARK: Colour
 
+    /// The app's ground under the glass.
+    public static let bgApp = dynamic(light: 0xE8E8E6, dark: 0x09090B)
     public static let bg0 = dynamic(light: 0xF7F6F2, dark: 0x0A0A0A)
     public static let bg1 = dynamic(light: 0xEFEEE9, dark: 0x111111)
     public static let bg2 = dynamic(light: 0xE4E3DD, dark: 0x1C1C1C)
@@ -31,6 +34,15 @@ public enum Theme {
     public static let accentText = dynamic(light: 0x2A44E0, dark: 0x8C9EFF)
     /// Labels on state fills and on the accent.
     public static let ink = Color(hex: 0x0A0A0A)
+
+    // Glass (`--glass-*`, `--well`, `--chip`).
+    public static let glassPanel = dynamic(light: 0xFFFFFF, dark: 0x1C1C20, lightAlpha: 0.58, darkAlpha: 0.55)
+    public static let glassBar = dynamic(light: 0xFFFFFF, dark: 0x1E1E22, lightAlpha: 0.72, darkAlpha: 0.72)
+    public static let glassEdge = dynamic(light: 0x0A0A0A, dark: 0xFFFFFF, lightAlpha: 0.12, darkAlpha: 0.12)
+    public static let glassEdgeSoft = dynamic(light: 0x0A0A0A, dark: 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.08)
+    public static let well = dynamic(light: 0x0A0A0A, dark: 0x000000, lightAlpha: 0.05, darkAlpha: 0.35)
+    public static let chip = dynamic(light: 0x0A0A0A, dark: 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.08)
+    public static let glow = Color(hex: 0x3D5AFE)
 
     /// A state drawn on a surface: dots, bars, text.
     public static func color(_ state: SessionState) -> Color {
@@ -72,7 +84,7 @@ public enum Theme {
         }
     }
 
-    public static func color(_ tone: RunGroup.Tone) -> Color { color(state(tone)) }
+    public static func toneColor(_ tone: RunGroup.Tone) -> Color { color(state(tone)) }
 
     // MARK: Type
 
@@ -107,14 +119,17 @@ public enum Theme {
         return true
     }()
 
-    private static func dynamic(light: UInt32, dark: UInt32) -> Color {
+    private static func dynamic(light: UInt32, dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> Color {
         #if canImport(AppKit)
         let color = NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return PlatformColor(hex: isDark ? dark : light)
+            return PlatformColor(hex: isDark ? dark : light).withAlphaComponent(isDark ? darkAlpha : lightAlpha)
         }
         #else
-        let color = UIColor { traits in PlatformColor(hex: traits.userInterfaceStyle == .dark ? dark : light) }
+        let color = UIColor { traits in
+            let isDark = traits.userInterfaceStyle == .dark
+            return PlatformColor(hex: isDark ? dark : light).withAlphaComponent(isDark ? darkAlpha : lightAlpha)
+        }
         #endif
         return Color(color)
     }

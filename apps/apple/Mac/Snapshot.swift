@@ -19,9 +19,9 @@ enum Snapshot {
             try? await Task.sleep(for: .seconds(3))
             for (suffix, appearance) in [("", NSAppearance.Name.aqua), ("-dark", .darkAqua)] {
                 func file(_ name: String) -> URL { directory.appending(path: "\(name)\(suffix).png") }
-                await render(MacMainView(model: model), size: CGSize(width: 1180, height: 760), appearance: appearance, to: file("mac-window"))
+                await render(MacMainView(model: model), size: CGSize(width: 1280, height: 820), appearance: appearance, to: file("mac-window"))
                 if let id = detailSession(model) {
-                    await render(MacMainView(model: model, selection: .session(id)), size: CGSize(width: 1180, height: 760),
+                    await render(MacMainView(model: model, selection: id), size: CGSize(width: 1280, height: 820),
                                  appearance: appearance, to: file("mac-session"))
                 }
                 await render(MenuBarContent(model: model), size: CGSize(width: 370, height: 620), appearance: appearance, to: file("mac-menubar"))
@@ -41,7 +41,7 @@ enum Snapshot {
         // An off-screen window draws no background of its own, so give one.
         let host = NSHostingView(rootView: view
             .frame(width: size.width, height: size.height)
-            .background(Theme.bg0)
+            .background(Theme.bgApp)
             .environment(\.colorScheme, appearance == .darkAqua ? .dark : .light))
         host.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)

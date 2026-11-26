@@ -46,19 +46,27 @@ rules (fixtures, contract tests) in its own commit, and only then use it here.
 
 ## 3a. Design rules
 
-The apps follow `sentinal-brand-package/BRAND.md` and sentinalresearch.com,
-through `SentinalUI/Theme.swift` and `Components.swift`. Use those; do not
-use system colours, rounded cards or SF fonts in content.
+The apps follow the Sentinal product design, "Glass"
+(`sentinal-glass-handoff/specs/GLASS_SPEC.md`, `MOBILE_GLASS_SPEC.md`), and
+the web app as it is today (`web/src/routes/app/dashboard/`, `web/src/components/`).
+When they disagree, match the web app, since the spec is older. To see it,
+run the web app on its mock data (`VITE_DATA=mock VITE_DEMO_AUTO_SIGN_IN=true
+pnpm -C web dev --host 127.0.0.1`). Use `SentinalUI/Theme.swift` and
+`Components.swift`; do not use system colours or SF fonts in content.
 
-- Dark is the default; light and "match system" are the owner's choice.
-- Blue (`Theme.accent` / `accentText`) is for one thing per view: the
-  headline's key phrase, the time left, the primary button.
-- Archivo (`Theme.ui`) for words; JetBrains Mono (`Theme.mono`) for labels,
-  numbers, paths and meta lines. Fixed units: `3h25m`, `40m left`
-  (`compactUnits`).
-- Square corners. Sections start with a heavy rule (`RuledSection`), rows
-  are split by 1 px lines (`RowRule`). No boxes, shadows or gradients.
-- A state is always a colour plus a word (`StateTag`, `Theme.color/fill`).
+- Ground: `sentinalGround()` (near-black, at most two soft blue glows).
+  Panels: `glassPanel()` (radius 18, cards 14, inner 12); attention:
+  `tinted(state colour)`.
+- No sidebar: the `Island` is the only chrome (back, where you are, one dot
+  per Session that needs you, the count). Content clears it (`topInset`).
+- "Needs you" is the web's `needsAttention`: FAILED, WAITING, STALLED.
+- States are never colour alone: `StateIcon` (circle + glyph) and
+  `StateLabel` (icon + word).
+- Archivo for words; big numbers and titles in Regular, names in Bold, run
+  names in ExtraBold. JetBrains Mono for commands, paths, prompts and meta
+  numbers. Fixed units: `3h25m` (`compactUnits`).
+- Blue (`Theme.accent`) for progress bars, the primary pill, and the word
+  "you."; one primary action per row.
 
 ## 4. Testing
 
@@ -100,9 +108,9 @@ Each item is one change. Tick it here when done.
 - [x] A0 Prototype: shared package, Mac window + menu bar, iPhone app,
       password and token-file sign-in, Keychain, live WebSocket with
       reconnect, run cards, mock mode, `--snapshot`, tests against fixtures.
-- [x] A0.1 Brand pass: the website's look (Archivo + JetBrains Mono, one
-      blue phrase, Swiss rules, brand state colours, the slash + dot mark
-      in the sidebar and menu bar), dark default with a light option.
+- [x] A0.1 Design pass: the Glass look of the web app (island instead of a
+      sidebar, "N need you.", glass run cards, state icons, the Session page's
+      big number and tiles), Archivo + JetBrains Mono, dark by default.
 - [ ] A1 Run the iPhone app in a simulator with `--mock` and against a dev
       daemon; fix what is wrong. (Not done in A0: the simulator's disk was full.)
 - [ ] A2 Look at the real menu bar item and the window on screen; tune the

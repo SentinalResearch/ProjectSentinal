@@ -36,6 +36,12 @@ public struct LiveSession: Sendable, Hashable, Identifiable {
         return estimate.leftSecs
     }
 
+    /// On the dashboard's "need you" list: FAILED, WAITING or STALLED, or an
+    /// agent that says it is blocked or waiting.
+    public var needsAttention: Bool {
+        needsOwner || state == .failed || state == .stalled
+    }
+
     /// The owner is needed: a prompt waits, or an agent says it is blocked.
     public var needsOwner: Bool {
         state == .waiting || session.agentState?.status == .blocked || session.agentState?.status == .waiting

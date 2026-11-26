@@ -31,8 +31,18 @@ private func mockStore() -> SessionStore {
 @Test func theSummaryLineCountsWhatMatters() {
     let summary = mockStore().summary
     #expect(summary.running == 5)
-    #expect(summary.needsOwner == 1)
-    #expect(summary.text == "5 running · 1 needs you · 3 h 25 m left")
+    // The waiting Claude Session and the failed ministral part, as the hero.
+    #expect(summary.needsOwner == 2)
+    #expect(summary.text == "5 running · 2 need you · 3 h 25 m left")
+}
+
+@MainActor
+@Test func attentionMatchesTheWebsNeedsYou() {
+    let store = mockStore()
+    // The waiting Claude Session and the failed ministral part.
+    #expect(Set(store.attention.map(\.id)) == [201, 105])
+    // Lanes keep ungrouped live work that does not need you.
+    #expect(store.lane.map(\.id) == [202])
 }
 
 @MainActor

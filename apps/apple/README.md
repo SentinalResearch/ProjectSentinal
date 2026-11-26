@@ -13,11 +13,13 @@ cards, the same cards a Live Activity will show later. Read-only for now.
 
 Rules for anyone (or any AI agent) continuing this work: [AGENTS.md](AGENTS.md).
 
-The look follows the Sentinal brand (`sentinal-brand-package/BRAND.md`) and
-sentinalresearch.com: dark first, Archivo headlines with one blue phrase,
-JetBrains Mono for labels and numbers, square corners, heavy rules instead
-of boxes, and state colours that always carry a label. Light and "match
-system" are in the toolbar.
+The look follows the Sentinal product design, "Glass"
+(`sentinal-glass-handoff/specs/`), as the web app shows it today: a
+near-black ground with soft blue light, a floating live island instead of a
+sidebar, a large "N need you.", glass run cards, "Needs you" rows with state
+icons, the Machine's lane, and a Session page with the big progress number,
+metric tiles and Health. Archivo and JetBrains Mono are bundled. Dark is the
+default; Light and Match system are in the island's menu.
 
 | Overview (sample data) | Menu bar panel |
 | --- | --- |

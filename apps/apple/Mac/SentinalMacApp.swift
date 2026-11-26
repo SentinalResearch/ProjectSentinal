@@ -19,9 +19,11 @@ struct SentinalMacApp: App {
         Window("Sentinal", id: "main") {
             MacMainView(model: model)
                 .frame(minWidth: 820, minHeight: 560)
+                .ignoresSafeArea()
                 .sentinalAppearance(appearance)
         }
-        .defaultSize(width: 1180, height: 780)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1280, height: 820)
 
         MenuBarExtra {
             MenuBarContent(model: model)
@@ -33,7 +35,7 @@ struct SentinalMacApp: App {
     }
 }
 
-/// The menu bar title: the Sentinal mark plus "2 running · 1 needs you · 4 m left".
+/// The menu bar title: the Sentinal mark plus "2 running · 1 needs you · 4m left".
 struct MenuBarLabel: View {
     let model: AppModel
 

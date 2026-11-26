@@ -3,8 +3,8 @@ import SentinalKit
 import SentinalUI
 import SwiftUI
 
-/// The menu bar panel: the summary as a small headline, compact run blocks,
-/// what needs you, and a way into the main window.
+/// The menu bar panel, in the Glass look: the count of what needs you, run
+/// cards, the Sessions that need you, and a way into the main window.
 struct MenuBarContent: View {
     let model: AppModel
     @Environment(\.openWindow) private var openWindow
@@ -14,29 +14,27 @@ struct MenuBarContent: View {
             HStack {
                 SentinalLockup(size: 14)
                 Spacer()
-                Text(model.sourceText.uppercased()).font(Theme.mono(10)).foregroundStyle(Theme.text3)
+                Text(model.sourceText).font(Theme.mono(10.5)).foregroundStyle(Theme.text3)
             }
             if model.mode == .signedOut {
-                Text("Not signed in.").font(Theme.ui(18, .heavy)).foregroundStyle(Theme.text1)
+                Text("Not signed in.").font(Theme.ui(22)).foregroundStyle(Theme.text1)
             } else {
-                Headline(summary: model.store.summary, size: 22)
+                header
                 ConnectionBanner(state: model.store.connection)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 10) {
                         ForEach(model.store.runs) { run in
                             RunCardView(run: run, compact: true) { _ in openMain() }
                         }
-                        let waiting = model.store.needingOwner.filter { ($0.session.group ?? "").isEmpty }
-                        if !waiting.isEmpty {
+                        let attention = model.store.attention.filter { ($0.session.group ?? "").isEmpty }
+                        if !attention.isEmpty {
                             VStack(alignment: .leading, spacing: 0) {
-                                Rectangle().fill(Theme.text1).frame(height: 2)
-                                Text("NEEDS YOU").font(Theme.mono(10.5)).tracking(0.6).foregroundStyle(Theme.text1)
-                                    .padding(.top, 6)
-                                ForEach(waiting) { live in
+                                ForEach(attention) { live in
                                     Button(action: openMain) { SessionRowView(live: live, compact: true) }
                                         .buttonStyle(.plain)
                                 }
                             }
+                            .padding(.horizontal, 4)
                         }
                     }
                 }
@@ -44,15 +42,31 @@ struct MenuBarContent: View {
             }
 
             HStack {
-                Button("Open Sentinal", action: openMain)
+                Button("Open Sentinal", action: openMain).buttonStyle(MenuPill(primary: true))
                 Spacer()
-                Button("Quit") { NSApplication.shared.terminate(nil) }
+                Button("Quit") { NSApplication.shared.terminate(nil) }.buttonStyle(MenuPill())
             }
-            .buttonStyle(MenuButtonStyle())
         }
         .padding(16)
         .frame(width: 370)
         .sentinalGround()
+    }
+
+    /// "1 needs you." or "All quiet.", then the running summary.
+    private var header: some View {
+        let count = model.store.attention.count
+        return VStack(alignment: .leading, spacing: 4) {
+            if count > 0 {
+                HStack(alignment: .lastTextBaseline, spacing: 8) {
+                    Text("\(count)").font(Theme.ui(48)).tracking(-2).foregroundStyle(Theme.text1)
+                    (Text(count == 1 ? "needs " : "need ") + Text("you.").foregroundStyle(Theme.accentText))
+                        .font(Theme.ui(17)).foregroundStyle(Theme.text1)
+                }
+            } else {
+                Text("All quiet.").font(Theme.ui(30)).tracking(-1).foregroundStyle(Theme.text1)
+            }
+            Text(compactUnits(model.store.summary.text)).font(Theme.mono(11.5)).foregroundStyle(Theme.text2)
+        }
     }
 
     private func openMain() {
@@ -61,16 +75,18 @@ struct MenuBarContent: View {
     }
 }
 
-/// A quiet square button for the panel's footer.
-private struct MenuButtonStyle: ButtonStyle {
+/// The panel's pill buttons.
+private struct MenuPill: ButtonStyle {
+    var primary = false
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(Theme.mono(12))
-            .foregroundStyle(Theme.text1)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(configuration.isPressed ? Theme.bg2 : Theme.bg1)
-            .overlay(Rectangle().stroke(Theme.line, lineWidth: 1))
+            .font(Theme.ui(12.5, .bold))
+            .foregroundStyle(primary ? Color.white : Theme.text1)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(Capsule().fill(primary ? Theme.accent : Theme.chip))
+            .opacity(configuration.isPressed ? 0.75 : 1)
     }
 }
 

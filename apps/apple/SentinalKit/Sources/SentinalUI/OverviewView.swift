@@ -1,121 +1,234 @@
 import SentinalKit
 import SwiftUI
 
-/// The home screen on both apps, laid out like sentinalresearch.com: a mono
-/// overline, a large Archivo headline with one blue phrase, then ruled
-/// sections for runs, what needs the owner, and every other Session.
+/// The dashboard, laid out like the web's quiet Glass dashboard
+/// (`web/src/routes/app/dashboard/GlassDashboard.tsx`): on the left the
+/// date, the Machine and a large "N need you."; on the right run cards, what
+/// needs you, then the Machine's lane. One column on narrow screens.
 public struct OverviewView: View {
     let store: SessionStore
+    var topInset: CGFloat = 76
     let open: (SessionID) -> Void
 
-    public init(store: SessionStore, open: @escaping (SessionID) -> Void) {
+    public init(store: SessionStore, topInset: CGFloat = 76, open: @escaping (SessionID) -> Void) {
         self.store = store
+        self.topInset = topInset
         self.open = open
     }
 
     public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 40) {
-                VStack(alignment: .leading, spacing: 14) {
-                    Overline([store.machine?.name, connectionWord].compactMap { $0 }.joined(separator: " · "))
-                    Headline(summary: store.summary, size: 44)
-                    ConnectionBanner(state: store.connection)
-                }
-
-                let runs = store.runs
-                if !runs.isEmpty {
-                    RuledSection(title: "Runs", detail: "\(runs.count)") {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 36, alignment: .top)],
-                                  alignment: .leading, spacing: 36) {
-                            ForEach(runs) { run in RunCardView(run: run, open: open) }
+        GeometryReader { geometry in
+            let wide = geometry.size.width >= 900
+            ScrollView {
+                Group {
+                    if wide {
+                        HStack(alignment: .top, spacing: 64) {
+                            side(wide: true).frame(width: 320)
+                            main
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 32) {
+                            side(wide: false)
+                            main
                         }
                     }
                 }
-
-                let waiting = store.needingOwner
-                if !waiting.isEmpty {
-                    RuledSection(title: "Needs you", detail: "\(waiting.count)") { rows(waiting) }
-                }
-
-                let others = store.ungrouped.filter { !$0.needsOwner }
-                if !others.isEmpty {
-                    RuledSection(title: "Sessions", detail: "\(others.count)") { rows(others) }
-                }
-
-                if store.visible.isEmpty && store.connection == .connected {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("No Sessions yet.").font(Theme.ui(18, .bold)).foregroundStyle(Theme.text1)
-                        Text("sentinal watch -- <command>").font(Theme.mono(13)).foregroundStyle(Theme.text2)
-                    }
-                }
+                .padding(.horizontal, wide ? 48 : 18)
+                .padding(.top, topInset)
+                .padding(.bottom, 40)
+                .frame(maxWidth: 1280)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 32)
-            .padding(.vertical, 28)
-            .frame(maxWidth: 1120, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .sentinalGround()
     }
 
-    private var connectionWord: String {
-        switch store.connection {
-        case .connected: return "live"
-        case .connecting: return "connecting"
-        case .reconnecting: return "reconnecting"
-        case .failed: return "offline"
-        case .idle: return "idle"
+    // MARK: Left: the date, the Machine, the number
+
+    private func side(wide: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(spacing: 12) {
+                HStack {
+                    Text("Sentinal").font(Theme.ui(14))
+                    Spacer()
+                    Text(Date.now.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))
+                        .font(Theme.ui(14)).foregroundStyle(Theme.text2)
+                }
+                .foregroundStyle(Theme.text1)
+                Rectangle().fill(Theme.lineStrong.opacity(0.7)).frame(height: 1)
+                HStack(spacing: 16) {
+                    VStack(spacing: 4) {
+                        Text("All").font(Theme.ui(13, .bold)).foregroundStyle(Theme.accentText)
+                        Rectangle().fill(Theme.accentText).frame(height: 1.5)
+                    }
+                    .fixedSize()
+                    if let machine = store.machine {
+                        HStack(spacing: 6) {
+                            Circle().fill(store.connection == .connected ? Theme.color(.running) : Theme.text3).frame(width: 6, height: 6)
+                            Text(machine.name).font(Theme.ui(13)).foregroundStyle(Theme.text2)
+                        }
+                    }
+                    Spacer()
+                }
+            }
+            hero(wide: wide)
+            Text(summaryLine).font(Theme.ui(14.5)).foregroundStyle(Theme.text2)
+                .fixedSize(horizontal: false, vertical: true)
+            ConnectionBanner(state: store.connection)
         }
     }
 
-    private func rows(_ sessions: [LiveSession]) -> some View {
-        VStack(spacing: 0) {
-            ForEach(sessions) { live in
-                Button { open(live.id) } label: {
-                    SessionRowView(live: live).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                RowRule()
+    @ViewBuilder private func hero(wide: Bool) -> some View {
+        let count = store.attention.count
+        if count > 0 {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("\(count)")
+                    .font(Theme.ui(wide ? 200 : 112))
+                    .tracking(wide ? -12 : -6)
+                    .foregroundStyle(Theme.text1)
+                    .padding(.top, wide ? 18 : 8)
+                    // The digits' own line height leaves a gap under them.
+                    .padding(.bottom, wide ? -34 : -18)
+                (Text(count == 1 ? "needs " : "need ") + Text("you.").foregroundStyle(Theme.accentText))
+                    .font(Theme.ui(22))
+                    .foregroundStyle(Theme.text1)
             }
+        } else {
+            Text("All quiet.").font(Theme.ui(wide ? 56 : 42)).tracking(-2).foregroundStyle(Theme.text1)
+        }
+    }
+
+    private var summaryLine: String {
+        let sessions = store.visible.count
+        var line = "\(sessions) session\(sessions == 1 ? "" : "s") on 1 machine."
+        if !store.attention.isEmpty { line += " The rest are fine." }
+        if let left = store.summary.leftSecs { line += " Longest left: \(compactDuration(left))." }
+        return line
+    }
+
+    // MARK: Right: runs, needs you, the lane
+
+    private var main: some View {
+        VStack(alignment: .leading, spacing: 34) {
+            let runs = store.runs
+            if !runs.isEmpty {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
+                    ForEach(runs) { run in RunCardView(run: run, open: open) }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 0) {
+                SectionHead(title: "Needs you")
+                let attention = store.attention
+                if attention.isEmpty {
+                    Text("Nothing needs you.").font(Theme.ui(14)).foregroundStyle(Theme.text3).padding(.vertical, 14)
+                }
+                ForEach(attention) { live in
+                    NeedRow(live: live, machine: store.machine?.name, open: open)
+                }
+            }
+
+            let lane = store.lane
+            if !lane.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    SectionHead(title: store.machine?.name ?? "This Machine") {
+                        Text("\(lane.count) running here").font(Theme.mono(11.5)).foregroundStyle(Theme.text3)
+                    }
+                    ForEach(lane) { live in
+                        Button { open(live.id) } label: { LaneRow(live: live).contentShape(Rectangle()) }
+                            .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if store.visible.isEmpty && store.connection == .connected {
+                Text("Start one with sentinal watch -- <command>.")
+                    .font(Theme.mono(13)).foregroundStyle(Theme.text2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A row in "Needs you": the state icon, the name, why, and Open.
+struct NeedRow: View {
+    let live: LiveSession
+    let machine: String?
+    let open: (SessionID) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 16) {
+                StateIcon(state: live.state)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(live.name).font(Theme.ui(15, .bold)).foregroundStyle(Theme.text1).lineLimit(1)
+                        if let agent = live.session.codingAgent {
+                            OutlineBadge(text: "\(agentName(agent.agent)) Code", color: Theme.accentText)
+                        }
+                    }
+                    meta
+                }
+                Spacer(minLength: 12)
+                Button("Open") { open(live.id) }.buttonStyle(PillButtonStyle(primary: true))
+            }
+            .padding(.vertical, 13)
+            .contentShape(Rectangle())
+            .onTapGesture { open(live.id) }
+            RowRule()
+        }
+    }
+
+    @ViewBuilder private var meta: some View {
+        let place = [live.session.group, machine].compactMap { $0 }.joined(separator: " · ")
+        if live.state == .waiting, let prompt = live.prompt {
+            (Text(prompt).font(Theme.mono(12)) + Text(place.isEmpty ? "" : " · \(place)").font(Theme.ui(12)))
+                .foregroundStyle(Theme.text3).lineLimit(1)
+        } else {
+            Text(compactUnits([place, reason].filter { !$0.isEmpty }.joined(separator: " · ")))
+                .font(Theme.ui(12)).foregroundStyle(Theme.text3).lineLimit(1)
+        }
+    }
+
+    private var reason: String {
+        switch live.state {
+        case .failed:
+            return live.session.health?.evidence?.first ?? live.session.exitCode.map { "exit \($0)" } ?? "failed"
+        case .stalled:
+            return estimateText(live.session.estimate) ?? "no output for a while"
+        case .waiting:
+            return live.session.agentState?.task ?? "Waiting for input"
+        default:
+            return live.session.agentState?.detail ?? stateWord(live.state)
         }
     }
 }
 
-/// The summary as a headline: Archivo 800, tight, with one phrase in blue
-/// (what needs the owner, else what failed, else the time left).
-public struct Headline: View {
-    let summary: Summary
-    var size: CGFloat = 44
+/// A row in a Machine's lane: icon, name, where, progress, percent.
+struct LaneRow: View {
+    let live: LiveSession
 
-    public init(summary: Summary, size: CGFloat = 44) {
-        self.summary = summary
-        self.size = size
-    }
-
-    public var body: some View {
-        phrases.enumerated().reduce(Text("")) { text, item in
-            let (index, phrase) = item
-            let piece = Text(phrase + (index == phrases.count - 1 ? "." : ", "))
-                .foregroundStyle(index == accentIndex ? Theme.accentText : Theme.text1)
-            return text + piece
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                StateIcon(state: live.state, size: 20)
+                Text(live.name).font(Theme.ui(14.5)).foregroundStyle(Theme.text1).lineLimit(1)
+                    .frame(minWidth: 120, alignment: .leading)
+                Text(detail).font(Theme.mono(12)).foregroundStyle(Theme.text3).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let percent = live.percent {
+                    Bar(percent: percent, height: 3).frame(width: 110)
+                }
+                Text(live.percent.map { "\($0) %" } ?? "").font(Theme.mono(12)).foregroundStyle(Theme.text2)
+                    .frame(width: 48, alignment: .trailing)
+            }
+            .padding(.vertical, 12)
+            RowRule()
         }
-        .font(Theme.ui(size, .heavy))
-        .tracking(-0.045 * size)
-        .lineSpacing(-size * 0.08)
-        .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var phrases: [String] {
-        var list: [String] = []
-        if summary.running > 0 { list.append("\(summary.running) running") }
-        if summary.needsOwner > 0 { list.append("\(summary.needsOwner) needs you") }
-        if summary.failed > 0 { list.append("\(summary.failed) failed") }
-        if let left = summary.leftSecs { list.append("\(compactDuration(left)) left") }
-        return list.isEmpty ? ["All quiet"] : list
-    }
-
-    private var accentIndex: Int? {
-        if let index = phrases.firstIndex(where: { $0.hasSuffix("needs you") }) { return index }
-        if let index = phrases.firstIndex(where: { $0.hasSuffix("failed") }) { return index }
-        return phrases.firstIndex(where: { $0.hasSuffix("left") })
+    private var detail: String {
+        compactUnits([estimateShort(live.session.estimate), live.session.agentState?.task ?? live.session.cwd]
+            .compactMap { $0 }.joined(separator: " · "))
     }
 }

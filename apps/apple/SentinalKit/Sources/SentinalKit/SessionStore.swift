@@ -97,6 +97,17 @@ public final class SessionStore {
     /// Visible Sessions waiting on the owner.
     public var needingOwner: [LiveSession] { visible.filter(\.needsOwner) }
 
+    /// What the dashboard's "N need you." counts, as the web's
+    /// `needsAttention`: FAILED, WAITING or STALLED (and agents that say they
+    /// are blocked or waiting), grouped or not.
+    public var attention: [LiveSession] { visible.filter(\.needsAttention) }
+
+    /// A machine lane's rows: ungrouped live work that does not need you.
+    /// Finished Sessions leave the lane, as on the web (`onLane`).
+    public var lane: [LiveSession] {
+        ungrouped.filter { !$0.needsAttention && $0.state != .completed && $0.state != .interrupted }
+    }
+
     /// Grouped Sessions as run cards.
     public var runs: [RunGroup] { runGroups(Array(sessions.values)) }
 
@@ -124,7 +135,8 @@ public struct Summary: Sendable, Equatable {
     public init(_ sessions: [LiveSession]) {
         let active = sessions.filter { $0.state == .running || $0.state == .stalled }
         running = active.count
-        needsOwner = sessions.filter(\.needsOwner).count
+        // The same rule as the dashboard's "N need you." (`needsAttention`).
+        needsOwner = sessions.filter(\.needsAttention).count
         failed = sessions.filter { $0.state == .failed }.count
         leftSecs = active.compactMap(\.leftSecs).max()
     }
@@ -133,7 +145,7 @@ public struct Summary: Sendable, Equatable {
     public var text: String {
         let parts = [
             running > 0 ? "\(running) running" : nil,
-            needsOwner > 0 ? "\(needsOwner) needs you" : nil,
+            needsOwner > 0 ? "\(needsOwner) \(needsOwner == 1 ? "needs" : "need") you" : nil,
             leftSecs.map { "\(shortDuration($0)) left" },
         ].compactMap { $0 }
         return parts.isEmpty ? "All quiet" : parts.joined(separator: " · ")

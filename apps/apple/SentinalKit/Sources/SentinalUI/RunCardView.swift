@@ -1,10 +1,9 @@
 import SentinalKit
 import SwiftUI
 
-/// One run (`sentinal watch --group`) as a block, like the web's `RunCards`
-/// and a future Live Activity: the lead's progress, what each live part is
-/// doing, time left, and which parts failed. Swiss: a heavy rule on top,
-/// no box.
+/// One run (`sentinal watch --group`) as a glass card, as the web's
+/// `RunCards` and a future Live Activity: the lead's progress, what each
+/// live part is doing, time left, and which parts failed.
 public struct RunCardView: View {
     let run: RunGroup
     var compact = false
@@ -17,74 +16,59 @@ public struct RunCardView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Rectangle().fill(Theme.color(run.tone)).frame(height: 2)
-            header.padding(.top, compact ? 8 : 12)
-            if let percent = run.percent {
-                Bar(percent: percent, color: Theme.color(run.tone), height: compact ? 3 : 4)
-                    .padding(.top, compact ? 8 : 12)
-            }
-            Text(compactUnits(run.summaryText))
-                .font(Theme.mono(compact ? 11 : 12))
-                .foregroundStyle(Theme.text2)
-                .padding(.top, compact ? 6 : 10)
-                .padding(.bottom, compact ? 6 : 10)
-            ForEach(run.live) { member in
-                RowRule()
-                Button { open(member.id) } label: {
-                    MemberRow(member: member, compact: compact).contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Circle().fill(Theme.toneColor(run.tone)).frame(width: 9, height: 9)
+                Button {
+                    if let lead = run.lead { open(lead.id) }
+                } label: {
+                    Text(run.name)
+                        .font(Theme.ui(compact ? 15 : 17, .heavy))
+                        .tracking(-0.2)
+                        .foregroundStyle(Theme.text1)
+                        .lineLimit(1)
                 }
                 .buttonStyle(.plain)
+                .disabled(run.lead == nil)
+                Spacer()
+                if let percent = run.percent {
+                    Text("\(percent) %").font(Theme.mono(compact ? 14 : 17, bold: true)).foregroundStyle(Theme.text1)
+                }
+            }
+            if let percent = run.percent {
+                Bar(percent: percent, height: 4)
+            }
+            Text(compactUnits(run.summaryText))
+                .font(Theme.ui(compact ? 12 : 13))
+                .foregroundStyle(Theme.text2)
+            if !run.live.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(run.live) { member in
+                        RowRule()
+                        Button { open(member.id) } label: {
+                            MemberRow(member: member, compact: compact).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
             ForEach(run.failedParts) { member in
-                RowRule()
                 Button { open(member.id) } label: {
-                    HStack(spacing: 8) {
-                        StateTag(state: .failed)
-                        Text(member.label).font(Theme.ui(compact ? 12 : 14)).foregroundStyle(Theme.color(SessionState.failed))
-                        Spacer()
+                    HStack(spacing: 6) {
+                        StateIcon(state: .failed, size: 14)
+                        Text("Failed · \(member.label)")
+                            .font(Theme.ui(compact ? 12 : 13, .bold))
+                            .foregroundStyle(Theme.color(SessionState.failed))
                     }
-                    .padding(.vertical, compact ? 6 : 9)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .glassPanel(radius: compact ? 14 : 18, padding: compact ? 12 : 16)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Run \(run.name), \(run.summaryText)")
-    }
-
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Button {
-                if let lead = run.lead { open(lead.id) }
-            } label: {
-                Text(run.name)
-                    .font(Theme.ui(compact ? 15 : 22, .heavy))
-                    .tracking(compact ? -0.2 : -0.6)
-                    .foregroundStyle(Theme.text1)
-                    .lineLimit(1)
-            }
-            .buttonStyle(.plain)
-            .disabled(run.lead == nil)
-            StateTag(state: Theme.state(run.tone), text: toneWord)
-            Spacer()
-            if let percent = run.percent {
-                Text("\(percent)%")
-                    .font(Theme.mono(compact ? 15 : 24, bold: true))
-                    .foregroundStyle(Theme.text1)
-            }
-        }
-    }
-
-    private var toneWord: String {
-        switch run.tone {
-        case .failed: return "\(run.failed) failed"
-        case .waiting: return "needs you"
-        case .running: return "running"
-        case .done: return "done"
-        }
     }
 }
 
@@ -95,10 +79,9 @@ private struct MemberRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                StateDot(color: Theme.color(member.live.state), size: compact ? 6 : 7)
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(member.label)
-                    .font(Theme.ui(compact ? 12 : 14, .bold))
+                    .font(Theme.ui(compact ? 12.5 : 14, .bold))
                     .foregroundStyle(Theme.text1)
                     .lineLimit(1)
                 Spacer(minLength: 8)
@@ -107,11 +90,11 @@ private struct MemberRow: View {
                     .foregroundStyle(Theme.text2)
                     .lineLimit(1)
             }
-            if !compact, let percent = member.live.percent {
-                Bar(percent: percent, color: Theme.color(member.live.state), height: 2)
+            if let percent = member.live.percent {
+                Bar(percent: percent, height: 2)
             }
         }
-        .padding(.vertical, compact ? 6 : 9)
+        .padding(.vertical, compact ? 6 : 8)
     }
 
     private var facts: String {
@@ -124,6 +107,5 @@ private struct MemberRow: View {
         ]
         .compactMap { $0 }
         .joined(separator: " · "))
-
     }
 }
