@@ -63,6 +63,8 @@ fn install(home: &Path) -> BackupPaths {
         "{\"machine_id\":\"01J9Z3K8V6Q2T7M4X5C0RNB8DA\"}",
     )
     .unwrap();
+    fs::write(config.join("auth.json"), "{\"password_hash\":\"x\"}").unwrap();
+    fs::write(config.join("browser-sessions.json"), "{}").unwrap();
     fs::write(data.join("terminal-agent.sqlite3"), b"sqlite").unwrap();
     fs::write(data.join("sessions/1.log.zst"), b"log").unwrap();
     BackupPaths {
@@ -103,7 +105,12 @@ fn create_stops_the_service_and_writes_an_owner_only_archive_of_both_directories
             .stdout,
     )
     .unwrap();
+    assert!(
+        !listing.contains("browser-sessions"),
+        "sign-ins are left out: {listing}"
+    );
     for entry in [
+        ".config/terminal-agent/auth.json",
         ".config/terminal-agent/daemon.toml",
         ".config/terminal-agent/machine-id.json",
         ".local/share/terminal-agent/terminal-agent.sqlite3",

@@ -165,5 +165,11 @@ export function createAuthApi(options: AuthApiOptions): DataAdapter["auth"] {
         clearSession();
       }
     },
+    async logoutEverywhere() {
+      await request<void>("/auth/browser/logout-all", {
+        method: "POST",
+      });
+      clearSession();
+    },
   };
 }

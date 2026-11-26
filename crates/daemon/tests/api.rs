@@ -36,11 +36,17 @@ fn state() -> AppState {
 }
 
 fn state_with_store() -> (AppState, Arc<Store>) {
-    let data_dir = std::env::temp_dir().join(format!(
+    state_in(&std::env::temp_dir().join(format!(
         "terminal-agent-api-test-{}-{}",
         std::process::id(),
         NEXT_STATE.fetch_add(1, Ordering::Relaxed)
-    ));
+    )))
+}
+
+/// A daemon's state over `data_dir`; a second call is the same daemon
+/// after a restart.
+fn state_in(data_dir: &std::path::Path) -> (AppState, Arc<Store>) {
+    let data_dir = data_dir.to_path_buf();
     let store = Arc::new(Store::open_in_memory().unwrap());
     let manager = SessionManager::with_store(
         Arc::new(FakePty::new()),
@@ -346,6 +352,138 @@ async fn browser_login_uses_http_only_cookie_without_returning_the_token() {
         .to_str()
         .unwrap()
         .contains("Max-Age=0"));
+}
+
+fn post(uri: &str, header: (&str, &str), body: Option<serde_json::Value>) -> Request<Body> {
+    let builder = Request::builder()
+        .method("POST")
+        .uri(uri)
+        .header(header.0, header.1)
+        .header("content-type", "application/json");
+    builder
+        .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
+        .unwrap()
+}
+
+fn get_with(uri: &str, header: (&str, &str)) -> Request<Body> {
+    Request::builder()
+        .uri(uri)
+        .header(header.0, header.1)
+        .body(Body::empty())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_browser_stays_signed_in_across_a_restart_until_it_signs_out_everywhere() {
+    let client: SocketAddr = "100.64.0.2:5000".parse().unwrap();
+    let dir = std::env::temp_dir().join(format!(
+        "terminal-agent-api-restart-{}-{}",
+        std::process::id(),
+        NEXT_STATE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let password = serde_json::json!({"password":"correct horse battery staple"});
+    let app = router(state_in(&dir).0).layer(MockConnectInfo(client));
+    let setup = app
+        .clone()
+        .oneshot(post(
+            "/api/v1/auth/setup",
+            ("authorization", "Bearer correct-token"),
+            Some(password.clone()),
+        ))
+        .await
+        .unwrap();
+    let body = to_bytes(setup.into_body(), usize::MAX).await.unwrap();
+    let cli: AuthSession = serde_json::from_slice(&body).unwrap();
+    let login = app
+        .oneshot(post(
+            "/api/v1/auth/browser/login",
+            ("x-unused", "1"),
+            Some(password),
+        ))
+        .await
+        .unwrap();
+    let cookie = login.headers().get("set-cookie").unwrap().to_str().unwrap();
+    let pair = cookie.split(';').next().unwrap().to_string();
+
+    // The daemon restarts.
+    let app = router(state_in(&dir).0).layer(MockConnectInfo(client));
+    let session = app
+        .clone()
+        .oneshot(get_with("/api/v1/auth/browser/session", ("cookie", &pair)))
+        .await
+        .unwrap();
+    assert_eq!(session.status(), StatusCode::OK);
+    let bearer = format!("Bearer {}", cli.token);
+    let session = app
+        .clone()
+        .oneshot(get_with("/api/v1/auth/session", ("authorization", &bearer)))
+        .await
+        .unwrap();
+    assert_eq!(session.status(), StatusCode::OK);
+
+    let everywhere = app
+        .clone()
+        .oneshot(post(
+            "/api/v1/auth/browser/logout-all",
+            ("cookie", &pair),
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(everywhere.status(), StatusCode::NO_CONTENT);
+    assert!(everywhere
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .contains("Max-Age=0"));
+
+    // Ended for the terminal too, and still ended after another restart.
+    let app = router(state_in(&dir).0).layer(MockConnectInfo(client));
+    for request in [
+        get_with("/api/v1/auth/browser/session", ("cookie", &pair)),
+        get_with("/api/v1/auth/session", ("authorization", &bearer)),
+        post("/api/v1/auth/logout-all", ("authorization", &bearer), None),
+        post("/api/v1/auth/browser/logout-all", ("x-unused", "1"), None),
+    ] {
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_terminal_can_sign_out_everywhere_with_its_bearer() {
+    let client: SocketAddr = "100.64.0.2:5000".parse().unwrap();
+    let app = router(state()).layer(MockConnectInfo(client));
+    let setup = app
+        .clone()
+        .oneshot(post(
+            "/api/v1/auth/setup",
+            ("authorization", "Bearer correct-token"),
+            Some(serde_json::json!({"password":"correct horse battery staple"})),
+        ))
+        .await
+        .unwrap();
+    let body = to_bytes(setup.into_body(), usize::MAX).await.unwrap();
+    let cli: AuthSession = serde_json::from_slice(&body).unwrap();
+    let bearer = format!("Bearer {}", cli.token);
+    let everywhere = app
+        .clone()
+        .oneshot(post(
+            "/api/v1/auth/logout-all",
+            ("authorization", &bearer),
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(everywhere.status(), StatusCode::NO_CONTENT);
+    let session = app
+        .oneshot(get_with("/api/v1/auth/session", ("authorization", &bearer)))
+        .await
+        .unwrap();
+    assert_eq!(session.status(), StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

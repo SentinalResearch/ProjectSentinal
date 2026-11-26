@@ -91,6 +91,10 @@ pub fn create(
     Ok(())
 }
 
+/// Files never put in a backup (GNU and BSD tar both match these against
+/// each member's name).
+const LEFT_OUT: [&str; 2] = ["browser-sessions.json", "browser-sessions.tmp-*"];
+
 fn archive(paths: &BackupPaths, members: &[PathBuf; 2], output: &Path) -> Result<(), String> {
     use std::os::unix::fs::OpenOptionsExt;
     // Create the file 0600 first so tar never writes a readable archive.
@@ -100,7 +104,15 @@ fn archive(paths: &BackupPaths, members: &[PathBuf; 2], output: &Path) -> Result
         .mode(0o600)
         .open(output)
         .map_err(|error| format!("cannot create {}: {error}", output.display()))?;
+    // Browser sign-ins stay out (X22, `docs/BROWSER_SIGNIN_DESIGN.md`): a
+    // restore always means signing in again, and a sign-in ended after the
+    // backup can never come back with it.
     let status = Command::new("tar")
+        .args(
+            LEFT_OUT
+                .iter()
+                .map(|pattern| format!("--exclude={pattern}")),
+        )
         .arg("-czf")
         .arg(output)
         .arg("-C")

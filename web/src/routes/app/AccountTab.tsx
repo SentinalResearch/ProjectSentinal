@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useAuth } from "../../context/AuthContext";
 import { dataAdapter } from "../../data";
 import { config } from "../../data/config";
@@ -12,7 +13,9 @@ import styles from "./SettingsPage.module.css";
  * `flags.multiBrowserSessions` stays unused by this tab for that reason.
  */
 export function AccountTab() {
-  const { logout, markExpired } = useAuth();
+  const { logout, logoutEverywhere, markExpired } = useAuth();
+  const [confirmingEverywhere, setConfirmingEverywhere] = useState(false);
+  const [everywhereError, setEverywhereError] = useState<string | null>(null);
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -111,7 +114,44 @@ export function AccountTab() {
             Sign out
           </button>
         </div>
+        <div className={styles.browserRow}>
+          <div className={styles.browserCol}>
+            <span className={styles.machineName}>Every browser and terminal</span>
+            <span className={styles.machineOs}>Sign-ins last 24 hours and stay through restarts</span>
+          </div>
+          <button
+            type="button"
+            className={styles.smallBtn}
+            onClick={() => {
+              setEverywhereError(null);
+              setConfirmingEverywhere(true);
+            }}
+          >
+            Sign out everywhere
+          </button>
+        </div>
+        {everywhereError && (
+          <span role="alert" className={styles.pwMessage} style={{ color: "var(--s-failed-fg)" }}>
+            {everywhereError}
+          </span>
+        )}
       </div>
+
+      <ConfirmDialog
+        open={confirmingEverywhere}
+        overline="Sign out everywhere"
+        question="Sign out every browser and terminal?"
+        consequence="Every browser and terminal signed in to this control will need the password again, this one included."
+        confirmLabel="Sign out everywhere"
+        focusCancel
+        onConfirm={() => {
+          setConfirmingEverywhere(false);
+          logoutEverywhere().catch((err: unknown) => {
+            setEverywhereError(err instanceof Error ? err.message : "Could not sign out everywhere.");
+          });
+        }}
+        onCancel={() => setConfirmingEverywhere(false)}
+      />
 
       <div className={styles.prototypeRow}>
         <span className={styles.prototypeLabel}>PROTOTYPE</span>

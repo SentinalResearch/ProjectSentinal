@@ -461,3 +461,162 @@ fn audit_log_records_metadata_but_not_terminal_bytes() {
     assert!(!line.contains("password=hunter2"));
     fs::remove_dir_all(dir).unwrap();
 }
+
+// --- X22: sign-ins survive a restart (`docs/BROWSER_SIGNIN_DESIGN.md`) ---
+
+const PASSWORD: &str = "correct horse battery staple";
+
+async fn signed_in(dir: &std::path::Path, now: Arc<AtomicI64>) -> (AuthManager, String) {
+    let auth = auth_manager(dir, now);
+    let session = auth.setup("bootstrap-token", PASSWORD).await.unwrap();
+    (auth, session.token)
+}
+
+#[tokio::test]
+async fn a_sign_in_survives_a_restart() {
+    let dir = temp_dir("sessions-restart");
+    let now = Arc::new(AtomicI64::new(1_790_000_000_000));
+    let (auth, setup_token) = signed_in(&dir, now.clone()).await;
+    let login_token = auth.login("100.64.0.2", PASSWORD).await.unwrap().token;
+    drop(auth);
+
+    let restarted = auth_manager(&dir, now);
+    for token in [&setup_token, &login_token] {
+        assert_eq!(
+            restarted.authorize(token).unwrap(),
+            Some(CredentialKind::BrowserSession)
+        );
+    }
+    assert!(restarted.session_info(&login_token).is_ok());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn the_sessions_file_holds_no_token_and_is_owner_only() {
+    let dir = temp_dir("sessions-file");
+    let (_auth, token) = signed_in(&dir, Arc::new(AtomicI64::new(1_790_000_000_000))).await;
+    let path = dir.join("browser-sessions.json");
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("token_sha256"));
+    assert!(!text.contains(&token));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn signing_out_is_still_in_effect_after_a_restart() {
+    let dir = temp_dir("sessions-logout");
+    let now = Arc::new(AtomicI64::new(1_790_000_000_000));
+    let (auth, kept) = signed_in(&dir, now.clone()).await;
+    let ended = auth.login("100.64.0.2", PASSWORD).await.unwrap().token;
+    auth.logout(&ended).unwrap();
+    drop(auth);
+
+    let restarted = auth_manager(&dir, now);
+    assert_eq!(restarted.authorize(&ended).unwrap(), None);
+    assert!(restarted.authorize(&kept).unwrap().is_some());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn signing_out_everywhere_ends_every_session_for_good() {
+    let dir = temp_dir("sessions-logout-all");
+    let now = Arc::new(AtomicI64::new(1_790_000_000_000));
+    let (auth, first) = signed_in(&dir, now.clone()).await;
+    let second = auth.login("100.64.0.2", PASSWORD).await.unwrap().token;
+
+    assert!(matches!(
+        auth.logout_all("not-a-session"),
+        Err(AuthError::InvalidSession)
+    ));
+    auth.logout_all(&second).unwrap();
+    assert_eq!(auth.authorize(&first).unwrap(), None);
+    assert_eq!(auth.authorize(&second).unwrap(), None);
+    drop(auth);
+
+    let restarted = auth_manager(&dir, now);
+    assert_eq!(restarted.authorize(&first).unwrap(), None);
+    assert_eq!(restarted.authorize(&second).unwrap(), None);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_password_change_ends_old_sessions_across_a_restart() {
+    let dir = temp_dir("sessions-password");
+    let now = Arc::new(AtomicI64::new(1_790_000_000_000));
+    let (auth, old) = signed_in(&dir, now.clone()).await;
+    let new = auth
+        .change_password(&old, PASSWORD, "a different secure passphrase")
+        .await
+        .unwrap()
+        .token;
+    drop(auth);
+
+    let restarted = auth_manager(&dir, now);
+    assert_eq!(restarted.authorize(&old).unwrap(), None);
+    assert!(restarted.authorize(&new).unwrap().is_some());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn expired_sessions_do_not_come_back() {
+    let dir = temp_dir("sessions-expired");
+    let now = Arc::new(AtomicI64::new(1_790_000_000_000));
+    let (auth, token) = signed_in(&dir, now.clone()).await;
+    drop(auth);
+
+    now.fetch_add(86_400_000, Ordering::Relaxed);
+    let restarted = auth_manager(&dir, now);
+    assert_eq!(restarted.authorize(&token).unwrap(), None);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn an_unreadable_sessions_file_means_signing_in_again() {
+    let now = Arc::new(AtomicI64::new(1_790_000_000_000));
+    for (name, contents) in [
+        ("garbage", "not json"),
+        ("version", r#"{"version":99,"sessions":[]}"#),
+        ("empty", ""),
+    ] {
+        let dir = temp_dir(&format!("sessions-{name}"));
+        let (auth, token) = signed_in(&dir, now.clone()).await;
+        drop(auth);
+        fs::write(dir.join("browser-sessions.json"), contents).unwrap();
+
+        let restarted = auth_manager(&dir, now.clone());
+        assert_eq!(restarted.authorize(&token).unwrap(), None, "{name}");
+        assert!(
+            restarted.login("100.64.0.2", PASSWORD).await.is_ok(),
+            "{name}"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn sessions_are_capped_and_the_oldest_goes() {
+    let dir = temp_dir("sessions-cap");
+    let now = Arc::new(AtomicI64::new(1_790_000_000_000));
+    let (auth, oldest) = signed_in(&dir, now.clone()).await;
+    let mut newest = String::new();
+    for _ in 0..64 {
+        now.fetch_add(1, Ordering::Relaxed);
+        newest = auth.login("100.64.0.2", PASSWORD).await.unwrap().token;
+    }
+    assert_eq!(auth.authorize(&oldest).unwrap(), None);
+    drop(auth);
+
+    let restarted = auth_manager(&dir, now);
+    assert!(restarted.authorize(&newest).unwrap().is_some());
+    let text = fs::read_to_string(dir.join("browser-sessions.json")).unwrap();
+    assert_eq!(text.matches("token_sha256").count(), 64);
+    fs::remove_dir_all(dir).unwrap();
+}

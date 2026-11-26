@@ -84,6 +84,24 @@ pub enum AuthError {
         /// Parse or hash detail.
         message: String,
     },
+    /// The browser sessions file could not be written.
+    #[error("failed to {operation} browser sessions file '{}': {source}", path.display())]
+    SessionFile {
+        /// Operation that failed.
+        operation: &'static str,
+        /// Sessions file path.
+        path: PathBuf,
+        /// Filesystem error.
+        source: std::io::Error,
+    },
+    /// Browser sessions could not be encoded.
+    #[error("invalid browser sessions file '{}': {message}", path.display())]
+    SessionData {
+        /// Sessions file path.
+        path: PathBuf,
+        /// Encoding detail.
+        message: String,
+    },
     /// Argon2 could not hash or verify a password.
     #[error("password hashing failed: {0}")]
     PasswordHash(String),

@@ -183,6 +183,8 @@ export interface DataAdapter {
     setup(bootstrapToken: string, password: string): Promise<AuthState>;
     changePassword(current: string, next: string): Promise<void>;
     logout(): Promise<void>;
+    /** End every browser and `sentinal login` sign-in, this one included. */
+    logoutEverywhere(): Promise<void>;
   };
 
   /** Machine view facts, asked only of the owning Machine. */

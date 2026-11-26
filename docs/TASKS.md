@@ -167,7 +167,14 @@ fails without it. Items marked *(v2.10.0)* are also in production.
 - [x] X21 The prompt's delete dialog had no Escape handling or focus trap. It
       is now a `ConfirmDialog`, which traps Tab, returns focus to its opener,
       and for delete starts on Cancel — `shell/GlassShell.test.tsx`
-- [ ] X22 Browser logins live only in memory and end on every daemon restart
+- [x] X22 Browser logins lived only in memory and ended on every daemon
+      restart. Design `docs/BROWSER_SIGNIN_DESIGN.md` (approved 2026-11-24,
+      recommended decisions). Sign-ins are kept as token hashes in
+      `browser-sessions.json`, left out of backups; *Sign out everywhere*
+      (Settings → Account, `/api/v1/auth/{browser/,}logout-all`), which
+      `docs/CLI.md` and `sentinal logout` already pointed to, now exists —
+      `tests/auth_audit.rs`, `tests/api.rs`, `tests/backup.rs`,
+      `AccountTab.test.tsx`
 - [x] X23 A panic in the watcher still ends the PTY reader; catch it there so
       one bad line can never stop a Session being read (fixed as T0.3)
 - [x] X24 From screenshots: on the phone Session page the Open terminal button
@@ -226,7 +233,7 @@ approvals). Each fix has a test that fails without it.
 - [x] Q10 Events from the dashboard read "Command started / Command
       started", "Warning / Warning detected": the detail only repeated the
       label. The list leaves it out — `EventsList.test.tsx`
-- [ ] Q11 Confirmed X22 by hand: restarting the daemon signs every browser
+- [x] Q11 (fixed as X22) Confirmed X22 by hand: restarting the daemon signs every browser
       out, while the sign-in page says browsers "stay signed in until you
       sign out or the session expires"
 - [ ] Q12 A plain shell Session stays "Session 4" while it runs

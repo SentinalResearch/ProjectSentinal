@@ -603,7 +603,9 @@ $ cat ~/.config/terminal-agent/token
 
 Do not print or copy the token or password hash into logs, screenshots, bug
 reports, or shared shell history. The password plaintext is never stored;
-`auth.json` contains an Argon2id hash.
+`auth.json` contains an Argon2id hash. `browser-sessions.json` beside it
+keeps sign-ins across restarts, as hashes only; backups leave it out, and
+deleting it signs every browser and terminal out.
 
 An installed `sentinal` with no explicit `--url` reads the bind from
 `~/.config/terminal-agent/daemon.toml`, so local worker commands reach the

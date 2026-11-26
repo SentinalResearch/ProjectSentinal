@@ -17,7 +17,11 @@ checkbox are complete. The live remediation status is in `AUDIT_TRACKER.md`.
 - The Machine token is generated from 256 random bits, stored mode `0600`,
   compared without early exit, and retained for CLI/bootstrap access.
 - One owner password is stored only as an Argon2id hash. Browser sessions
-  expire, logout and password change revoke them, and password attempts are
+  (and `sentinal login`'s) last 24 hours and survive a daemon restart: they
+  are kept in `browser-sessions.json` (0600, beside `auth.json`) as the
+  SHA-256 of each token, never the token, and are left out of `sentinal
+  backup`. Logout, *Sign out everywhere* and a password change revoke them
+  and succeed only once that is on disk. Password attempts are
   rate-limited per client key. Direct mode uses the peer IP. Tailscale Serve
   mode currently accepts `Tailscale-User-Login` from a loopback proxy; a
   second global limiter is still required because another local process can

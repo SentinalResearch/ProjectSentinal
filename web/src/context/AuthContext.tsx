@@ -15,6 +15,8 @@ interface AuthContextValue extends AuthState {
   login: (password: string) => Promise<AuthState>;
   setup: (bootstrapToken: string, password: string) => Promise<AuthState>;
   logout: () => Promise<void>;
+  /** Sign out every browser and terminal ("Sign out everywhere"). */
+  logoutEverywhere: () => Promise<void>;
   /** Session-expired is a server-driven transition (token TTL); exposed for the route guard to trigger. */
   markExpired: () => void;
   /** Client-side lock countdown reaching zero — resets to a normal signed-out state. */
@@ -95,6 +97,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setState({ status: "signedOut", attempts: 0, lockUntil: null });
   }, []);
 
+  const logoutEverywhere = useCallback(async () => {
+    await dataAdapter.auth.logoutEverywhere();
+    setState({ status: "signedOut", attempts: 0, lockUntil: null });
+  }, []);
+
   const markExpired = useCallback(() => {
     setState((s) => ({ ...s, status: "expired" }));
   }, []);
@@ -104,8 +111,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ ...state, loading, reachable, latencyMs, retry, login, setup, logout, markExpired, clearLock }),
-    [state, loading, reachable, latencyMs, retry, login, setup, logout, markExpired, clearLock],
+    () => ({ ...state, loading, reachable, latencyMs, retry, login, setup, logout, logoutEverywhere, markExpired, clearLock }),
+    [state, loading, reachable, latencyMs, retry, login, setup, logout, logoutEverywhere, markExpired, clearLock],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

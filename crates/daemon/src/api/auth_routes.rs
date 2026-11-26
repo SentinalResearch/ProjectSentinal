@@ -25,11 +25,13 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/v1/auth/login", post(auth_login))
         .route("/api/v1/auth/session", get(auth_session))
         .route("/api/v1/auth/logout", post(auth_logout))
+        .route("/api/v1/auth/logout-all", post(auth_logout_all))
         .route("/api/v1/auth/password", post(auth_change_password))
         .route("/api/v1/auth/browser/setup", post(browser_setup))
         .route("/api/v1/auth/browser/login", post(browser_login))
         .route("/api/v1/auth/browser/session", get(browser_session))
         .route("/api/v1/auth/browser/logout", post(browser_logout))
+        .route("/api/v1/auth/browser/logout-all", post(browser_logout_all))
         .route(
             "/api/v1/auth/browser/password",
             post(browser_change_password),
@@ -90,6 +92,17 @@ async fn auth_logout(State(state): State<AppState>, headers: HeaderMap) -> Respo
         return failure_response(AuthError::InvalidSession);
     };
     match state.auth.logout(token) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => failure_response(error),
+    }
+}
+
+/// Sign out everywhere: every browser and `sentinal login` session ends.
+async fn auth_logout_all(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let Some(token) = bearer_from_headers(&headers) else {
+        return failure_response(AuthError::InvalidSession);
+    };
+    match state.auth.logout_all(token) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => failure_response(error),
     }
@@ -166,6 +179,17 @@ async fn browser_logout(State(state): State<AppState>, headers: HeaderMap) -> Re
         return failure_response(AuthError::InvalidSession);
     };
     match state.auth.logout(token) {
+        Ok(()) => clear_cookie_response(state.development),
+        Err(error) => failure_response(error),
+    }
+}
+
+/// Sign out everywhere, this browser included.
+async fn browser_logout_all(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let Some(token) = cookie_from_headers(&headers, state.development) else {
+        return failure_response(AuthError::InvalidSession);
+    };
+    match state.auth.logout_all(token) {
         Ok(()) => clear_cookie_response(state.development),
         Err(error) => failure_response(error),
     }

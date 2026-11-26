@@ -378,6 +378,11 @@ export const mockAdapter: DataAdapter = {
       await delay(undefined, 150, 300);
       store.auth = { status: "signedOut", attempts: 0, lockUntil: null };
     },
+
+    async logoutEverywhere() {
+      await delay(undefined, 150, 300);
+      store.auth = { status: "signedOut", attempts: 0, lockUntil: null };
+    },
   },
 
   machineInsights: {
