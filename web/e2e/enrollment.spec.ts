@@ -48,7 +48,8 @@ test("two workers enroll, rename, and revoke independently with no secret in the
   const codeB = await enroll(page, workerB, "RTX PC");
 
   // Same display name, distinct IDs: rows show an ID prefix to tell them apart.
-  const rows = page.getByRole("row");
+  // Machine rows, not the table's header row.
+  const rows = page.getByRole("row").filter({ has: page.getByRole("cell") });
   await expect(rows).toHaveCount(3, { timeout: 10_000 });
   await expect(rows.filter({ hasText: "RTX PC" })).toHaveCount(2);
   await expect(rows.filter({ hasText: "RTX PC" }).filter({ hasText: "Online" })).toHaveCount(2, { timeout: 10_000 });

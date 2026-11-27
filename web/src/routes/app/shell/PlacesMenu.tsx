@@ -44,6 +44,35 @@ export function PlacesMenu({
     closing.current = null;
   };
   useEffect(() => cancelClose, []);
+
+  // Hovering opens it, but only when the pointer itself moves over it (Q14):
+  // the island changes width as pages and live data load, which slides the
+  // page name under a still pointer (say, the one that just clicked `/`) and
+  // fires a mouse-enter, or a browser's own mouse-move at the same spot.
+  const openRef = useRef(open);
+  openRef.current = open;
+  // Only a hover that opened the menu just now may swallow the next click.
+  useEffect(() => {
+    if (!open) hoveredAt.current = 0;
+  }, [open]);
+  const lastPointer = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const onMove = (event: MouseEvent) => {
+      const last = lastPointer.current;
+      lastPointer.current = { x: event.clientX, y: event.clientY };
+      if (last && last.x === event.clientX && last.y === event.clientY) return;
+      if (fromTouch() || !root.current?.contains(event.target as Node)) return;
+      cancelClose();
+      if (!openRef.current) {
+        hoveredAt.current = Date.now();
+        setOpen(true);
+      }
+    };
+    window.addEventListener("mousemove", onMove, true);
+    return () => window.removeEventListener("mousemove", onMove, true);
+    // Refs only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => setOpen(false), [pathname, search]);
 
   useEffect(() => {
@@ -85,12 +114,6 @@ export function PlacesMenu({
       className={styles.root}
       onTouchStart={() => {
         touchedAt.current = Date.now();
-      }}
-      onMouseEnter={() => {
-        if (fromTouch()) return;
-        cancelClose();
-        if (!open) hoveredAt.current = Date.now();
-        setOpen(true);
       }}
     >
       <button

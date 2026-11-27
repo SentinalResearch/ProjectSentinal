@@ -260,10 +260,15 @@ message box, and progress in the agent chip.
       and its turn lines already use them; the badge still reads the screen).
       A linked Session should also count as Claude Code: one started as
       `cd … && claude` shows "agent says"
-- [ ] Q14 After `new session` and Enter in the island, the places menu opens
-      on the new Session page (seen three times in the run)
-- [ ] Q15 The island's notification inbox does not close on Escape, so the
-      next click can open one of its Sessions by mistake
+- [x] Q14 After `new session` and Enter in the island, the places menu opens
+      on the new Session page (seen three times in the run). The new page
+      widened the island under the pointer that had clicked `/`, and that
+      mouse-enter opened it. Hover now opens it only when the pointer itself
+      moves — `PlacesMenu.test.tsx`
+- [x] Q15 The island's notification inbox does not close on Escape, so the
+      next click can open one of its Sessions by mistake. Escape was heard
+      only inside the inbox, and focus stays on the island's count after a
+      click; it now closes wherever focus is — `IslandInbox.test.tsx`
 - [x] Q16 A quiet Command still showed the last Command's "100 % · epoch
       40/40": the browser now drops a Session's counts when a new Command
       starts (`LiveDataContext`)

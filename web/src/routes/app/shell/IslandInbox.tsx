@@ -47,6 +47,20 @@ export function IslandInbox({
   useEffect(() => {
     first.current?.focus();
   }, []);
+  // Escape closes wherever focus is (Q15): the island's count button keeps
+  // focus after a click, and an open inbox under a stray Escape made the next
+  // click open one of its Sessions by mistake.
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      close.current();
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, []);
 
   const open = (item: InboxItem) => {
     lifecycle.markRead([item.id]);
@@ -61,12 +75,6 @@ export function IslandInbox({
       className={styles.inbox}
       role="dialog"
       aria-label="Notifications"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.stopPropagation();
-          onClose();
-        }
-      }}
     >
       <div className={styles.inboxHead}>
         <span className={styles.inboxTitle}>

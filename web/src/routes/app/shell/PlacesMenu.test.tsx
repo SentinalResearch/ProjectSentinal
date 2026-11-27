@@ -29,7 +29,7 @@ describe("PlacesMenu", () => {
   it("takes no space until wanted, and hovering drops it down", () => {
     const trigger = renderMenu();
     expect(menu()).not.toBeInTheDocument();
-    fireEvent.mouseEnter(trigger.parentElement as HTMLElement);
+    fireEvent.mouseMove(trigger, { clientX: 10, clientY: 10 });
     const places = within(menu() as HTMLElement);
     for (const name of ["Overview", "Terminals", "Machines", "History", "Recipes", "Settings"]) {
       expect(places.getByRole("link", { name })).toBeInTheDocument();
@@ -40,13 +40,13 @@ describe("PlacesMenu", () => {
   it("survives crossing the gap to the menu, and closes after moving away", () => {
     vi.useFakeTimers();
     const root = renderMenu().parentElement as HTMLElement;
-    fireEvent.mouseEnter(root);
-    fireEvent.mouseMove(document.body);
+    fireEvent.mouseMove(root, { clientX: 10, clientY: 10 });
+    fireEvent.mouseMove(document.body, { clientX: 10, clientY: 40 });
     act(() => void vi.advanceTimersByTime(100));
-    fireEvent.mouseMove(root);
+    fireEvent.mouseMove(root, { clientX: 10, clientY: 20 });
     act(() => void vi.advanceTimersByTime(1000));
     expect(menu()).toBeInTheDocument();
-    fireEvent.mouseMove(document.body);
+    fireEvent.mouseMove(document.body, { clientX: 10, clientY: 80 });
     act(() => void vi.advanceTimersByTime(200));
     expect(menu()).not.toBeInTheDocument();
   });
@@ -54,7 +54,7 @@ describe("PlacesMenu", () => {
   it("stays open when the island moves under a still pointer", () => {
     vi.useFakeTimers();
     const root = renderMenu().parentElement as HTMLElement;
-    fireEvent.mouseEnter(root);
+    fireEvent.mouseMove(root, { clientX: 10, clientY: 10 });
     // Live data resized the island: a mouse-out with no pointer movement.
     fireEvent.mouseLeave(root);
     act(() => void vi.advanceTimersByTime(1000));
@@ -69,19 +69,33 @@ describe("PlacesMenu", () => {
     // The order a real phone fires: touch, a synthetic hover, the click, then
     // a phantom mouse-out that must not read as the pointer leaving.
     fireEvent.touchStart(trigger);
-    fireEvent.mouseEnter(root);
+    fireEvent.mouseMove(root, { clientX: 10, clientY: 10 });
     fireEvent.click(trigger);
     expect(menu()).toBeInTheDocument();
     fireEvent.mouseLeave(root);
-    fireEvent.mouseMove(document.body);
+    fireEvent.mouseMove(document.body, { clientX: 10, clientY: 90 });
     act(() => void vi.advanceTimersByTime(1000));
     expect(menu()).toBeInTheDocument();
 
     vi.setSystemTime(13_000);
     fireEvent.touchStart(trigger);
-    fireEvent.mouseEnter(root);
+    fireEvent.mouseMove(root, { clientX: 12, clientY: 12 });
     fireEvent.click(trigger);
     expect(menu()).not.toBeInTheDocument();
+  });
+
+  it("does not open when the page moves the island under a still pointer (Q14)", () => {
+    const trigger = renderMenu();
+    const root = trigger.parentElement as HTMLElement;
+    // The pointer stopped on `/` next to it; then the new page widened the
+    // island so the page name slid under that pointer.
+    fireEvent.mouseMove(document.body, { clientX: 50, clientY: 10 });
+    fireEvent.mouseEnter(root);
+    fireEvent.mouseMove(trigger, { clientX: 50, clientY: 10 });
+    expect(menu()).not.toBeInTheDocument();
+    // Moving the pointer onto it still opens it.
+    fireEvent.mouseMove(trigger, { clientX: 52, clientY: 10 });
+    expect(menu()).toBeInTheDocument();
   });
 
   it("works from the keyboard, and Escape returns to the trigger", async () => {

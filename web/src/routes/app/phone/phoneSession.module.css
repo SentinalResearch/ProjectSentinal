@@ -640,7 +640,8 @@
   flex: 1;
   border: 0;
   background: color-mix(in srgb, var(--destructive-fg) 10%, transparent);
-  color: var(--destructive-fg);
+  /* Pulled toward the text colour: 4.5:1 on its own tint in both themes. */
+  color: color-mix(in srgb, var(--destructive-fg) 80%, var(--text-1));
   font: inherit;
   font-size: 15px;
   font-weight: 500;

@@ -55,7 +55,7 @@ describe("phone shell (MOBILE_GLASS_SPEC.md §1)", () => {
     setViewport(390);
     renderShell("/app/sessions/qwen/terminal");
     expect(screen.getByRole("navigation", { name: "Sentinal" })).toHaveAttribute("data-docked", "true");
-    expect(screen.queryByRole("button", { name: "Open the prompt" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Open the prompt/ })).not.toBeInTheDocument();
   });
 
   it("elsewhere the island floats", () => {
@@ -72,7 +72,7 @@ describe("phone shell (MOBILE_GLASS_SPEC.md §1)", () => {
     expect(within(island).getByText("Overview", { selector: "span" })).toBeInTheDocument();
     expect(await within(island).findByRole("button", { name: /^\d+ unread notifications?$/ })).toBeInTheDocument();
     expect(within(island).getByRole("link", { name: /failed$/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open the prompt" })).toHaveTextContent("go, run, find, y / n…");
+    expect(screen.getByRole("button", { name: /^Open the prompt/ })).toHaveTextContent("go, run, find, y / n…");
     expect(screen.queryByRole("banner")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Search" })).not.toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Tabs" })).not.toBeInTheDocument();
@@ -113,7 +113,7 @@ describe("phone shell (MOBILE_GLASS_SPEC.md §1)", () => {
     setViewport(390);
     renderShell("/app/overview");
     const user = userEvent.setup();
-    const pill = screen.getByRole("button", { name: "Open the prompt" });
+    const pill = screen.getByRole("button", { name: /^Open the prompt/ });
     await user.click(pill);
     await user.keyboard("go history");
     await user.keyboard("{Enter}");
@@ -130,7 +130,7 @@ describe("phone shell (MOBILE_GLASS_SPEC.md §1)", () => {
     renderShell("/app/history");
     const user = userEvent.setup();
     await screen.findByRole("button", { name: /^\d+ unread notifications?$/ });
-    await user.click(screen.getByRole("button", { name: "Open the prompt" }));
+    await user.click(screen.getByRole("button", { name: /^Open the prompt/ }));
     const command = screen.getByRole("combobox", { name: "Command" });
     expect(command).toHaveAttribute("inputmode", "none");
     const keys = screen.getByRole("group", { name: "Terminal keyboard" });

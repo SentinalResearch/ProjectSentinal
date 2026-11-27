@@ -97,12 +97,12 @@ function RegistryTable({ machines, onChanged }: { machines: RegistryMachine[]; o
 
   return (
     <div className={styles.tableScroll} role="table" aria-label="Machines">
-      <div className={styles.machineHeadRow} role="presentation">
-        <span>MACHINE</span>
-        <span>ROLE</span>
-        <span>STATUS</span>
-        <span>ADDRESS</span>
-        <span />
+      <div className={styles.machineHeadRow} role="row">
+        <span role="columnheader">MACHINE</span>
+        <span role="columnheader">ROLE</span>
+        <span role="columnheader">STATUS</span>
+        <span role="columnheader">ADDRESS</span>
+        <span role="columnheader" aria-label="Actions" />
       </div>
       {machines.map((machine) => (
         <RegistryRow
@@ -162,7 +162,7 @@ function RegistryRow({
 
   return (
     <div className={styles.machineRow} role="row">
-      <div className={styles.machineNameCol}>
+      <div className={styles.machineNameCol} role="cell">
         {renaming ? (
           <form onSubmit={saveName}>
             <input
@@ -201,8 +201,10 @@ function RegistryRow({
           </span>
         )}
       </div>
-      <span className={styles.machineHw}>{machine.role}</span>
-      <span className={styles.machineStatus} style={{ color: online ? "var(--text-1)" : "var(--text-3)" }}>
+      <span className={styles.machineHw} role="cell">
+        {machine.role}
+      </span>
+      <span className={styles.machineStatus} role="cell" style={{ color: online ? "var(--text-1)" : "var(--text-3)" }}>
         <span
           className={styles.statusDot}
           style={{
@@ -217,11 +219,12 @@ function RegistryRow({
       </span>
       <span
         className={`${styles.machineToken} mono`}
+        role="cell"
         title={machine.endpoint ? `${machine.endpoint.address}:${machine.endpoint.port}` : undefined}
       >
         {machine.endpoint ? `${machine.endpoint.address}:${machine.endpoint.port}` : "—"}
       </span>
-      <div className={styles.machineActions}>
+      <div className={styles.machineActions} role="cell">
         {confirming ? (
           <>
             <span className={styles.revokeConfirmLabel}>Revoke {machine.display_name}?</span>

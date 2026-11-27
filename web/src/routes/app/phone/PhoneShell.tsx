@@ -44,7 +44,7 @@ export function PhoneShell() {
           </main>
           {/* The terminal screen's keyboard owns the bottom edge. */}
           {!onTerminal && (
-          <button ref={pill} type="button" className={styles.promptPill} onClick={() => openPrompt()} aria-label="Open the prompt">
+          <button ref={pill} type="button" className={styles.promptPill} onClick={() => openPrompt()} aria-label="Open the prompt: go, run, find, y / n…">
             <span className={styles.promptCaret} aria-hidden="true">
               ❯
             </span>

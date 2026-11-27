@@ -79,11 +79,17 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
+/** The Machine rows, without the table's header row. */
+async function machineRows() {
+  const rows = await screen.findAllByRole("row");
+  return rows.filter((row) => within(row).queryAllByRole("cell").length > 0);
+}
+
 describe("MachinesTab (control registry)", () => {
   it("lists the registry and tells duplicate display names apart by ID", async () => {
     render(<MachinesTab pollMs={10} />);
 
-    const rows = await screen.findAllByRole("row");
+    const rows = await machineRows();
     expect(rows).toHaveLength(3);
     expect(within(rows[0]).getByText("Mac mini")).toBeInTheDocument();
     expect(within(rows[0]).getByText("CONTROL")).toBeInTheDocument();
@@ -100,7 +106,7 @@ describe("MachinesTab (control registry)", () => {
     }];
     render(<MachinesTab pollMs={10} />);
 
-    const rows = await screen.findAllByRole("row");
+    const rows = await machineRows();
     expect(within(rows[1]).getByText("Online · updated 14 s ago")).toBeInTheDocument();
     expect(within(rows[2]).getByText("Online")).toBeInTheDocument();
   });
@@ -121,7 +127,7 @@ describe("MachinesTab (control registry)", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     render(<MachinesTab pollMs={10} />);
-    await screen.findAllByRole("row");
+    await machineRows();
 
     await user.click(screen.getByRole("button", { name: "Add Machine" }));
 
@@ -153,7 +159,7 @@ describe("MachinesTab (control registry)", () => {
   it("cancelling the dialog cancels the outstanding code", async () => {
     const user = userEvent.setup();
     render(<MachinesTab pollMs={10} />);
-    await screen.findAllByRole("row");
+    await machineRows();
     await user.click(screen.getByRole("button", { name: "Add Machine" }));
     await screen.findByText(CODE);
 
@@ -167,7 +173,7 @@ describe("MachinesTab (control registry)", () => {
     registry.codeStatus.mockResolvedValue(status("EXPIRED"));
     const user = userEvent.setup();
     render(<MachinesTab pollMs={10} />);
-    await screen.findAllByRole("row");
+    await machineRows();
     await user.click(screen.getByRole("button", { name: "Add Machine" }));
 
     expect(await screen.findByText(/This code expired/)).toBeInTheDocument();
@@ -182,7 +188,7 @@ describe("MachinesTab (control registry)", () => {
     registry.createCode.mockRejectedValueOnce(new RegistryError("RATE_LIMITED", "too many pairing codes"));
     const user = userEvent.setup();
     render(<MachinesTab pollMs={10} />);
-    await screen.findAllByRole("row");
+    await machineRows();
     await user.click(screen.getByRole("button", { name: "Add Machine" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("too many pairing codes");
@@ -195,7 +201,7 @@ describe("MachinesTab (control registry)", () => {
     registry.rename.mockResolvedValueOnce({ ...workerA, display_name: "Mac mini" });
     const user = userEvent.setup();
     render(<MachinesTab pollMs={10} />);
-    const rows = await screen.findAllByRole("row");
+    const rows = await machineRows();
 
     await user.click(within(rows[1]).getByRole("button", { name: "Rename" }));
     const input = within(rows[1]).getByRole("textbox", { name: "Display name" });
@@ -205,7 +211,7 @@ describe("MachinesTab (control registry)", () => {
     expect(registry.rename).toHaveBeenCalledWith(workerA.machine_id, "Mac mini");
 
     registry.rename.mockRejectedValueOnce(new RegistryError("INVALID_REQUEST", "display_name must not be empty"));
-    const refreshed = await screen.findAllByRole("row");
+    const refreshed = await machineRows();
     await user.click(within(refreshed[2]).getByRole("button", { name: "Rename" }));
     await user.clear(within(refreshed[2]).getByRole("textbox", { name: "Display name" }));
     await user.click(within(refreshed[2]).getByRole("button", { name: "Save" }));
@@ -216,7 +222,7 @@ describe("MachinesTab (control registry)", () => {
     registry.revoke.mockResolvedValue(undefined);
     const user = userEvent.setup();
     render(<MachinesTab pollMs={10} />);
-    const rows = await screen.findAllByRole("row");
+    const rows = await machineRows();
 
     await user.click(within(rows[1]).getByRole("button", { name: "Revoke…" }));
     expect(registry.revoke).not.toHaveBeenCalled();
@@ -224,14 +230,14 @@ describe("MachinesTab (control registry)", () => {
     await user.click(within(rows[1]).getByRole("button", { name: "Revoke" }));
 
     expect(registry.revoke).toHaveBeenCalledWith(workerA.machine_id);
-    const after = await screen.findAllByRole("row");
+    const after = await machineRows();
     await waitFor(() => expect(within(after[1]).getByText("Revoked")).toBeInTheDocument());
     expect(within(after[2]).getByText(/Online/)).toBeInTheDocument();
   });
 
   it("reload shows the registry the control persisted", async () => {
     const first = render(<MachinesTab pollMs={10} />);
-    await screen.findAllByRole("row");
+    await machineRows();
     first.unmount();
     registry.list.mockResolvedValue([control, { ...workerA, display_name: "Renamed" }]);
     await act(async () => {

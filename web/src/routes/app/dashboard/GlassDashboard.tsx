@@ -410,9 +410,11 @@ function LaneRow({ session, onOpen }: { session: Session; onOpen: () => void }) 
   const guess = session.progress?.inferred === true;
   const corner = percent !== null ? `${guess ? "≈ " : ""}${percent} %` : (port ? `:${port}` : null) ?? session.runningFor ?? "";
   return (
-    <button type="button" className={styles.laneRow} onClick={onOpen} aria-label={`${session.name}, ${session.state.toLowerCase()}${corner ? `, ${corner}` : ""}`}>
+    <button type="button" className={styles.laneRow} onClick={onOpen}>
       <StateIcon state={session.state} size={20} />
       <span className={styles.laneTitle}>{session.name}</span>
+      {/* Absolutely placed, so it takes no grid cell. */}
+      <span className="visually-hidden">, {session.state.toLowerCase()}</span>
       {session.codingAgent && <AgentBadge agent={session.codingAgent} />}
       <span className={styles.laneCommand}>
         {session.agentState ? <AgentStateChip session={session} compact /> : (session.command ?? session.cwd ?? "")}

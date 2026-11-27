@@ -44,7 +44,10 @@ Fewer dependencies = easier to understand, faster builds, fewer surprises.
 `vite`, `typescript`, `react`, `@xterm/xterm`, `@xterm/addon-fit`, `@xterm/addon-webgl`,
 `@tanstack/react-query`, `vitest`, Testing Library, Playwright, `react-router-dom`
 (client-side application routes), `@fontsource/archivo` and
-`@fontsource/jetbrains-mono` (self-host the approved UI fonts)
+`@fontsource/jetbrains-mono` (self-host the approved UI fonts),
+`@axe-core/playwright` `4.14.0`, dev only (the 4.I accessibility audit in
+`e2e/accessibility.spec.ts`, approved by the owner 2026-11-27; brings
+`axe-core`; never shipped)
 
 ## Release automation (GitHub Actions)
 Build-time only; nothing here ships inside Sentinal. Each action is pinned to a

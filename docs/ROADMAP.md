@@ -314,7 +314,12 @@ glass mobile shell and built-in terminal keyboard (4.I mobile, below).
 - [x] Sheets: back history of up to 3 pages, ⌘[ to pop, restore keeps scroll and terminal attachment
 - [x] Dashboard: needs-you cards with inline actions, Machine lanes with sparklines, "While you were away"
 - [x] Session page: full-height terminal left, details right, fitted with a ResizeObserver
-- [ ] Every page reachable from the prompt; `/`, `y`, `↵` answers a WAITING Session from any page; accessibility audit ≥ 95
+- [x] Every page reachable from the prompt; `/`, `y`, `↵` answers a WAITING Session from any page; accessibility audit ≥ 95.
+      The first two on every route under `/app` (`shell/answerAnywhere.test.tsx`;
+      a new page fails it until it has both). The audit: axe-core, the rules
+      Lighthouse's score is made of, finds no WCAG 2.1 A/AA violation on any
+      page, desktop and phone, light and dark, on the production build
+      against a real daemon (`e2e/accessibility.spec.ts`, 2026-11-27)
 
 - [x] 768–1023 px uses the desktop glass shell (START_HERE.md), dashboard right column stacked
 - [x] Phone shell: `MobileIsland` on top, `PromptPill` at the bottom; top bar and menu removed

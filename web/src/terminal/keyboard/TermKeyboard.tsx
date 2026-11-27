@@ -189,7 +189,7 @@ export function TermKeyboard({ onBytes, chips = [], symbolChips = [], accessory 
             {LETTER_ROWS[2].map((letter) => (
               <Key key={letter} label={shifted ? letter.toUpperCase() : letter} onPress={() => sendChar(shifted ? letter.toUpperCase() : letter)} />
             ))}
-            <Key label="⌫" name="Delete" sub="hold" repeat className={`${styles.mod} ${styles.wide}`} onPress={() => sendSpecial("backspace")} />
+            <Key label="⌫" name="Delete, hold to repeat" sub="hold" repeat className={`${styles.mod} ${styles.wide}`} onPress={() => sendSpecial("backspace")} />
           </div>
         </>
       ) : (
@@ -349,7 +349,7 @@ function SpaceKey({ onSpace, onMove }: { onSpace: () => void; onMove: (key: "lef
     <button
       type="button"
       className={`${styles.key} ${styles.space}`}
-      aria-label="Space"
+      aria-label="Space, swipe = cursor"
       onPointerDown={(event) => {
         preventFocus(event);
         haptic();
@@ -381,7 +381,7 @@ function SpaceKey({ onSpace, onMove }: { onSpace: () => void; onMove: (key: "lef
         onSpace();
       }}
     >
-      <span className={styles.label}>space</span>
+      <span className={styles.label}>space</span>{" "}
       <span className={styles.sub}>swipe = cursor</span>
     </button>
   );

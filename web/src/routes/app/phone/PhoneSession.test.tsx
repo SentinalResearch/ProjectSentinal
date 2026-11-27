@@ -142,7 +142,7 @@ describe("C1/C2 · phone terminal", () => {
     // inputmode="none" on xterm's textarea is checked in the browser (e2e/mobile.spec.ts):
     // jsdom has no xterm textarea.
     // The keyboard owns the bottom edge: no prompt pill here.
-    expect(screen.queryByRole("button", { name: "Open the prompt" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Open the prompt/ })).not.toBeInTheDocument();
   });
 
   it("^C on a long job opens the confirmation sheet instead of sending (§5)", async () => {

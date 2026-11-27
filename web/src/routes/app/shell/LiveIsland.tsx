@@ -204,7 +204,7 @@ export function LiveIsland({
           )}
         </button>
       ) : (
-        <span ref={slot} className={styles.ticker} aria-live="polite" aria-label="What needs you">
+        <span ref={slot} className={styles.ticker} role="group" aria-live="polite" aria-label="What needs you">
           {collapsed || items.length === 0 ? (
             needs > 0 && (
               <button type="button" className={styles.needChip} onClick={() => navigate("/app/overview")}>

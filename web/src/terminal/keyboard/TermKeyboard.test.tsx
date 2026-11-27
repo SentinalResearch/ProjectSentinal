@@ -14,21 +14,21 @@ function setup(props: Partial<Parameters<typeof TermKeyboard>[0]> = {}) {
 describe("built-in terminal keyboard (MOBILE_GLASS_SPEC §4)", () => {
   it("types the acceptance line `tail -f train.log 2>&1 | grep loss⏎` with snippets", async () => {
     const { sent, user } = setup();
-    const press = async (name: string) => user.click(screen.getAllByRole("button", { name })[0]);
+    const press = async (name: string | RegExp) => user.click(screen.getAllByRole("button", { name })[0]);
     for (const char of "tail") await press(char);
-    await press("Space");
+    await press(/^Space/);
     await press("-");
     await press("f");
-    await press("Space");
+    await press(/^Space/);
     for (const char of "train") await press(char);
     await press("Symbols");
     await press(".");
     await press("Letters");
     for (const char of "log") await press(char);
-    await press("Space");
+    await press(/^Space/);
     await press("Symbols");
     await press("2>&1");
-    await press("Space");
+    await press(/^Space/);
     await press("| grep");
     await press("Letters");
     for (const char of "loss") await press(char);
