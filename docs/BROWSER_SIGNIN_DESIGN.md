@@ -45,7 +45,7 @@ A new file `browser-sessions.json` sits beside `auth.json`: same directory,
 mode 0600, written the same way (temporary file, fsync, rename).
 
 ```json
-{ "version": 1,
+{ "version": 2, "password": "…64 hex…",
   "sessions": [
     { "id": "3f9a…(16 hex)", "token_sha256": "…64 hex…",
       "created_at": 1795000000000, "expires_at": 1795086400000 } ] }
@@ -62,11 +62,15 @@ mode 0600, written the same way (temporary file, fsync, rename).
   everywhere". Requests that just use a session never write. Expired entries
   are dropped on every write and on load. The file holds at most 64 sessions;
   past that, the oldest goes.
-- **Revoking fails safe.** For logout, password change and sign out
-  everywhere, the daemon writes the file before it reports success. If that
-  write fails, the session is still removed from memory, the request returns
-  an error, and the failure is logged. Otherwise a revoked session could come
-  back after the next restart without anyone noticing.
+- **Revoking fails safe** (corrected 2026-12-01; the first build did not).
+  A session ends in memory at once. Success means the file was written and
+  its directory synced. If it cannot be written it is removed, so a restart
+  signs everyone out. If neither works the request returns an error, and the
+  same request can be retried; until one succeeds, or any later write does, a
+  restart can still bring the session back.
+- **Bound to the password.** The file names (by SHA-256) the stored password
+  hash it was made under. After a password change the old file matches no
+  longer, whether or not the new one was written.
 - **On load:** if the file is missing, empty, unreadable or of an unknown
   version, the daemon starts with no sessions (everyone signs in again),
   logs a warning, and starts normally. A bad sessions file never stops

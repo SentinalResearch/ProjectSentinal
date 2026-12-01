@@ -20,8 +20,10 @@ checkbox are complete. The live remediation status is in `AUDIT_TRACKER.md`.
   (and `sentinal login`'s) last 24 hours and survive a daemon restart: they
   are kept in `browser-sessions.json` (0600, beside `auth.json`) as the
   SHA-256 of each token, never the token, and are left out of `sentinal
-  backup`. Logout, *Sign out everywhere* and a password change revoke them
-  and succeed only once that is on disk. Password attempts are
+  backup`. Logout and *Sign out everywhere* revoke them
+  at once and report success only once a restart cannot bring them back; a
+  failed one can be retried. A password change ends them even if the file
+  cannot be written: the file belongs to one password. Password attempts are
   rate-limited per client key. Direct mode uses the peer IP. Tailscale Serve
   mode currently accepts `Tailscale-User-Login` from a loopback proxy; a
   second global limiter is still required because another local process can

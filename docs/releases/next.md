@@ -27,6 +27,6 @@ with `just ship X.Y.Z`, then renames this file to `vX.Y.Z.md`.*
 - `POST /api/v1/auth/browser/logout-all` (cookie) and
   `POST /api/v1/auth/logout-all` (bearer). No protocol types change;
   `PROTOCOL_VERSION` stays 1.
-- `browser-sessions.json` (0600) beside `auth.json`: `{version: 1,
-  sessions: [{id, token_sha256, created_at, expires_at}]}`. Design:
+- `browser-sessions.json` (0600) beside `auth.json`: `{version: 2,
+  password, sessions: [{id, token_sha256, created_at, expires_at}]}`. Design:
   `docs/BROWSER_SIGNIN_DESIGN.md`.

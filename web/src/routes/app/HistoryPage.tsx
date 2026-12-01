@@ -153,7 +153,7 @@ function DesktopHistory() {
             Partial results · unavailable: {rows.unavailableMachines.map((id) => machines.find((m) => m.id === id)?.name ?? id).join(", ")}
           </p>
         )}
-        <div className={styles.tableScroll}>
+        <div className={styles.tableScroll} role="group" aria-label="Commands" tabIndex={0}>
           <div className={styles.tableHead}>
             <span />
             <span>COMMAND · {visible.length} {visible.length === 1 ? "RESULT" : "RESULTS"}</span>

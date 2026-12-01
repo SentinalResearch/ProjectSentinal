@@ -263,12 +263,17 @@ message box, and progress in the agent chip.
 - [x] Q14 After `new session` and Enter in the island, the places menu opens
       on the new Session page (seen three times in the run). The new page
       widened the island under the pointer that had clicked `/`, and that
-      mouse-enter opened it. Hover now opens it only when the pointer itself
+      mouse-enter opened it (confirmed in Chromium 2026-12-01: old menu 12
+      of 12, fixed 0 of 12, with a pointer left where the name lands). Hover now opens it only when the pointer itself
       moves — `PlacesMenu.test.tsx`
 - [x] Q15 The island's notification inbox does not close on Escape, so the
       next click can open one of its Sessions by mistake. Escape was heard
       only inside the inbox, and focus stays on the island's count after a
       click; it now closes wherever focus is — `IslandInbox.test.tsx`
+- [ ] Q17 Project pages never work on a control: the projection carries no
+      project, so each says "Project not found" and the prompt cannot offer
+      them. Carrying it is a protocol and privacy change (like X20), **owner
+      to decide**
 - [x] Q16 A quiet Command still showed the last Command's "100 % · epoch
       40/40": the browser now drops a Session's counts when a new Command
       starts (`LiveDataContext`)

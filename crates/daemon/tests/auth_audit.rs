@@ -620,3 +620,85 @@ async fn sessions_are_capped_and_the_oldest_goes() {
     assert_eq!(text.matches("token_sha256").count(), 64);
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// Put something in the sessions file's place that can be neither replaced
+/// nor removed, so every write fails; the real file is kept aside.
+fn block_sessions_file(dir: &std::path::Path) -> PathBuf {
+    let path = dir.join("browser-sessions.json");
+    let aside = dir.join("aside.json");
+    fs::rename(&path, &aside).unwrap();
+    fs::create_dir(&path).unwrap();
+    fs::write(path.join("in-the-way"), "x").unwrap();
+    aside
+}
+
+fn unblock_sessions_file(dir: &std::path::Path, aside: &std::path::Path) {
+    let path = dir.join("browser-sessions.json");
+    fs::remove_dir_all(&path).unwrap();
+    fs::rename(aside, &path).unwrap();
+}
+
+#[tokio::test]
+async fn a_sign_out_that_could_not_be_saved_can_be_retried() {
+    for everywhere in [false, true] {
+        let dir = temp_dir("sessions-retry");
+        let now = Arc::new(AtomicI64::new(1_790_000_000_000));
+        let (auth, token) = signed_in(&dir, now.clone()).await;
+        let end = |auth: &AuthManager| {
+            if everywhere {
+                auth.logout_all(&token)
+            } else {
+                auth.logout(&token)
+            }
+        };
+        let aside = block_sessions_file(&dir);
+        assert!(matches!(end(&auth), Err(AuthError::SessionFile { .. })));
+        assert_eq!(auth.authorize(&token).unwrap(), None, "ended at once");
+        assert!(matches!(end(&auth), Err(AuthError::SessionFile { .. })));
+        unblock_sessions_file(&dir, &aside);
+
+        end(&auth).unwrap();
+        assert!(matches!(end(&auth), Err(AuthError::InvalidSession)));
+        drop(auth);
+        let restarted = auth_manager(&dir, now);
+        assert_eq!(restarted.authorize(&token).unwrap(), None);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_crash_between_the_password_and_the_sessions_file_revives_nobody() {
+    let dir = temp_dir("sessions-crash");
+    let now = Arc::new(AtomicI64::new(1_790_000_000_000));
+    let (auth, old) = signed_in(&dir, now.clone()).await;
+    let path = dir.join("browser-sessions.json");
+    let before = fs::read(&path).unwrap();
+    auth.change_password(&old, PASSWORD, "a different secure passphrase")
+        .await
+        .unwrap();
+    drop(auth);
+    // As after a crash: the new password, the old sessions.
+    fs::write(&path, before).unwrap();
+    let restarted = auth_manager(&dir, now);
+    assert_eq!(restarted.authorize(&old).unwrap(), None);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_password_change_succeeds_when_only_the_sessions_file_fails() {
+    let dir = temp_dir("sessions-password-unsaved");
+    let now = Arc::new(AtomicI64::new(1_790_000_000_000));
+    let (auth, old) = signed_in(&dir, now.clone()).await;
+    let aside = block_sessions_file(&dir);
+    let new = auth
+        .change_password(&old, PASSWORD, "a different secure passphrase")
+        .await
+        .unwrap();
+    assert!(auth.authorize(&new.token).unwrap().is_some());
+    assert_eq!(auth.authorize(&old).unwrap(), None);
+    drop(auth);
+    unblock_sessions_file(&dir, &aside);
+    let restarted = auth_manager(&dir, now);
+    assert_eq!(restarted.authorize(&old).unwrap(), None);
+    fs::remove_dir_all(dir).unwrap();
+}

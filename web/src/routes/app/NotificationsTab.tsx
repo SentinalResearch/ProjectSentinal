@@ -200,7 +200,7 @@ function NotificationRules() {
       {isPhone ? (
         <RuleChips rows={rows} ruleFor={ruleFor} onToggle={(id, machineId, kind) => void toggle(id, machineId, kind)} />
       ) : (
-      <div className={styles.tableScroll}>
+      <div className={styles.tableScroll} role="group" aria-label="Notification rules" tabIndex={0}>
         <div className={styles.notifHeadRow}>
           <span>SESSION</span>
           {KINDS.map((k) => (

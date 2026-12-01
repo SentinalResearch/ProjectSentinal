@@ -1,9 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { daemonRequest, e2eEnv as env } from "./support/adopt.mjs";
-import { expectSignedIn } from "./support/shell";
+import { currentPage, expectSignedIn } from "./support/shell";
 
-// Milestone 4.I: an accessibility audit of every page, on the production
+// Milestone 4.I: an accessibility audit of every page and the main overlays, on the production
 // build against a real daemon, in light and dark, desktop and phone. axe-core
 // runs the same rules as Lighthouse's accessibility score; the gate is no
 // WCAG 2.1 A/AA violation at all, which is stricter than a score of 95.
@@ -49,73 +49,122 @@ test.beforeAll(async () => {
   sessionPath = `/app/sessions/${session.machine_id}:${session.id}`;
 });
 
-const DESKTOP = [
+const SETTINGS = ["machines", "agents", "notifications", "diagnostics", "account"].map((tab) => `/app/settings/${tab}`);
+const PAGES = [
   "/app/overview",
   "/app/split",
   "/app/agents",
   "/app/history",
   "/app/recipes",
+  "RECIPE",
+  // A control's projection carries no project, so this is what it shows:
+  // "Project not found." (docs/TASKS.md Q17).
+  "/app/projects/any",
   "/app/sessions/hidden",
-  "/app/settings/machines",
-  "/app/settings/agents",
-  "/app/settings/notifications",
-  "/app/settings/diagnostics",
-  "/app/settings/account",
+  "/app/settings",
+  ...SETTINGS,
   "SESSION",
 ];
-const PHONE = ["/app/overview", "/app/split", "/app/settings", "SESSION", "SESSION/terminal"];
+
+async function usePage(page: Page, theme: string) {
+  await page.addInitScript((value) => localStorage.setItem("sentinal.theme", value), theme);
+}
+
+/** Every page, checking that each is the one asked for, loaded, in this theme. */
+async function auditPages(page: Page, paths: string[], theme: string): Promise<string[]> {
+  await page.goto("/app/recipes");
+  await page.getByRole("button").or(page.getByRole("link")).filter({ hasText: "cargo test" }).first().click({ timeout: 10_000 });
+  await expect(page).toHaveURL(/\/app\/recipes\/./);
+  const recipe = new URL(page.url()).pathname;
+  const broken: string[] = [];
+  for (const path of paths) {
+    const url = path.replace("SESSION", sessionPath).replace("RECIPE", recipe);
+    await page.goto(url);
+    await settle(page);
+    expect(decodeURIComponent(new URL(page.url()).pathname)).toContain(decodeURIComponent(url));
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await expect(currentPage(page)).toContainText(/\S/);
+    await expect(currentPage(page).getByText("Loading…", { exact: true })).toHaveCount(0);
+    broken.push(...(await audit(page)).map((line) => `${path}: ${line}`));
+  }
+  return broken;
+}
 
 for (const theme of THEMES) {
-  test.describe(`${theme}`, () => {
-    test.beforeEach(async ({ page }) => {
-      await page.addInitScript((value) => {
-        try {
-          localStorage.setItem("sentinal.theme", value);
-        } catch {
-          // A blocked storage just keeps the default theme.
-        }
-      }, theme);
-    });
-
-    test("sign-in page", async ({ page }) => {
+  test.describe(theme, () => {
+    test("sign-in and first-time setup", async ({ page }) => {
+      await usePage(page, theme);
       await page.goto("/login");
       await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
       await settle(page);
-      expect(await audit(page)).toEqual([]);
-    });
-
-    test("every desktop page", async ({ page }) => {
-      await page.setViewportSize({ width: 1440, height: 900 });
-      await signIn(page);
-      const broken: string[] = [];
-      for (const path of DESKTOP) {
-        await page.goto(path.replace("SESSION", sessionPath));
-        await settle(page);
-        broken.push(...(await audit(page)).map((line) => `${path}: ${line}`));
-      }
+      const broken = (await audit(page)).map((line) => `login: ${line}`);
+      // This daemon already has a password; only its answer is replaced.
+      await page.route("**/api/v1/auth/status", (route) => route.fulfill({ json: { setup_required: true } }));
+      await page.goto("/setup");
+      await expect(page.getByLabel("Machine token")).toBeVisible();
+      await settle(page);
+      broken.push(...(await audit(page)).map((line) => `setup: ${line}`));
       expect(broken).toEqual([]);
     });
 
-    test("every phone page", async ({ browser }) => {
+    test("every desktop page", async ({ page }) => {
+      test.setTimeout(120_000);
+      await usePage(page, theme);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await signIn(page);
+      expect(await auditPages(page, PAGES, theme)).toEqual([]);
+    });
+
+    test("desktop overlays", async ({ page }) => {
+      test.setTimeout(120_000);
+      await usePage(page, theme);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await signIn(page);
+      const broken: string[] = [];
+      const check = async (name: string) => {
+        await settle(page);
+        broken.push(...(await audit(page)).map((line) => `${name}: ${line}`));
+      };
+      await page.goto("/app/settings/account");
+      await page.getByRole("button", { name: "Sign out everywhere" }).click();
+      await expect(page.getByText("Sign out every browser and terminal?")).toBeVisible();
+      await check("confirm dialog");
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Open the prompt" }).click();
+      await expect(page.getByRole("combobox", { name: "Command" })).toBeVisible();
+      await check("prompt");
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: /^You are on/ }).focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("group", { name: "Places" })).toBeVisible();
+      await check("places menu");
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: /unread notification|^Notifications$/ }).first().click();
+      await expect(page.getByRole("dialog", { name: "Notifications" })).toBeVisible();
+      await check("notifications");
+      await page.keyboard.press("Escape");
+      await page.goto("/app/settings/machines");
+      await page.getByRole("button", { name: /Add Machine/ }).first().click();
+      await expect(page.getByRole("dialog", { name: "Add Machine" })).toBeVisible();
+      await check("Add Machine");
+      expect(broken).toEqual([]);
+    });
+
+    test("every phone page and its prompt", async ({ browser }) => {
+      test.setTimeout(120_000);
       const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-      await context.addInitScript((value) => {
-        try {
-          localStorage.setItem("sentinal.theme", value);
-        } catch {
-          // A blocked storage just keeps the default theme.
-        }
-      }, theme);
       const page = await context.newPage();
+      await usePage(page, theme);
       await page.goto("/login");
       await page.getByLabel("Password", { exact: true }).fill("test-password-for-playwright");
       await page.getByRole("button", { name: /Sign in/ }).click();
       await page.waitForURL(/\/app\//);
-      const broken: string[] = [];
-      for (const path of PHONE) {
-        await page.goto(path.replace("SESSION", sessionPath));
-        await settle(page);
-        broken.push(...(await audit(page)).map((line) => `${path}: ${line}`));
-      }
+      const broken = await auditPages(page, [...PAGES, "SESSION/terminal"], theme);
+      await page.goto("/app/overview");
+      await page.getByRole("button", { name: /^Open the prompt/ }).click();
+      await expect(page.getByRole("combobox", { name: "Command" })).toBeVisible();
+      await settle(page);
+      broken.push(...(await audit(page)).map((line) => `prompt: ${line}`));
       await context.close();
       expect(broken).toEqual([]);
     });

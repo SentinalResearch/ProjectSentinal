@@ -186,7 +186,7 @@ export function AgentsTab() {
       ) : load.agents.length === 0 ? (
         <p className={styles.tabLoading}>No agents yet.</p>
       ) : (
-        <div className={styles.tableScroll}>
+        <div className={styles.tableScroll} role="group" aria-label="Agent tokens" tabIndex={0}>
           <table className={own.table}>
             <thead>
               <tr>

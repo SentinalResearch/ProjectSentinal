@@ -51,7 +51,6 @@
 .machine,
 .empty {
   color: var(--text-2, inherit);
-  opacity: 0.75;
   font-size: 13px;
 }
 

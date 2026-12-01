@@ -133,7 +133,7 @@ export function DiagnosticsTab() {
 
       <HealthPanel />
 
-      <div className={settings.tableScroll}>
+      <div className={settings.tableScroll} role="group" aria-label="Measurements" tabIndex={0}>
         <table className={styles.table} aria-label="Network test">
           <thead>
             <tr>

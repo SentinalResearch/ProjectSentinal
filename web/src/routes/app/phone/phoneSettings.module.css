@@ -81,7 +81,7 @@
 }
 
 .destructiveText {
-  color: var(--destructive);
+  color: var(--destructive-fg);
 }
 
 .error {

@@ -257,7 +257,7 @@
   min-height: 44px;
   border: 0;
   background: transparent;
-  color: var(--destructive);
+  color: var(--destructive-fg);
   font-size: 15px;
   font-weight: 700;
 }

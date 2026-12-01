@@ -38,7 +38,7 @@ const PASSWORD_CHANGE_CLIENT: &str = "password-change";
 /// Sessions kept at most; past it the oldest goes.
 const MAX_SESSIONS: usize = 64;
 /// The sessions file's format.
-const SESSIONS_VERSION: u32 = 1;
+const SESSIONS_VERSION: u32 = 2;
 /// Where sessions are kept, beside the password file.
 const SESSIONS_FILE: &str = "browser-sessions.json";
 
@@ -72,6 +72,10 @@ struct BrowserSession {
 #[derive(Debug, Serialize, Deserialize)]
 struct SessionsFile {
     version: u32,
+    /// SHA-256 of the stored password hash these sessions were made under. A
+    /// file from before a password change (a crash between the two writes)
+    /// matches no longer, so its sessions end.
+    password: String,
     sessions: Vec<BrowserSession>,
 }
 
@@ -85,6 +89,9 @@ struct LoginFailure {
 struct AuthState {
     password_hash: Option<String>,
     sessions: Vec<BrowserSession>,
+    /// Token hashes ended in memory while the file could not be written or
+    /// removed: ending them again retries the write.
+    unsaved_ends: Vec<String>,
     failures: HashMap<String, LoginFailure>,
     /// Times of recent failed logins from any client, newest last.
     global_failures: Vec<Timestamp>,
@@ -123,12 +130,10 @@ impl AuthManager {
     ) -> Result<Self, AuthError> {
         let password_hash = load_password_hash(password_file)?;
         let sessions_file = sessions_path(password_file);
-        // A session from a password that is no longer set means nothing.
-        let sessions = if password_hash.is_some() {
-            load_sessions(&sessions_file, clock())
-        } else {
-            Vec::new()
-        };
+        // Without a password no session means anything.
+        let sessions = password_hash.as_deref().map_or_else(Vec::new, |hash| {
+            load_sessions(&sessions_file, &token_hash(hash), clock())
+        });
         Ok(Self {
             password_file: password_file.to_path_buf(),
             sessions_file,
@@ -165,7 +170,7 @@ impl AuthManager {
         persist_password_hash(&self.password_file, &hash)?;
         state.password_hash = Some(hash);
         let session = self.issue_session(&mut state)?;
-        self.save_signed_in(&state);
+        self.save_signed_in(&mut state);
         Ok(session)
     }
 
@@ -182,7 +187,7 @@ impl AuthManager {
         }
         self.settle_attempt(&mut state, client, now, valid)?;
         let session = self.issue_session(&mut state)?;
-        self.save_signed_in(&state);
+        self.save_signed_in(&mut state);
         Ok(session)
     }
 
@@ -329,29 +334,51 @@ impl AuthManager {
 
     /// Revoke one browser session.
     ///
-    /// Succeeds only once the revocation is on disk, so it cannot come back
-    /// after a restart without anyone knowing.
+    /// It ends at once. Succeeds only when a restart cannot bring it back;
+    /// after a failure, the same call tries again.
     pub fn logout(&self, token: &str) -> Result<(), AuthError> {
-        let hashed = token_hash(token);
-        let mut state = self.lock()?;
-        let old_len = state.sessions.len();
-        state
-            .sessions
-            .retain(|session| !constant_time_eq(&hashed, &session.token_sha256));
-        if state.sessions.len() == old_len {
-            Err(AuthError::InvalidSession)
-        } else {
-            self.save(&state)
-        }
+        self.end_sessions(token, false)
     }
 
     /// Revoke every browser and `sentinal login` session ("Sign out
-    /// everywhere"). `token` must be a valid session.
+    /// everywhere"). `token` must be a valid session, or one whose end could
+    /// not be saved.
     pub fn logout_all(&self, token: &str) -> Result<(), AuthError> {
-        self.session_info(token)?;
+        self.end_sessions(token, true)
+    }
+
+    fn end_sessions(&self, token: &str, everyone: bool) -> Result<(), AuthError> {
+        let hashed = token_hash(token);
+        let now = (self.clock)();
         let mut state = self.lock()?;
-        state.sessions.clear();
-        self.save(&state)
+        state
+            .sessions
+            .retain(|session| session.expires_at.0 > now.0);
+        let is_caller = |session: &BrowserSession| constant_time_eq(&hashed, &session.token_sha256);
+        let retrying = state
+            .unsaved_ends
+            .iter()
+            .any(|ended| constant_time_eq(&hashed, ended));
+        if !retrying && !state.sessions.iter().any(is_caller) {
+            return Err(AuthError::InvalidSession);
+        }
+        let (ended, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut state.sessions)
+            .into_iter()
+            .partition(|session| everyone || is_caller(session));
+        state.sessions = kept;
+        state
+            .unsaved_ends
+            .extend(ended.into_iter().map(|session| session.token_sha256));
+        self.save(&mut state).or_else(|error| {
+            // Unwritable (a full disk, say) but removable: with no file, a
+            // restart signs everyone out instead of bringing anyone back.
+            self.remove_sessions_file().map_err(|_| error)?;
+            state.unsaved_ends.clear();
+            tracing::warn!(
+                "could not write browser sessions; removed them, so a restart signs everyone out"
+            );
+            Ok(())
+        })
     }
 
     /// Replace the owner password, revoke all sessions, and issue one replacement.
@@ -390,8 +417,9 @@ impl AuthManager {
         state.sessions.clear();
         state.failures.clear();
         let session = self.issue_session(&mut state)?;
-        // The old sessions must not return after a restart.
-        self.save(&state)?;
+        // The old sessions cannot return even if this write fails: the file
+        // on disk belongs to the old password.
+        self.save_signed_in(&mut state);
         Ok(session)
     }
 
@@ -413,28 +441,43 @@ impl AuthManager {
         Ok(AuthSession { token, expires_at })
     }
 
-    /// Write the sessions file; a revocation fails if this fails.
-    fn save(&self, state: &AuthState) -> Result<(), AuthError> {
+    /// Write the sessions file durably.
+    fn save(&self, state: &mut AuthState) -> Result<(), AuthError> {
+        let password = state
+            .password_hash
+            .as_deref()
+            .map(token_hash)
+            .ok_or(AuthError::SetupRequired)?;
         let bytes = serde_json::to_vec(&SessionsFile {
             version: SESSIONS_VERSION,
+            password,
             sessions: state.sessions.clone(),
         })
         .map_err(|error| AuthError::SessionData {
             path: self.sessions_file.clone(),
             message: error.to_string(),
         })?;
-        write_private_atomically(&self.sessions_file, &bytes).map_err(|(operation, source)| {
-            AuthError::SessionFile {
+        write_private_atomically(&self.sessions_file, &bytes)
+            .and_then(|()| sync_directory(&self.sessions_file).map_err(|source| ("sync", source)))
+            .map_err(|(operation, source)| AuthError::SessionFile {
                 operation,
                 path: self.sessions_file.clone(),
                 source,
-            }
-        })
+            })?;
+        state.unsaved_ends.clear();
+        Ok(())
+    }
+
+    fn remove_sessions_file(&self) -> std::io::Result<()> {
+        match fs::remove_file(&self.sessions_file) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => sync_directory(&self.sessions_file),
+        }
     }
 
     /// After a sign-in: the session works either way; if it is not on disk
     /// it only ends at the next restart, as before X22.
-    fn save_signed_in(&self, state: &AuthState) {
+    fn save_signed_in(&self, state: &mut AuthState) {
         if let Err(error) = self.save(state) {
             tracing::warn!(%error, "could not keep the new sign-in across restarts");
         }
@@ -561,6 +604,17 @@ fn write_private_atomically(
     Ok(())
 }
 
+/// Make a rename or removal of `path` last through a power loss.
+fn sync_directory(path: &Path) -> std::io::Result<()> {
+    match path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        Some(parent) => fs::File::open(parent)?.sync_all(),
+        None => fs::File::open(".")?.sync_all(),
+    }
+}
+
 /// `browser-sessions.json` beside the password file.
 fn sessions_path(password_file: &Path) -> PathBuf {
     password_file.with_file_name(SESSIONS_FILE)
@@ -585,7 +639,7 @@ fn keep_newest(sessions: &mut Vec<BrowserSession>) {
 
 /// Sessions kept from before a restart. Anything unreadable means nobody
 /// stays signed in; it never stops the daemon from starting.
-fn load_sessions(path: &Path, now: Timestamp) -> Vec<BrowserSession> {
+fn load_sessions(path: &Path, password: &str, now: Timestamp) -> Vec<BrowserSession> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
@@ -606,6 +660,10 @@ fn load_sessions(path: &Path, now: Timestamp) -> Vec<BrowserSession> {
             version = file.version,
             "unknown browser sessions format; everyone signs in again"
         );
+        return Vec::new();
+    }
+    if !constant_time_eq(&file.password, password) {
+        tracing::warn!("browser sessions belong to an earlier password; everyone signs in again");
         return Vec::new();
     }
     let mut sessions: Vec<BrowserSession> = file
@@ -638,4 +696,24 @@ fn system_time() -> Timestamp {
         .map(|duration| duration.as_millis())
         .unwrap_or(0);
     Timestamp(i64::try_from(millis).unwrap_or(i64::MAX))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn removing_the_sessions_file_is_final_and_a_missing_one_is_fine() {
+        let dir = std::env::temp_dir().join(format!("auth-remove-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let auth = AuthManager::load(&dir.join("auth.json"), "t".into()).unwrap();
+        fs::write(&auth.sessions_file, "{}").unwrap();
+        auth.remove_sessions_file().unwrap();
+        assert!(!auth.sessions_file.exists());
+        auth.remove_sessions_file().unwrap();
+        fs::create_dir(&auth.sessions_file).unwrap();
+        assert!(auth.remove_sessions_file().is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
