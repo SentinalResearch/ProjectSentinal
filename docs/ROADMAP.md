@@ -315,9 +315,10 @@ glass mobile shell and built-in terminal keyboard (4.I mobile, below).
 - [x] Dashboard: needs-you cards with inline actions, Machine lanes with sparklines, "While you were away"
 - [x] Session page: full-height terminal left, details right, fitted with a ResizeObserver
 - [ ] Every page reachable from the prompt; `/`, `y`, `↵` answers a WAITING Session from any page; accessibility audit ≥ 95.
-      Open: project pages. A control's projection carries no project, so on
-      a control the prompt cannot offer them and they say "Project not
-      found" (Q17, owner to decide). `/ y ↵` is proved on every route with
+      Project pages now work on a control: the projection carries each
+      Session's project ID (Q17, 2026-12-02), and `go #<project>` opens one
+      in the real two-worker run (`e2e/projection-acceptance.spec.ts`).
+      Still open: the audit gaps below. `/ y ↵` is proved on every route with
       mock data (`shell/answerAnywhere.test.tsx`). The audit: axe-core finds
       no WCAG 2.1 A/AA violation on the sign-in, setup and every app page
       as a control shows it, desktop and phone, light and dark, plus the

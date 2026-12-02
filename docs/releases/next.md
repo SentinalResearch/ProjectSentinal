@@ -22,6 +22,13 @@ with `just ship X.Y.Z`, then renames this file to `vX.Y.Z.md`.*
 - **Sign out everywhere** in Settings → Account ends every sign-in at once,
   this browser included.
 
+### Project pages on the control
+- Sessions on other Machines now bring their project with them, so the
+  control's project pages and `go #project` in the prompt work. Only the
+  project's ID is sent (the name from `projects.toml` in lower case with
+  dashes, like `ml-vision`), never its folder. Each Machine needs this
+  release for its Sessions to show a project.
+
 ## For developers
 
 - `POST /api/v1/auth/browser/logout-all` (cookie) and
@@ -30,3 +37,6 @@ with `just ship X.Y.Z`, then renames this file to `vX.Y.Z.md`.*
 - `browser-sessions.json` (0600) beside `auth.json`: `{version: 2,
   password, sessions: [{id, token_sha256, created_at, expires_at}]}`. Design:
   `docs/BROWSER_SIGNIN_DESIGN.md`.
+- `ProjectedSession.project_id` (optional, left out when absent). A 2.12
+  control ignores it and a 2.12 worker never sends it, so mixed versions
+  keep working. `PROJECTION_SCHEMA_VERSION` stays 1.

@@ -71,6 +71,15 @@ describe("control projection view", () => {
     expect(machine?.daemonVersion).toBe("0.4.1");
   });
 
+  it("gives a Session its project, so project pages and the prompt work on a control (Q17)", () => {
+    const withProject = snapshot(1, 2);
+    withProject.machines[0].sessions[0] = { ...withProject.machines[0].sessions[0], project_id: "ml-vision" };
+    const sessions = projectionView(withProject, 1_000)?.machines.get("machine-0")?.sessions;
+    expect(sessions?.[0].project).toBe("ml-vision");
+    // A worker older than this sends no field; the Session simply has no project.
+    expect(sessions?.[1].project).toBeUndefined();
+  });
+
   it("stops a finished Session's duration when it ended", () => {
     const ended = snapshot();
     const session = ended.machines[0].sessions[0];

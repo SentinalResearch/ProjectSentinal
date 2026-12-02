@@ -3,8 +3,8 @@
 use crate::link::RegistryStatus;
 use crate::{
     CaptureLevel, Event, EventKind, Health, HealthLevel, HealthOverall, MachineCapability,
-    MachineId, Os, ProtocolError, Resource, Session, SessionId, SessionOrigin, SessionState,
-    Timestamp,
+    MachineId, Os, ProjectId, ProtocolError, Resource, Session, SessionId, SessionOrigin,
+    SessionState, Timestamp,
 };
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +18,8 @@ pub const MAX_PROJECTION_BATCH_BYTES: usize = 256 * 1024;
 pub const MAX_PROJECTION_TITLE_CHARS: usize = 48;
 /// Maximum UTF-8 bytes retained from a user-authored Session title.
 pub const MAX_PROJECTION_TITLE_BYTES: usize = 192;
+/// Maximum Unicode scalar values in a projected project ID.
+pub const MAX_PROJECTION_PROJECT_CHARS: usize = 64;
 
 /// Worker's current projection cursor, advertised during a heartbeat.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -187,6 +189,10 @@ pub struct ProjectedSession {
     /// The Session's group path; one that does not pass the rules is left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// The project ID: a slug of the owner's project name in `projects.toml`,
+    /// never its folder. One that is not a plain slug is left out (Q17).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<ProjectId>,
     /// When an adopted process really started, before Sentinal saw it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub process_started_at: Option<Timestamp>,
@@ -237,6 +243,10 @@ impl ProjectedSession {
                 .group
                 .clone()
                 .filter(|group| crate::session::validate_group(group).is_ok()),
+            project_id: session
+                .project_id
+                .clone()
+                .filter(|project| safe_project_id(&project.0)),
             process_started_at: session.process_started_at,
             estimate: session.estimate.clone(),
         }
@@ -248,6 +258,17 @@ fn safe_title(title: &str) -> bool {
         && title.len() <= MAX_PROJECTION_TITLE_BYTES
         && title.chars().count() <= MAX_PROJECTION_TITLE_CHARS
         && !title.chars().any(char::is_control)
+}
+
+/// A project ID as `projects.toml` makes it: letters and digits in runs
+/// joined by single `-`, no capitals. Anything else, such as a path, is not
+/// one.
+fn safe_project_id(id: &str) -> bool {
+    id.chars().count() <= MAX_PROJECTION_PROJECT_CHARS
+        && !id.chars().any(char::is_uppercase)
+        && id
+            .split('-')
+            .all(|part| !part.is_empty() && part.chars().all(char::is_alphanumeric))
 }
 
 /// Normalized progress unit that carries no worker-provided text.

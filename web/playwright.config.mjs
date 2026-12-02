@@ -63,7 +63,12 @@ const control = daemon("control", 7421, [
   'public_url = "http://127.0.0.1:7421"',
   "heartbeat_interval_ms = 300",
 ], true);
-const workerA = daemon("worker-a", 7431, []);
+// Worker A has its own config folder (never the owner's real one) with one
+// project, so the control's project pages can be checked (Q17).
+const workerAConfig = join(testRoot, "worker-a", "config");
+mkdirSync(workerAConfig, { recursive: true, mode: 0o700 });
+writeFileSync(join(workerAConfig, "projects.toml"), '[[project]]\nname = "E2E Vision"\nroot = "/tmp"\n', { mode: 0o600 });
+const workerA = daemon("worker-a", 7431, [`config_dir = ${JSON.stringify(workerAConfig)}`]);
 const workerB = daemon("worker-b", 7432, []);
 
 // The smoke spec bootstraps the control with this token.

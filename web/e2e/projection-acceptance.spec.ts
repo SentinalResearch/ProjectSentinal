@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { createWorkerSession, e2eEnv as env, linkSecrets, sentinal } from "./support/adopt.mjs";
-import { currentPage, expectSignedIn } from "./support/shell";
+import { currentPage, expectSignedIn, runCommand } from "./support/shell";
 
 // Milestone 4.D.1 acceptance (docs/progress/milestone-4d1.md §10 / docs/ROADMAP.md
 // 4.D.1 "Demo"): one control, two workers, reload while one worker is offline,
@@ -91,6 +91,16 @@ test("one control, two workers: offline retention, live delta, routed terminal i
   expect(parsedTextFrames([...socketFrames.values()].flat()).some((payload) => payload.type === "GET_EVENTS")).toBe(
     false,
   );
+
+  // --- (3b): a worker Session's project reaches the control as its ID only
+  // (never the folder), so the prompt offers the project page and it opens (Q17) ---
+  await runCommand(page, "go #e2e-vision");
+  await expect(page).toHaveURL(/\/app\/projects\/e2e-vision$/);
+  const project = currentPage(page);
+  await expect(project.getByRole("heading", { name: "e2e-vision" })).toBeVisible({ timeout: 10_000 });
+  await expect(project.getByText("Projection accept session A", { exact: true }).first()).toBeVisible();
+  await expect(project.getByText("Projection accept session B", { exact: true })).toHaveCount(0);
+  await page.goto("/app/overview");
 
   // --- (4): take worker B offline (DISCONNECTED, not revoked — its last
   // projection must be retained, not purged) ---

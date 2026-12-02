@@ -3,6 +3,7 @@ import type { AgentReportedState } from "./AgentReportedState";
 import type { CaptureLevel } from "./CaptureLevel";
 import type { CodingAgentSummary } from "./CodingAgentSummary";
 import type { ProgressEstimate } from "./ProgressEstimate";
+import type { ProjectId } from "./ProjectId";
 import type { ProjectedCaptureCapabilities } from "./ProjectedCaptureCapabilities";
 import type { ProjectedHealth } from "./ProjectedHealth";
 import type { SessionId } from "./SessionId";
@@ -82,6 +83,11 @@ export type ProjectedSession = {
    * The Session's group path; one that does not pass the rules is left out.
    */
   group?: string | null;
+  /**
+   * The project ID: a slug of the owner's project name in `projects.toml`,
+   * never its folder. One that is not a plain slug is left out (Q17).
+   */
+  project_id?: ProjectId | null;
   /**
    * When an adopted process really started, before Sentinal saw it.
    */

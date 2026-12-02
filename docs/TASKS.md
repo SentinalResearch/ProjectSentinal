@@ -270,10 +270,13 @@ message box, and progress in the agent chip.
       next click can open one of its Sessions by mistake. Escape was heard
       only inside the inbox, and focus stays on the island's count after a
       click; it now closes wherever focus is — `IslandInbox.test.tsx`
-- [ ] Q17 Project pages never work on a control: the projection carries no
-      project, so each says "Project not found" and the prompt cannot offer
-      them. Carrying it is a protocol and privacy change (like X20), **owner
-      to decide**
+- [x] Q17 Project pages never worked on a control: the projection carried
+      no project, so each said "Project not found" and the prompt could not
+      offer them. Owner decided 2026-12-02: send the project ID only. A
+      Session now carries `project_id`, the slug of its name in
+      `projects.toml` (`ml-vision`), never the folder; anything that is not
+      a plain slug is left out (`protocol/tests/projection.rs`,
+      `projection-view.test.ts`, `e2e/projection-acceptance.spec.ts` step 3b)
 - [x] Q16 A quiet Command still showed the last Command's "100 % · epoch
       40/40": the browser now drops a Session's counts when a new Command
       starts (`LiveDataContext`)

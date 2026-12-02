@@ -145,6 +145,7 @@ function mapSession(
     agentState: mapAgentState(session.agent_state),
     estimate: session.estimate ?? undefined,
     group: session.group ?? undefined,
+    project: session.project_id ?? undefined,
     sandbox: session.sandbox || undefined,
     origin: session.origin,
     capture: session.capture,

@@ -298,3 +298,56 @@ fn projection_carries_the_agent_state_and_sandbox_but_never_a_bad_detail() {
     assert_eq!(state.task, None, "a bad task is dropped, the steps kept");
     assert_eq!(state.step, Some(3));
 }
+
+#[test]
+fn a_session_carries_its_project_id_but_never_a_path_or_odd_name() {
+    let mut session = Session::new(
+        SessionId(4),
+        MachineId("machine-a".into()),
+        "/bin/sh",
+        "/secret/work/ml/vision",
+        Timestamp(10),
+    );
+    session.project_id = Some(protocol::ProjectId("ml-vision".into()));
+    let projected = ProjectedSession::from_session(&session);
+    assert_eq!(
+        projected.project_id.as_ref().map(|p| p.0.as_str()),
+        Some("ml-vision")
+    );
+    let json = serde_json::to_string(&projected).unwrap();
+    assert!(json.contains(r#""project_id":"ml-vision""#));
+    assert!(!json.contains("/secret"), "projection leaked the folder");
+
+    // Only a slug as `projects.toml` makes one passes; anything else is left out.
+    for bad in [
+        "/secret/work/ml/vision",
+        "ml/vision",
+        "ML-Vision",
+        "ml vision",
+        "-ml",
+        "ml--vision",
+        "ml-",
+        "",
+        "bad\x1b[2J",
+        &"a".repeat(65),
+    ] {
+        session.project_id = Some(protocol::ProjectId(bad.to_string()));
+        assert_eq!(
+            ProjectedSession::from_session(&session).project_id,
+            None,
+            "{bad:?} passed"
+        );
+    }
+    session.project_id = Some(protocol::ProjectId("数据-2".into()));
+    assert!(
+        ProjectedSession::from_session(&session)
+            .project_id
+            .is_some(),
+        "non-ASCII slugs pass"
+    );
+
+    // A Session with no project sends no field, so a 2.12 control reads it as before.
+    session.project_id = None;
+    let json = serde_json::to_string(&ProjectedSession::from_session(&session)).unwrap();
+    assert!(!json.contains("project_id"));
+}

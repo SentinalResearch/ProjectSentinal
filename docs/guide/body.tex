@@ -107,7 +107,7 @@ Two credentials exist per link, both created at pairing: the worker credential (
 
 \section{\texorpdfstring{The read model and privacy}{The read model and privacy}}
 
-The control's SQLite read model holds only summaries: Session names, states, health, progress and timing. It never holds raw terminal bytes, full Command text, cwd, typed input, credentials, environment or log contents. That is why search fans out from the browser to each Machine (Chapter 11) instead of querying the control. The read model cannot authorise anything: attach, input, resize, signal, kill, continuation and Recipe runs always go to the live owning worker. Setting \texttt{control\_\allowbreak{}read\_\allowbreak{}model\ =\allowbreak{}\ false} turns the read model off, and the PWA falls back to direct queries.
+The control's SQLite read model holds only summaries: Session names, states, health, progress, timing and project ID (the slug of the project's name in \texttt{projects.\allowbreak{}toml}, such as \texttt{ml-\allowbreak{}vision}, never its folder). It never holds raw terminal bytes, full Command text, cwd, typed input, credentials, environment or log contents. That is why search fans out from the browser to each Machine (Chapter 11) instead of querying the control. The read model cannot authorise anything: attach, input, resize, signal, kill, continuation and Recipe runs always go to the live owning worker. Setting \texttt{control\_\allowbreak{}read\_\allowbreak{}model\ =\allowbreak{}\ false} turns the read model off, and the PWA falls back to direct queries.
 
 \section{\texorpdfstring{Local clients}{Local clients}}
 
@@ -296,7 +296,7 @@ Shell hooks use the smaller \texttt{LocalRequest} set over the local socket: \te
 
 \section{\texorpdfstring{Projection}{Projection}}
 
-\texttt{projection.\allowbreak{}rs} defines what a worker may tell the control. Titles are cut to 48 characters (192 bytes), one upload holds at most 128 changes and 256 KiB, and a \texttt{source\_\allowbreak{}epoch} lets the control detect a reset worker and resynchronise. \texttt{ProjectedSession} and \texttt{ProjectedEventFacts} contain codes and numbers, never Command text, cwd or output.
+\texttt{projection.\allowbreak{}rs} defines what a worker may tell the control. Titles are cut to 48 characters (192 bytes), one upload holds at most 128 changes and 256 KiB, and a \texttt{source\_\allowbreak{}epoch} lets the control detect a reset worker and resynchronise. \texttt{ProjectedSession} and \texttt{ProjectedEventFacts} contain codes and numbers, never Command text, cwd or output. The one name a Session adds is its project ID, and only when it is a plain slug.
 
 \section{\texorpdfstring{Shared ranking}{Shared ranking}}
 
