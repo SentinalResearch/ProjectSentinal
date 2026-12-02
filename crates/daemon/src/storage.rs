@@ -14,6 +14,8 @@ use std::{
 pub const DEFAULT_SESSION_LOG_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 /// Default age after which a finished Session's log is deleted.
 pub const DEFAULT_SESSION_LOG_MAX_AGE_DAYS: u64 = 90;
+/// Default age after which stored history is deleted (X16).
+pub const DEFAULT_HISTORY_MAX_AGE_DAYS: u64 = 90;
 
 /// Retention limits from `[storage]` in `daemon.toml`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +24,9 @@ pub struct StorageLimits {
     pub session_log_max_bytes: u64,
     /// Days a finished Session's log is kept.
     pub session_log_max_age_days: u64,
+    /// Days a finished Session's Events and Commands, minute metrics and the
+    /// control's notification decisions are kept (X16).
+    pub history_max_age_days: u64,
 }
 
 impl Default for StorageLimits {
@@ -29,6 +34,7 @@ impl Default for StorageLimits {
         Self {
             session_log_max_bytes: DEFAULT_SESSION_LOG_MAX_BYTES,
             session_log_max_age_days: DEFAULT_SESSION_LOG_MAX_AGE_DAYS,
+            history_max_age_days: DEFAULT_HISTORY_MAX_AGE_DAYS,
         }
     }
 }
@@ -122,13 +128,13 @@ pub fn spawn_storage_retention(
     tokio::spawn(async move {
         loop {
             let sessions_dir = data_dir.join("sessions");
-            let store = store.clone();
+            let log_store = store.clone();
             let result = tokio::task::spawn_blocking(move || {
                 prune_session_logs(
                     &sessions_dir,
                     limits,
                     |id| {
-                        store
+                        log_store
                             .session(id)
                             .ok()
                             .flatten()
@@ -149,12 +155,42 @@ pub fn spawn_storage_retention(
                 Ok(Err(error)) => tracing::warn!(%error, "Session log retention failed"),
                 Err(error) => tracing::warn!(%error, "Session log retention task failed"),
             }
+            prune_history(store.clone(), limits.history_max_age_days).await;
             tokio::select! {
                 _ = shutdown.changed() => break,
                 _ = tokio::time::sleep(Duration::from_secs(24 * 60 * 60)) => {}
             }
         }
     });
+}
+
+/// Delete stored history past its age limit (X16).
+async fn prune_history(store: std::sync::Arc<store::Store>, max_age_days: u64) {
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+        });
+    let before = now.saturating_sub(days_ms(max_age_days));
+    match tokio::task::spawn_blocking(move || store.prune_history(protocol::Timestamp(before)))
+        .await
+    {
+        Ok(Ok(report)) if !report.is_empty() => tracing::info!(
+            sessions = report.sessions,
+            events = report.events,
+            commands = report.commands,
+            metric_minutes = report.metric_minutes,
+            notification_intents = report.notification_intents,
+            "pruned old history"
+        ),
+        Ok(Ok(_)) => {}
+        Ok(Err(error)) => tracing::warn!(%error, "history retention failed"),
+        Err(error) => tracing::warn!(%error, "history retention task failed"),
+    }
+}
+
+fn days_ms(days: u64) -> i64 {
+    i64::try_from(days.saturating_mul(24 * 60 * 60 * 1000)).unwrap_or(i64::MAX)
 }
 
 #[cfg(test)]
@@ -199,6 +235,7 @@ mod tests {
         let limits = StorageLimits {
             session_log_max_bytes: 1_000,
             session_log_max_age_days: 90,
+            ..StorageLimits::default()
         };
         let report = prune_session_logs(&dir, limits, |id| id == SessionId(2), now).unwrap();
         assert_eq!(report.deleted, 1);
@@ -219,6 +256,7 @@ mod tests {
         let limits = StorageLimits {
             session_log_max_bytes: 100,
             session_log_max_age_days: 90,
+            ..StorageLimits::default()
         };
         let report = prune_session_logs(&dir, limits, |id| id == SessionId(2), now).unwrap();
         assert_eq!(report.deleted, 2, "{report:?}");

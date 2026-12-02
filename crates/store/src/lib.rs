@@ -3,6 +3,7 @@
 mod complete;
 mod error;
 pub mod health;
+mod history_retention;
 mod lineage;
 mod log_cursors;
 mod machine_instances;
@@ -14,6 +15,7 @@ mod projection;
 mod records;
 pub mod registry;
 mod search;
+mod session_changes;
 mod session_delete;
 mod session_keepers;
 pub use session_keepers::StoredKeeper;
@@ -31,6 +33,7 @@ use std::{
 
 pub use complete::CompletionQuery;
 pub use error::StoreError;
+pub use history_retention::HistoryPruneReport;
 pub use log_cursors::StoredLogCursor;
 pub use machine_instances::MachineInstance;
 pub use metrics::{MinuteMetric, RawMetricSample};
@@ -41,6 +44,7 @@ pub use native_push::{
 pub use notification_deliveries::{NewNotificationDelivery, NotificationDelivery};
 pub use projection::{ControlProjectionRevision, ControlProjectionState, ProjectionOutboxLimits};
 pub use search::{event_search_text, SearchCandidateQuery, SearchCandidates, RECENT_SEARCH_WINDOW};
+pub use session_changes::StoredSessionChanges;
 
 const MIGRATIONS: &[(u32, &str)] = &[
     (1, include_str!("../migrations/001_initial.sql")),
@@ -65,6 +69,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (14, include_str!("../migrations/014_session_delete.sql")),
     (15, include_str!("../migrations/015_machine_instances.sql")),
     (16, include_str!("../migrations/016_session_keepers.sql")),
+    (17, include_str!("../migrations/017_history_retention.sql")),
 ];
 
 /// The first Event ID never used, even by a deleted Session's Events.
@@ -79,6 +84,9 @@ pub struct Store {
     /// because the acknowledgement for that upload would delete the rewrite
     /// before it was sent. In memory: after a restart nothing is in flight.
     pub(crate) projection_read_through: Mutex<std::collections::HashMap<(String, String), u64>>,
+    /// SQLite's `data_version` at the last [`Store::stored_session_changes`];
+    /// `None` until the first call, which then reads every Session.
+    pub(crate) session_data_version: Mutex<Option<i64>>,
 }
 
 /// Create the database file as `0600` and tighten an existing one, before
@@ -129,9 +137,11 @@ impl Store {
             transaction.execute("INSERT INTO schema_version(version) VALUES (?1)", [version])?;
             transaction.commit()?;
         }
+        connection.execute_batch(session_changes::TRACK_SESSION_WRITES)?;
         Ok(Store {
             connection: Mutex::new(connection),
             projection_read_through: Mutex::new(std::collections::HashMap::new()),
+            session_data_version: Mutex::new(None),
         })
     }
 

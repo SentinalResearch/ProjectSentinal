@@ -316,13 +316,13 @@ fn doctor_shows_storage_use_against_the_configured_limits() {
     let fixture = Fixture::new(
         &root,
         &format!(
-            "bind = \"100.90.80.70:7420\"\ndata_dir = \"{}\"\n[storage]\nsession_log_max_bytes = 1073741824\nsession_log_max_age_days = 30\n",
+            "bind = \"100.90.80.70:7420\"\ndata_dir = \"{}\"\n[storage]\nsession_log_max_bytes = 1073741824\nsession_log_max_age_days = 30\nhistory_max_age_days = 60\n",
             data.display()
         ),
     );
     let stdout = fixture.doctor();
     assert!(
-        stdout.contains("Storage: Session logs 4.0 MiB (2) of 1024 MiB, kept 30 days · audits 2.0 MiB · database 0.5 MiB"),
+        stdout.contains("Storage: Session logs 4.0 MiB (2) of 1024 MiB, kept 30 days · audits 2.0 MiB · database 0.5 MiB, history kept 60 days"),
         "{stdout}"
     );
 }

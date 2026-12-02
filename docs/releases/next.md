@@ -29,6 +29,18 @@ with `just ship X.Y.Z`, then renames this file to `vX.Y.Z.md`.*
   dashes, like `ml-vision`), never its folder. Each Machine needs this
   release for its Sessions to show a project.
 
+### Smaller database, lighter daemon
+- History no longer grows forever. After 90 days, a finished Session keeps
+  its name and state, but its Events and Commands go (from search and
+  History too), along with its metrics. Old minute metrics and the
+  control's old notification records also go. Running Sessions and
+  notifications still waiting to be sent are never touched. Change the age
+  with `[storage] history_max_age_days`; `sentinal doctor` shows it. On a
+  Machine with a lot of history, the first clean-up after the update runs
+  in the background for a while, in small steps.
+- The daemon no longer re-reads every stored Session twice a second for the
+  control, and a restart no longer re-sends every Session to it.
+
 ## For developers
 
 - `POST /api/v1/auth/browser/logout-all` (cookie) and
@@ -40,3 +52,6 @@ with `just ship X.Y.Z`, then renames this file to `vX.Y.Z.md`.*
 - `ProjectedSession.project_id` (optional, left out when absent). A 2.12
   control ignores it and a 2.12 worker never sends it, so mixed versions
   keep working. `PROJECTION_SCHEMA_VERSION` stays 1.
+- Store migration 017 adds indexes only (`events`, `commands`,
+  `metrics_minute`, `control_notification_intents`, `push_deliveries`); an
+  older build opens the database as before.

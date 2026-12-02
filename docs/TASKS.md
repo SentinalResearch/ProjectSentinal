@@ -149,10 +149,21 @@ fails without it. Items marked *(v2.10.0)* are also in production.
 - [ ] X15 Rollback from 2.11: stored rows are decoded strictly, so
       `METRIC_REPORTED` Events and `VIBE`/`ANTIGRAVITY` Sessions make whole
       queries fail on 2.10 (`store/src/records.rs:156`, `lib.rs:354`)
-- [ ] X16 Nothing prunes `events`, `commands`, `metrics_minute` or the
-      control's notification tables; every warning line is an Event
-- [ ] X17 The projection recorder decodes every stored Session twice a second
-      and re-records all of them on each restart (`projection_runtime.rs:32`)
+- [x] X16 Nothing pruned `events`, `commands`, `metrics_minute` or the
+      control's notification tables. `[storage] history_max_age_days`
+      (default 90): past it a finished Session keeps its row but loses its
+      Events, Commands, metrics and notification records; minute metrics and
+      the control's finished notification decisions go too. Running Sessions
+      and undelivered notifications are kept; deletes run in 2,000-row
+      batches at start and daily; migration 017 adds the indexes
+      (`store/tests/history_retention.rs`). Still open: a running Session that
+      prints warnings for months keeps every Event until it finishes
+- [x] X17 The projection recorder decoded every stored Session twice a second
+      and re-recorded all of them on each restart. The store now reports which
+      Session rows were written (temporary triggers on its one connection; a
+      write from another connection means reading all again), live Sessions
+      come from memory, and a restart starts from the last recorded projection
+      (`store/tests/session_changes.rs`, `projection_runtime` tests)
 - [x] X18 A second identical question within 1 s of the first ending was not
       reported. The daemon now tells the watcher that input arrived (never the
       bytes); a question that leaves the screen after input ends at once, so
@@ -582,10 +593,10 @@ decisions).
 
 ### Also found, not yet scheduled
 
-- `events`, `commands`, `metrics_minute`, and the control's notification
-  tables are never pruned
-- The projection recorder decodes every stored Session twice a second and
-  re-records all of them at each start (`daemon/src/projection_runtime.rs`)
+- ~~`events`, `commands`, `metrics_minute`, and the control's notification
+  tables are never pruned~~ X16, done 2026-12-02
+- ~~The projection recorder decodes every stored Session twice a second and
+  re-records all of them at each start~~ X17, done 2026-12-02
 - The new `MetricReported` projection sends a program-printed name to the
   control; the projection otherwise carries no terminal text. Owner decides
   whether to allowlist names or keep metrics on the Machine

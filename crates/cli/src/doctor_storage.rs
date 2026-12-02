@@ -1,4 +1,4 @@
-//! The doctor `Storage:` line (F9): what Session logs, audit files and the
+//! The doctor `Storage:` line (F9, X16): what Session logs, audit files and the
 //! database use on disk, against the `[storage]` limits. Read-only; it only
 //! looks at file sizes, never contents.
 
@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 const MIB: f64 = 1024.0 * 1024.0;
 const DEFAULT_LOG_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const DEFAULT_LOG_MAX_AGE_DAYS: u64 = 90;
+const DEFAULT_HISTORY_MAX_AGE_DAYS: u64 = 90;
 
 /// One line describing storage use, or why it could not be measured.
 pub fn describe(daemon_toml: &Path, home: &Path) -> String {
@@ -29,6 +30,7 @@ pub fn describe(daemon_toml: &Path, home: &Path) -> String {
     };
     let max_bytes = limit("session_log_max_bytes", DEFAULT_LOG_MAX_BYTES);
     let max_days = limit("session_log_max_age_days", DEFAULT_LOG_MAX_AGE_DAYS);
+    let history_days = limit("history_max_age_days", DEFAULT_HISTORY_MAX_AGE_DAYS);
     if !data_dir.is_dir() {
         return format!("no data directory yet ({})", data_dir.display());
     }
@@ -50,7 +52,7 @@ pub fn describe(daemon_toml: &Path, home: &Path) -> String {
         .map(|(_, len)| len)
         .sum();
     format!(
-        "Session logs {} ({log_count}) of {:.0} MiB, kept {max_days} days · audits {} · database {}",
+        "Session logs {} ({log_count}) of {:.0} MiB, kept {max_days} days · audits {} · database {}, history kept {history_days} days",
         mib(log_bytes),
         max_bytes as f64 / MIB,
         mib(audit_bytes),

@@ -67,7 +67,7 @@ fn event(cursor: u64, session_id: u64) -> ProjectionChange {
 #[test]
 fn migration_seven_adds_projection_tables_without_resetting_existing_data() {
     let store = Store::open_in_memory().unwrap();
-    assert_eq!(store.schema_version().unwrap(), 16);
+    assert_eq!(store.schema_version().unwrap(), 17);
     for table in [
         "projection_worker_state",
         "projection_outbox",
@@ -601,4 +601,41 @@ fn control_projection_retains_only_the_latest_safe_events_per_session() {
     assert_eq!(events.len(), 32);
     assert_eq!(events.first().unwrap().id, EventId(40));
     assert_eq!(events.last().unwrap().id, EventId(9));
+}
+
+/// X17: a restart starts from the Sessions it last recorded, so it records
+/// again only what changed.
+#[test]
+fn the_last_projected_sessions_can_be_read_back_without_side_effects() {
+    let store = Store::open_in_memory().unwrap();
+    let machine = MachineId(MACHINE.into());
+    for change in [upsert(1, 7), event(2, 7), metrics(3, 7, 1.0), upsert(4, 8)] {
+        store
+            .record_projection_change(
+                &machine,
+                EPOCH,
+                &change,
+                Timestamp(change.cursor() as i64),
+                ProjectionOutboxLimits::default(),
+            )
+            .unwrap();
+    }
+    let mut sessions = store.worker_projected_sessions(&machine, EPOCH).unwrap();
+    sessions.sort_by_key(|session| session.id);
+    assert_eq!(
+        sessions,
+        vec![projected_session(7, 1), projected_session(8, 4)]
+    );
+    assert!(store
+        .worker_projected_sessions(&machine, "pe_other")
+        .unwrap()
+        .is_empty());
+    // Reading did not mark anything as sent: the outbox still uploads all four.
+    assert_eq!(
+        store
+            .projection_changes_after(&machine, EPOCH, 0, 10)
+            .unwrap()
+            .len(),
+        4
+    );
 }

@@ -131,6 +131,7 @@ struct RawConfig {
 struct RawStorageConfig {
     session_log_max_bytes: Option<u64>,
     session_log_max_age_days: Option<u64>,
+    history_max_age_days: Option<u64>,
 }
 
 fn default_control_read_model() -> bool {
@@ -505,12 +506,18 @@ fn parse_storage(
         session_log_max_age_days: raw
             .session_log_max_age_days
             .unwrap_or(defaults.session_log_max_age_days),
+        history_max_age_days: raw
+            .history_max_age_days
+            .unwrap_or(defaults.history_max_age_days),
     };
     if limits.session_log_max_bytes == 0 {
         return Err(ConfigError::InvalidStorage("session_log_max_bytes"));
     }
     if limits.session_log_max_age_days == 0 {
         return Err(ConfigError::InvalidStorage("session_log_max_age_days"));
+    }
+    if limits.history_max_age_days == 0 {
+        return Err(ConfigError::InvalidStorage("history_max_age_days"));
     }
     Ok(limits)
 }

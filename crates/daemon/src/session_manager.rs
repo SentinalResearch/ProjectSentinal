@@ -425,6 +425,17 @@ impl SessionManager {
             .into_iter()
             .map(|session| (session.id, session))
             .collect::<HashMap<_, _>>();
+        for session in self.in_memory()? {
+            by_id.insert(session.id, session);
+        }
+        let mut result = by_id.into_values().collect::<Vec<_>>();
+        result.sort_by_key(|session| session.id);
+        Ok(result)
+    }
+
+    /// The Sessions held in memory, which are newer than their stored copies;
+    /// reads nothing from the store.
+    pub fn in_memory(&self) -> Result<Vec<Session>, SessionManagerError> {
         let sessions = self
             .inner
             .sessions
@@ -433,13 +444,10 @@ impl SessionManager {
                 resource: "session map",
                 session_id: SessionId(0),
             })?;
-        for handle in sessions.values() {
-            let session = lock_session(handle)?.clone();
-            by_id.insert(session.id, session);
-        }
-        let mut result = by_id.into_values().collect::<Vec<_>>();
-        result.sort_by_key(|session| session.id);
-        Ok(result)
+        sessions
+            .values()
+            .map(|handle| Ok(lock_session(handle)?.clone()))
+            .collect()
     }
 
     /// Return one session's current structured state.

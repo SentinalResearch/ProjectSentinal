@@ -47,7 +47,7 @@ impl Store {
 }
 
 /// Remember the highest ID of each table before its rows go away.
-fn raise_id_floors(transaction: &Transaction<'_>) -> Result<(), StoreError> {
+pub(crate) fn raise_id_floors(transaction: &Transaction<'_>) -> Result<(), StoreError> {
     for table in NUMBERED {
         transaction.execute(
             &format!(

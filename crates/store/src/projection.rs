@@ -322,6 +322,32 @@ impl Store {
             .collect()
     }
 
+    /// The Sessions this worker last recorded for the control, so a restart
+    /// records again only what changed (X17). No side effects.
+    pub fn worker_projected_sessions(
+        &self,
+        machine_id: &MachineId,
+        source_epoch: &str,
+    ) -> Result<Vec<protocol::ProjectedSession>, StoreError> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT change_json FROM worker_projection_records
+             WHERE machine_id=?1 AND source_epoch=?2 AND record_key LIKE 'session:%'",
+        )?;
+        let values = statement
+            .query_map(params![machine_id.0, source_epoch], |row| {
+                row.get::<_, String>(0)
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(values
+            .iter()
+            .filter_map(|json| match serde_json::from_str(json) {
+                Ok(ProjectionChange::SessionUpsert { session, .. }) => Some(session),
+                _ => None,
+            })
+            .collect())
+    }
+
     /// Remove changes through a durably acknowledged cursor.
     pub fn acknowledge_projection_cursor(
         &self,
