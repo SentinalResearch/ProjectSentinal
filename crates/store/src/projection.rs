@@ -1,6 +1,6 @@
 //! Durable worker projection outbox and control-side materialized rows.
 
-use crate::{to_sql_id, Store, StoreError};
+use crate::{records::readable_json, to_sql_id, Store, StoreError};
 use protocol::{
     MachineId, ProjectedEventSummary, ProjectedMetrics, ProjectedSession,
     ProjectionAcknowledgement, ProjectionAcknowledgementStatus, ProjectionBatch, ProjectionChange,
@@ -249,22 +249,45 @@ impl Store {
         after: u64,
         limit: u32,
     ) -> Result<Vec<ProjectionChange>, StoreError> {
-        let connection = self.lock()?;
-        let mut statement = connection.prepare(
-            "SELECT change_json FROM projection_outbox
-             WHERE machine_id=?1 AND source_epoch=?2 AND cursor>?3
-             ORDER BY cursor LIMIT ?4",
-        )?;
-        let json = statement
-            .query_map(
-                params![machine_id.0, source_epoch, to_sql_id(after)?, limit],
-                |row| row.get::<_, String>(0),
-            )?
-            .collect::<Result<Vec<_>, _>>()?;
-        let changes = json
+        let mut connection = self.lock()?;
+        let json = {
+            let mut statement = connection.prepare(
+                "SELECT change_json FROM projection_outbox
+                 WHERE machine_id=?1 AND source_epoch=?2 AND cursor>?3
+                 ORDER BY cursor LIMIT ?4",
+            )?;
+            let json = statement
+                .query_map(
+                    params![machine_id.0, source_epoch, to_sql_id(after)?, limit],
+                    |row| row.get::<_, String>(0),
+                )?
+                .collect::<Result<Vec<_>, _>>()?;
+            json
+        };
+        let Ok(changes) = json
             .iter()
-            .map(|value| serde_json::from_str(value).map_err(StoreError::from))
-            .collect::<Result<Vec<ProjectionChange>, _>>()?;
+            .map(|value| serde_json::from_str(value))
+            .collect::<Result<Vec<ProjectionChange>, _>>()
+        else {
+            // A change a newer release queued cannot be sent by this one, and
+            // leaving it out would leave a gap: send a full snapshot instead,
+            // which skips what it cannot read (X15).
+            tracing::warn!(
+                "projection outbox holds a change this build cannot read; resending a snapshot"
+            );
+            let transaction = connection.transaction()?;
+            transaction.execute(
+                "DELETE FROM projection_outbox WHERE machine_id=?1",
+                [&machine_id.0],
+            )?;
+            transaction.execute(
+                "UPDATE projection_worker_state SET snapshot_required=1 WHERE machine_id=?1",
+                [&machine_id.0],
+            )?;
+            transaction.commit()?;
+            return Ok(Vec::new());
+        };
+        drop(connection);
         if let Some(last) = changes.last() {
             self.mark_projection_read(machine_id, source_epoch, last.cursor());
         }
@@ -316,10 +339,7 @@ impl Store {
                 self.mark_projection_read(machine_id, source_epoch, current);
             }
         }
-        values
-            .into_iter()
-            .map(|json| serde_json::from_str(&json).map_err(StoreError::from))
-            .collect()
+        Ok(readable_json(&values, "projection records"))
     }
 
     /// The Sessions this worker last recorded for the control, so a restart
@@ -660,10 +680,7 @@ impl Store {
         let values = statement
             .query_map(params![machine_id.0, limit], |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
-        values
-            .iter()
-            .map(|json| serde_json::from_str(json).map_err(StoreError::from))
-            .collect()
+        Ok(readable_json(&values, "projected sessions"))
     }
 
     /// Count Session summaries for one Machine without loading their JSON.
@@ -690,10 +707,7 @@ impl Store {
         let values = statement
             .query_map(params![machine_id.0, limit], |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
-        values
-            .iter()
-            .map(|json| serde_json::from_str(json).map_err(StoreError::from))
-            .collect()
+        Ok(readable_json(&values, "projected events"))
     }
 
     /// Return coalesced latest Metrics for one Machine.
@@ -710,10 +724,7 @@ impl Store {
         let values = statement
             .query_map(params![machine_id.0, limit], |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
-        values
-            .iter()
-            .map(|json| serde_json::from_str(json).map_err(StoreError::from))
-            .collect()
+        Ok(readable_json(&values, "projected metrics"))
     }
 
     /// Return control cursor and freshness timestamps for one Machine.
@@ -769,15 +780,19 @@ impl Store {
                 ))
             })?
             .collect::<Result<Vec<_>, _>>()?;
-        rows.into_iter()
-            .map(|(revision, machine_id, json)| {
-                Ok(ControlProjectionRevision {
+        // A change this build cannot read is left out (X15); the browser
+        // still gets the revisions around it.
+        Ok(rows
+            .into_iter()
+            .filter_map(|(revision, machine_id, json)| {
+                let change = serde_json::from_str(&json).ok()?;
+                Some(ControlProjectionRevision {
                     revision,
                     machine_id: MachineId(machine_id),
-                    change: serde_json::from_str(&json)?,
+                    change,
                 })
             })
-            .collect()
+            .collect())
     }
 
     /// Remove only one revoked Machine's disposable control projection.
@@ -896,7 +911,10 @@ fn compactable_change(
         )?
         .collect::<Result<Vec<_>, _>>()?;
     for (cursor, json) in rows.into_iter().rev() {
-        let existing: ProjectionChange = serde_json::from_str(&json)?;
+        // A change this build cannot read is never rewritten (X15).
+        let Ok(existing) = serde_json::from_str::<ProjectionChange>(&json) else {
+            continue;
+        };
         if changes_share_compaction_key(&existing, incoming) {
             return Ok(Some((cursor, change_with_cursor(incoming, cursor))));
         }

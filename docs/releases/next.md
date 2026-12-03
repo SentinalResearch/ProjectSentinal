@@ -40,6 +40,9 @@ with `just ship X.Y.Z`, then renames this file to `vX.Y.Z.md`.*
   in the background for a while, in small steps.
 - The daemon no longer re-reads every stored Session twice a second for the
   control, and a restart no longer re-sends every Session to it.
+- Safer rollbacks: if you ever go back from a later release to this one,
+  anything the later release stored that this one does not understand is
+  skipped instead of breaking the dashboard, Machines, history or push.
 
 ## For developers
 

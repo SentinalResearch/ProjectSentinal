@@ -648,12 +648,15 @@ fn registry_row(raw: RawRegistryRow) -> Result<RegistryRow, StoreError> {
                 })
             }
         },
-        os: os.map(|os| serde_json::from_str(&os)).transpose()?,
+        // Values a newer release wrote read as unknown, not as an error that
+        // would hide every Machine (X15).
+        os: os.and_then(|os| serde_json::from_str(&os).ok()),
         daemon_version: version,
-        capabilities: serde_json::from_str(&capabilities)?,
-        endpoint: endpoint
-            .map(|endpoint| serde_json::from_str(&endpoint))
-            .transpose()?,
+        capabilities: serde_json::from_str::<Vec<serde_json::Value>>(&capabilities)?
+            .into_iter()
+            .filter_map(|capability| serde_json::from_value(capability).ok())
+            .collect(),
+        endpoint: endpoint.and_then(|endpoint| serde_json::from_str(&endpoint).ok()),
         state: RegistryState::parse(&state)?,
         paired_at: Timestamp(paired),
         last_seen: seen.map(Timestamp),

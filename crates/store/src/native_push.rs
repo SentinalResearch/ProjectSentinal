@@ -194,9 +194,28 @@ impl Store {
              ORDER BY occurred_at,event_id,intent_id LIMIT ?2",
         )?;
         let rows = statement
-            .query_map(params![now.0, limit], outbox_from_row)?
+            .query_map(params![now.0, limit], |row| {
+                Ok((row.get::<_, String>(1)?, outbox_from_row(row)))
+            })?
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
+        drop(statement);
+        // An intent a newer release queued cannot be sent by this one and
+        // would block the queue: it is dropped (X15).
+        let mut due = Vec::new();
+        for (intent_id, intent) in rows {
+            match intent {
+                Ok(intent) => due.push(intent),
+                Err(error) if crate::records::is_unreadable(&error) => {
+                    tracing::warn!("notification intent this build cannot read; dropped");
+                    connection.execute(
+                        "DELETE FROM notification_intent_outbox WHERE intent_id=?1",
+                        [intent_id],
+                    )?;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(due)
     }
 
     /// Delete only intents durably acknowledged by the control.
@@ -462,9 +481,28 @@ impl Store {
              ORDER BY d.next_attempt_at,d.id LIMIT ?2",
         )?;
         let rows = statement
-            .query_map(params![now.0, limit], push_delivery_from_row)?
+            .query_map(params![now.0, limit], |row| {
+                Ok((row.get::<_, i64>(0)?, push_delivery_from_row(row)))
+            })?
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
+        drop(statement);
+        // One this build cannot read would be due forever and fill the batch:
+        // it fails for good instead (X15).
+        let mut due = Vec::new();
+        for (id, delivery) in rows {
+            match delivery {
+                Ok(delivery) => due.push(delivery),
+                Err(error) if crate::records::is_unreadable(&error) => {
+                    tracing::warn!(id, "push delivery this build cannot read; marked failed");
+                    connection.execute(
+                        "UPDATE push_deliveries SET state='PERMANENTLY_FAILED',updated_at=?1 WHERE id=?2",
+                        params![now.0, id],
+                    )?;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(due)
     }
 
     /// Return newest control provider deliveries for secret-free owner history.
@@ -481,10 +519,8 @@ impl Store {
              JOIN push_subscriptions s ON s.subscription_id=d.subscription_id
              ORDER BY d.id DESC LIMIT ?1",
         )?;
-        let rows = statement
-            .query_map([limit.min(1_000)], push_delivery_from_row)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
+        let rows = statement.query_map([limit.min(1_000)], push_delivery_from_row)?;
+        crate::records::readable_rows(rows, "push deliveries")
     }
 
     /// Update one provider delivery and optionally its device success timestamp.
@@ -735,8 +771,9 @@ fn parse_enum<T: DeserializeOwned>(value: String) -> rusqlite::Result<T> {
     serde_json::from_str(&format!("\"{value}\"")).map_err(json_from_sql)
 }
 
+/// A stored value a newer release wrote; queries skip such rows (X15).
 fn json_from_sql(error: serde_json::Error) -> rusqlite::Error {
-    rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error))
+    crate::records::unreadable_json(error)
 }
 
 fn from_sql_id(value: i64) -> rusqlite::Result<u64> {

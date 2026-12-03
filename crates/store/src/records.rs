@@ -134,10 +134,10 @@ pub(crate) fn insert_event_on(connection: &Connection, event: &Event) -> Result<
 }
 
 pub(crate) fn command_from_row(row: &Row<'_>) -> rusqlite::Result<Command> {
+    // A class from a newer release reads as no class (X15).
     let class = row
         .get::<_, Option<String>>(8)?
-        .map(|json| serde_json::from_str::<CommandClass>(&json).map_err(json_to_sql))
-        .transpose()?;
+        .and_then(|json| serde_json::from_str::<CommandClass>(&json).ok());
     Ok(Command {
         id: CommandId(from_sql_id(row.get(0)?)?),
         session_id: SessionId(from_sql_id(row.get(1)?)?),
@@ -201,6 +201,35 @@ fn unreadable(error: Box<UnreadableRow>) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, error)
 }
 
+/// A stored value this build cannot decode, as a row error that
+/// [`readable_rows`] skips.
+pub(crate) fn unreadable_json(error: serde_json::Error) -> rusqlite::Error {
+    unreadable(Box::new(UnreadableRow(error)))
+}
+
+/// True for an error from a value this build cannot decode.
+pub(crate) fn is_unreadable(error: &rusqlite::Error) -> bool {
+    matches!(error, rusqlite::Error::FromSqlConversionFailure(_, _, inner)
+        if inner.downcast_ref::<UnreadableRow>().is_some())
+}
+
+/// Decode stored JSON values, skipping (and logging) any this build cannot
+/// read, such as one a newer release wrote before a rollback (X15).
+pub(crate) fn readable_json<T: serde::de::DeserializeOwned>(
+    values: &[String],
+    what: &'static str,
+) -> Vec<T> {
+    let decoded: Vec<T> = values
+        .iter()
+        .filter_map(|json| serde_json::from_str(json).ok())
+        .collect();
+    let skipped = values.len() - decoded.len();
+    if skipped > 0 {
+        tracing::warn!(skipped, what, "skipped stored rows this build cannot read");
+    }
+    decoded
+}
+
 /// Collect query rows, skipping (and logging) rows this build cannot decode;
 /// any other error still fails the query.
 pub(crate) fn readable_rows<T>(
@@ -212,11 +241,7 @@ pub(crate) fn readable_rows<T>(
     for row in rows {
         match row {
             Ok(value) => kept.push(value),
-            Err(rusqlite::Error::FromSqlConversionFailure(_, _, error))
-                if error.downcast_ref::<UnreadableRow>().is_some() =>
-            {
-                skipped += 1;
-            }
+            Err(error) if is_unreadable(&error) => skipped += 1,
             Err(error) => return Err(error.into()),
         }
     }
@@ -224,8 +249,4 @@ pub(crate) fn readable_rows<T>(
         tracing::warn!(skipped, what, "skipped stored rows this build cannot read");
     }
     Ok(kept)
-}
-
-fn json_to_sql(error: serde_json::Error) -> rusqlite::Error {
-    rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error))
 }

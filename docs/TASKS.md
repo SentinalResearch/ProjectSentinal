@@ -146,9 +146,16 @@ fails without it. Items marked *(v2.10.0)* are also in production.
 - [x] X14 Health stays WARNING after a question is answered, for the rest of
       the Command (`watcher/src/health.rs:138`); agent Sessions are one Command
       (fixed as T0.6)
-- [ ] X15 Rollback from 2.11: stored rows are decoded strictly, so
-      `METRIC_REPORTED` Events and `VIBE`/`ANTIGRAVITY` Sessions make whole
-      queries fail on 2.10 (`store/src/records.rs:156`, `lib.rs:354`)
+- [x] X15 Rollback from 2.11: stored rows were decoded strictly, so
+      `METRIC_REPORTED` Events and `VIBE`/`ANTIGRAVITY` Sessions made whole
+      queries fail on 2.10. Released builds cannot change; from this build
+      on, a row a newer release wrote never fails a query. Sessions and
+      Events were already skipped (T0.12); now also a Command's class and a
+      Machine's OS or capabilities read as unknown, the control's read model
+      and push history skip such rows, a push delivery or notification
+      intent this build cannot send fails or is dropped instead of blocking
+      its queue, and an unreadable projection change makes the worker send a
+      full snapshot (`store/tests/unreadable_rows.rs`)
 - [x] X16 Nothing pruned `events`, `commands`, `metrics_minute` or the
       control's notification tables. `[storage] history_max_age_days`
       (default 90): past it a finished Session keeps its row but loses its
