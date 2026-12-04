@@ -254,10 +254,15 @@ approvals). Each fix has a test that fails without it.
 - [x] Q11 (fixed as X22) Confirmed X22 by hand: restarting the daemon signs every browser
       out, while the sign-in page says browsers "stay signed in until you
       sign out or the session expires"
-- [ ] Q12 A plain shell Session stays "Session 4" while it runs
-      `python3 serve.py`; the running Command could name it
-- [ ] Q13 The phone Session page shows LOSS and GPU cells for an agent
-      Session that has neither
+- [x] Q12 A plain shell Session stays "Session 4" while it runs
+      `python3 serve.py`; the running Command could name it. An untitled
+      Session is now named after its running Command (`python3 serve.py`:
+      the program's file name and up to two plain words, no options, values,
+      URLs or paths), on the control too — `protocol/tests/command_label.rs`,
+      `tracker.rs`, `format.test.ts`, `projection-view.test.ts`
+- [x] Q13 The phone Session page shows LOSS and GPU cells for an agent
+      Session that has neither. LOSS, GPU and VRAM now show only with a
+      value, as on desktop — `PhoneSession.test.tsx`
 
 ### AC: agent Sessions as a chat · *built 2026-11-19, desktop*
 

@@ -257,6 +257,10 @@ pub struct Session {
     pub state: SessionState,
     /// The command running right now, if any.
     pub current_command: Option<CommandId>,
+    /// A short name for that command, such as `python3 serve.py`, made by
+    /// [`command_label`]; it names an untitled Session while it runs (Q12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_command_label: Option<String>,
     /// How this Session entered Sentinal.
     #[serde(default)]
     pub origin: SessionOrigin,
@@ -319,6 +323,45 @@ pub struct Session {
     pub updated_at: Timestamp,
 }
 
+/// Longest [`command_label`], in characters.
+pub const MAX_COMMAND_LABEL_CHARS: usize = 32;
+
+/// Most words in a [`command_label`].
+const MAX_COMMAND_LABEL_WORDS: usize = 3;
+
+/// A short, safe name for a command line (Q12): the program's file name and
+/// the plain words after it, such as `python3 serve.py` for
+/// `/usr/bin/python3 ./tools/serve.py --port 8765`. It stops at the first
+/// option or word holding anything but letters, digits and `._-+`, so values,
+/// URLs, quotes and paths beyond a file name stay out. `None` when the line
+/// starts with an assignment (`TOKEN=… cmd`) or has no plain program name.
+pub fn command_label(text: &str) -> Option<String> {
+    fn plain(word: &str) -> bool {
+        !word.is_empty()
+            && word
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+'))
+    }
+    let mut words = text.split_whitespace();
+    let program = words.next()?.rsplit('/').next()?;
+    if !plain(program) || program.starts_with('-') {
+        return None;
+    }
+    let mut label: String = program.chars().take(MAX_COMMAND_LABEL_CHARS).collect();
+    for word in words.take(MAX_COMMAND_LABEL_WORDS - 1) {
+        let name = word.rsplit('/').next().unwrap_or_default();
+        if word.starts_with('-') || !plain(name) {
+            break;
+        }
+        if label.chars().count() + 1 + name.chars().count() > MAX_COMMAND_LABEL_CHARS {
+            break;
+        }
+        label.push(' ');
+        label.push_str(name);
+    }
+    Some(label)
+}
+
 impl Session {
     /// A new session in the `CREATED` state.
     pub fn new(
@@ -337,6 +380,7 @@ impl Session {
             cwd: cwd.into(),
             state: SessionState::Created,
             current_command: None,
+            current_command_label: None,
             origin: SessionOrigin::Ui,
             capture: CaptureLevel::Full,
             pid: None,
@@ -431,6 +475,7 @@ impl Session {
         self.updated_at = at;
         if !to.is_busy() && to != SessionState::Disconnected {
             self.current_command = None;
+            self.current_command_label = None;
             // An agent's report (6.4) describes its Command; it ends with it.
             self.agent_state = None;
         }

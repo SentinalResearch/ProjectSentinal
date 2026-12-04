@@ -193,6 +193,10 @@ pub struct ProjectedSession {
     /// never its folder. One that is not a plain slug is left out (Q17).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<ProjectId>,
+    /// The running Command's short name (Q12), only when it is exactly what
+    /// [`crate::command_label`] makes of itself: no paths or values.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_command_label: Option<String>,
     /// When an adopted process really started, before Sentinal saw it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub process_started_at: Option<Timestamp>,
@@ -247,6 +251,10 @@ impl ProjectedSession {
                 .project_id
                 .clone()
                 .filter(|project| safe_project_id(&project.0)),
+            current_command_label: session
+                .current_command_label
+                .clone()
+                .filter(|label| crate::command_label(label).as_deref() == Some(label.as_str())),
             process_started_at: session.process_started_at,
             estimate: session.estimate.clone(),
         }

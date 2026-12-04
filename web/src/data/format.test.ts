@@ -81,6 +81,12 @@ describe("sessionDisplayName (P5, X20)", () => {
     expect(sessionDisplayName({ id: 7, codingAgent: claude })).not.toBe(sessionDisplayName({ id: 4, codingAgent: claude }));
   });
 
+  it("names an untitled shell Session after its running Command (Q12)", () => {
+    expect(sessionDisplayName({ id: 4, commandLabel: "python3 serve.py" })).toBe("python3 serve.py");
+    expect(sessionDisplayName({ id: 4, title: "web", commandLabel: "python3 serve.py" })).toBe("web");
+    expect(sessionDisplayName({ id: 4, codingAgent: claude, commandLabel: "claude" })).toBe("Claude Code · Session 4");
+  });
+
   it("falls back to Session N", () => {
     expect(sessionDisplayName({ id: 9 })).toBe("Session 9");
   });

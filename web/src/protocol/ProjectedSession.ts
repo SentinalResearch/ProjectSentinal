@@ -89,6 +89,11 @@ export type ProjectedSession = {
    */
   project_id?: ProjectId | null;
   /**
+   * The running Command's short name (Q12), only when it is exactly what
+   * [`crate::command_label`] makes of itself: no paths or values.
+   */
+  current_command_label?: string | null;
+  /**
    * When an adopted process really started, before Sentinal saw it.
    */
   process_started_at?: Timestamp | null;

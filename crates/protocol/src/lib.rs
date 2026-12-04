@@ -111,7 +111,9 @@ pub use projection::{
     MAX_PROJECTION_BATCH_BYTES, MAX_PROJECTION_CHANGES, PROJECTION_SCHEMA_VERSION,
 };
 pub use recipe::{Recipe, RecipeParam};
-pub use session::{CaptureCapabilities, CaptureLevel, Session, SessionOrigin, SessionState};
+pub use session::{
+    command_label, CaptureCapabilities, CaptureLevel, Session, SessionOrigin, SessionState,
+};
 pub use session_log::{LogSource, SessionLog};
 pub use time::{DurationMs, Timestamp};
 pub use training::{LossTrend, TrainingSummary};

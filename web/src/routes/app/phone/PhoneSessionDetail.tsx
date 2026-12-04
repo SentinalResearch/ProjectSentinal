@@ -229,16 +229,18 @@ function ProgressAndMetrics({ session }: { session: Session }) {
   const percent = progress && progress.total > 0 ? Math.round((progress.current / progress.total) * 100) : undefined;
   const loss = lossOf(session);
   const metrics = session.metrics;
+  // A cell with nothing to show is left out, as on desktop: an agent or a
+  // web server has no loss and no GPU (Q13).
   const cells = [
-    { label: "LOSS", value: loss ? String(loss.to) : "—", foot: loss?.from !== undefined ? `from ${loss.from}` : "" },
-    { label: "GPU", value: metrics?.gpuPct !== undefined ? `${metrics.gpuPct} %` : "—", foot: "" },
-    {
+    loss && { label: "LOSS", value: String(loss.to), foot: loss.from !== undefined ? `from ${loss.from}` : "" },
+    metrics?.gpuPct !== undefined && { label: "GPU", value: `${metrics.gpuPct} %`, foot: "" },
+    metrics?.vramGB !== undefined && {
       label: "VRAM",
-      value: metrics?.vramGB !== undefined ? `${metrics.vramGB}${metrics.vramTotalGB ? ` / ${metrics.vramTotalGB}` : ""} GB` : "—",
+      value: `${metrics.vramGB}${metrics.vramTotalGB ? ` / ${metrics.vramTotalGB}` : ""} GB`,
       foot: "",
     },
     { label: "LAST ACTIVITY", value: ago(session.updatedAt), foot: "" },
-  ];
+  ].filter((cell) => !!cell);
   return (
     <>
       {percent !== undefined && progress && (

@@ -51,6 +51,11 @@ export type Session = {
    */
   current_command: CommandId | null;
   /**
+   * A short name for that command, such as `python3 serve.py`, made by
+   * [`command_label`]; it names an untitled Session while it runs (Q12).
+   */
+  current_command_label?: string | null;
+  /**
    * How this Session entered Sentinal.
    */
   origin: SessionOrigin;

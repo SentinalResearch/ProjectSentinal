@@ -120,6 +120,7 @@ function mapSession(
       id: session.id,
       title: session.title,
       codingAgent,
+      commandLabel: session.current_command_label,
     }),
     state: session.state,
     runningFor: duration(

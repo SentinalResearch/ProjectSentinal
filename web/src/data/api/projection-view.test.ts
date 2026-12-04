@@ -80,6 +80,13 @@ describe("control projection view", () => {
     expect(sessions?.[1].project).toBeUndefined();
   });
 
+  it("names an untitled Session after its running Command (Q12)", () => {
+    const running = snapshot(1, 2);
+    running.machines[0].sessions[0] = { ...running.machines[0].sessions[0], title: null, current_command_label: "python3 serve.py" };
+    const sessions = projectionView(running, 1_000)?.machines.get("machine-0")?.sessions;
+    expect(sessions?.[0].name).toBe("python3 serve.py");
+  });
+
   it("stops a finished Session's duration when it ended", () => {
     const ended = snapshot();
     const session = ended.machines[0].sessions[0];

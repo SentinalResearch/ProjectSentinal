@@ -173,6 +173,7 @@ impl CommandTracker {
         );
         session.transition(SessionState::Running, at)?;
         session.current_command = Some(command.id);
+        session.current_command_label = protocol::command_label(&command.text);
         let event = Event {
             id: self.ids.event(),
             session_id: session.id,
@@ -208,6 +209,7 @@ impl CommandTracker {
         if session.state.is_finished() {
             // Killed or already over: the Command still ends, the Session stays.
             session.current_command = None;
+            session.current_command_label = None;
         } else {
             session.transition(SessionState::Idle, at)?;
         }
@@ -305,6 +307,34 @@ mod tests {
                 duration_ms: DurationMs(31_000)
             }
         ));
+    }
+
+    #[test]
+    fn a_running_command_names_the_session_until_it_ends() {
+        let (mut session, mut tracker) = setup();
+        start(
+            &mut tracker,
+            &mut session,
+            "python3 ./serve.py --port 8765",
+            100,
+        );
+        assert_eq!(
+            session.current_command_label.as_deref(),
+            Some("python3 serve.py")
+        );
+        tracker
+            .handle(&mut session, ShellSignal::CommandEnd(0), Timestamp(200))
+            .unwrap();
+        assert_eq!(session.current_command_label, None);
+
+        start(&mut tracker, &mut session, "sleep 100", 300);
+        session
+            .transition(SessionState::Interrupted, Timestamp(400))
+            .unwrap();
+        tracker
+            .finish_on_shell_exit(&mut session, 137, Timestamp(500))
+            .unwrap();
+        assert_eq!(session.current_command_label, None);
     }
 
     #[test]

@@ -220,6 +220,7 @@ export function mapSession(session: WireSession): Session {
       id: session.id,
       title: session.title,
       cwd: session.cwd,
+      commandLabel: session.current_command_label,
       codingAgent: session.coding_agent
         ? {
             agent: session.coding_agent.agent,

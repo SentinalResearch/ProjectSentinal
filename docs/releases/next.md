@@ -40,6 +40,11 @@ with `just ship X.Y.Z`, then renames this file to `vX.Y.Z.md`.*
   in the background for a while, in small steps.
 - The daemon no longer re-reads every stored Session twice a second for the
   control, and a restart no longer re-sends every Session to it.
+- A Session you did not name is called after the Command running in it,
+  such as `python3 serve.py`, instead of "Session 4". Only the program and
+  plain words are used, never options, values or paths.
+- The phone's Session page no longer shows empty LOSS, GPU and VRAM cells
+  for Sessions that have none, such as AI agents and web servers.
 - Safer rollbacks: if you ever go back from a later release to this one,
   anything the later release stored that this one does not understand is
   skipped instead of breaking the dashboard, Machines, history or push.
@@ -55,6 +60,9 @@ with `just ship X.Y.Z`, then renames this file to `vX.Y.Z.md`.*
 - `ProjectedSession.project_id` (optional, left out when absent). A 2.12
   control ignores it and a 2.12 worker never sends it, so mixed versions
   keep working. `PROJECTION_SCHEMA_VERSION` stays 1.
+- `Session.current_command_label` and `ProjectedSession.current_command_label`
+  (optional, left out when absent; `protocol::command_label`). Older
+  controls and workers ignore or never send it.
 - Store migration 017 adds indexes only (`events`, `commands`,
   `metrics_minute`, `control_notification_intents`, `push_deliveries`); an
   older build opens the database as before.

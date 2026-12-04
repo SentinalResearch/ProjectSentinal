@@ -35,6 +35,16 @@ describe("B3/B4/B5 · phone Session screens", () => {
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
   });
 
+  it("Q13: leaves out LOSS, GPU and VRAM for a Session that has none of them, as an agent Session", async () => {
+    renderAt("/app/sessions/vllm", routes);
+    expect(await screen.findByRole("heading", { name: "vLLM" }, { timeout: 5000 })).toBeInTheDocument();
+    const grid = screen.getByRole("list", { name: "Metrics" });
+    expect(within(grid).getByText("LAST ACTIVITY")).toBeInTheDocument();
+    for (const label of ["LOSS", "GPU", "VRAM"]) {
+      expect(within(grid).queryByText(label)).not.toBeInTheDocument();
+    }
+  });
+
   it("P3: End terminal asks first, sends Ctrl-C, then closes a shell that is still open", async () => {
     const sendSignal = vi.spyOn(dataAdapter, "sendSignal").mockResolvedValue();
     renderAt("/app/sessions/qwen", routes);

@@ -164,7 +164,8 @@ export function codingAgentName(agent: CodingAgentView["agent"]): string {
  * Display name for a Session: its title, else the agent name plus the project
  * folder ("Claude Code · sentinal") when a coding agent runs in it, else
  * "Session N" (P5). The control's dashboard projection carries no paths, so
- * there an agent Session is "Claude Code · Session N" (X20).
+ * there an agent Session is "Claude Code · Session N" (X20). An untitled
+ * shell Session is named after the Command running in it (Q12).
  */
 export function sessionDisplayName(session: {
   id: string | number;
@@ -172,6 +173,7 @@ export function sessionDisplayName(session: {
   title?: string | null;
   cwd?: string;
   codingAgent?: CodingAgentView;
+  commandLabel?: string | null;
 }): string {
   if (session.title) return session.title;
   if (session.codingAgent) {
@@ -179,6 +181,7 @@ export function sessionDisplayName(session: {
     const agent = codingAgentName(session.codingAgent.agent);
     return `${agent} · ${folder ?? `Session ${session.id}`}`;
   }
+  if (session.commandLabel) return session.commandLabel;
   return `Session ${session.id}`;
 }
 
