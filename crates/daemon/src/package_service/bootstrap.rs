@@ -179,7 +179,7 @@ if ! "$release/scripts/install-worker.sh" install --release-dir "$release" --bin
   cat "$temporary/install.log" >&2
   fail "installation failed; the previous programs and all data were kept"
 fi
-[ -z "$installed" ] || printf '      Live FULL Sessions on this Machine were interrupted by the restart (until Reliability R1).\n'
+[ -z "$installed" ] || printf '      Terminals held by a keeper kept running; any other live terminal was interrupted by the restart.\n'
 
 # The restarted daemon needs a moment before it answers; read its link state.
 link_state=''

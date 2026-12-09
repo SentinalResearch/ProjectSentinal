@@ -396,7 +396,7 @@ if [[ "$install_service" == false ]]; then
 else
   echo "Service: $service_file"
 fi
-echo "FULL Sessions are interrupted when sentinald restarts until Reliability R1 lands."
+echo "Live terminals are held by keepers and keep running when sentinald restarts."
 if [[ "$modify_path" == true ]]; then
   sentinal_add_path_to_profiles "$bin_dir" "$profile_home" "${SHELL:-}" "$platform"
 fi

@@ -679,7 +679,8 @@ pub async fn run() -> Result<(), DaemonError> {
         };
     let _ = server_shutdown.send(true);
     let _ = local_shutdown.send(true);
-    // End live PTYs so their blocking readers cannot keep the process alive.
+    // End live PTYs no keeper holds; keeper-held terminals go on and the next
+    // start reclaims them (T5). `main` exits at once, so no reader stalls it.
     let stopped = shutdown_sessions.shutdown();
     if stopped > 0 {
         tracing::info!(stopped, "interrupted live Sessions for shutdown");

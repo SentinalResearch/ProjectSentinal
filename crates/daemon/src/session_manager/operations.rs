@@ -129,11 +129,14 @@ impl SessionManager {
         Ok(())
     }
 
-    /// Stop every live daemon-owned PTY before the daemon exits; returns how many.
+    /// Stop every live daemon-owned PTY no keeper holds before the daemon
+    /// exits; returns how many.
     ///
-    /// A restart interrupts FULL Sessions anyway (until Reliability R1), and a
-    /// live PTY reader would otherwise keep the process alive after SIGTERM.
-    /// Reduced-capture Sessions own no PTY and are left for restart recovery.
+    /// A keeper-held terminal (T5) is left running: the daemon exits without
+    /// waiting on its reader, the keeper keeps the PTY, and the next start
+    /// reclaims it, as after a crash. Other FULL Sessions cannot outlive the
+    /// daemon. Reduced-capture Sessions own no PTY and are left for restart
+    /// recovery.
     pub fn shutdown(&self) -> usize {
         let Ok(handles) = self.handles() else {
             tracing::error!("session map lock poisoned during shutdown");
@@ -142,7 +145,9 @@ impl SessionManager {
         let mut interrupted = 0;
         for handle in handles {
             let live = lock_session(&handle).is_ok_and(|session| {
-                session.capture == protocol::CaptureLevel::Full && !session.state.is_finished()
+                session.capture == protocol::CaptureLevel::Full
+                    && !session.state.is_finished()
+                    && !session.kept
             });
             if !live || handle.pty_closed.load(Ordering::SeqCst) {
                 continue;

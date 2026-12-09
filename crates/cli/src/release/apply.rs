@@ -20,8 +20,8 @@ pub(crate) struct UpdateRequest {
 }
 
 const RESTART_WARNING: &str =
-    "The dashboard reconnects in about 30 s, and live FULL Sessions on this control are \
-interrupted (until Reliability R1). Workers keep running and reconnect on their own.";
+    "The dashboard reconnects in about 30 s. Terminals held by a keeper keep running; any \
+other live terminal on this control is interrupted. Workers keep running and reconnect on their own.";
 
 /// Publish and install a newer signed release, with automatic rollback.
 pub(crate) fn update(

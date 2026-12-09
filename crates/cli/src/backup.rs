@@ -69,7 +69,7 @@ pub fn create(
     if was_running {
         let _ = writeln!(
             out,
-            "Stopping sentinald for a consistent copy (live FULL Sessions are interrupted)…"
+            "Stopping sentinald for a consistent copy (terminals held by a keeper keep running)…"
         );
         service.stop()?;
     }

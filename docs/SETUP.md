@@ -218,8 +218,8 @@ worker$ sentinal update --rollback 0.0.1
 
 Reinstall/update preserves configuration, credentials, SQLite, Session logs,
 audits, adapters, and recipes. A service-start failure restores the previous
-program bundle. A daemon restart still interrupts live FULL Sessions until
-Reliability R1.
+program bundle. Live terminals held by a keeper (every terminal started on
+2.12.0 or later) keep running through the restart.
 
 Package manifests/scripts are capped at 64 KiB, artifacts at 256 MiB, and
 eight artifact streams may run concurrently. Ranges and arbitrary paths are
@@ -699,9 +699,10 @@ and recipes are preserved.
 $ just install-worker --bind 100.x.y.z
 ```
 
-The user service restarts. FULL Sessions are interrupted by a `sentinald`
-restart and cannot be reattached until Reliability R1 implements a separate
-per-Session owner. Their saved output remains available.
+The user service restarts. Terminals held by a keeper keep running and are
+picked up again when `sentinald` starts; one without a keeper (started before
+2.12.0, or with `SENTINAL_KEEPERS=0`) is interrupted, and its saved output
+remains available.
 
 For a worker installed from the Tailnet package service, prefer `sentinal
 update --check` and `sentinal update`; both reuse the stored verified control
@@ -903,8 +904,8 @@ by this resource.
   watcher is linked into `sentinald`.
 - Tailscale supplies private networking and access policy. Sentinal does not
   configure the Tailnet or bypass host firewalls.
-- Browser/CLI disconnects do not end a Session. A daemon restart is different:
-  FULL Sessions are interrupted and their PTYs are not reattachable yet.
+- Browser/CLI disconnects do not end a Session, and neither does a daemon
+  restart or crash for a terminal held by a keeper (2.12.0 and later).
 - Watcher-derived progress, health, errors, structured training summaries,
   and adopted-log tailing are implemented. Real mode shows only data supplied
   by the selected daemon; fixture data requires explicit demo mode.

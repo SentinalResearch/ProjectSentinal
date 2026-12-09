@@ -75,6 +75,23 @@ impl Daemon {
         daemon
     }
 
+    /// SIGTERM, as launchd, systemd and an update stop the service; waits
+    /// for the daemon to exit.
+    fn stop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let status = Command::new("kill")
+                .args(["-TERM", &child.id().to_string()])
+                .status()
+                .unwrap();
+            assert!(status.success());
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while child.try_wait().unwrap().is_none() {
+                assert!(Instant::now() < deadline, "the daemon did not stop");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+
     /// SIGKILL: nothing closes, nothing is flushed.
     fn crash(&mut self) {
         if let Some(mut child) = self.child.take() {
@@ -313,6 +330,41 @@ async fn a_terminal_survives_the_daemon_being_killed_mid_output() {
         assert!(Instant::now() < deadline, "the shell ended with Stop");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    drop(daemon);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A normal stop (SIGTERM: a service restart, an update, `backup create`)
+/// keeps a keeper's terminal too, not only a crash.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_survives_a_graceful_daemon_stop() {
+    let dir = temp_dir("graceful");
+    let _keepers = Keepers::of(&dir);
+    let mut daemon = Daemon::start(&dir);
+    let (mut socket, session) = create_and_attach(daemon.port, &dir).await;
+    assert!(session.kept, "a new terminal is held by a keeper");
+    let shell_pid = session.pid.unwrap();
+    type_line(&mut socket, session.id, "echo before-$((50+2))").await;
+    output_until(&mut socket, session.id, "before-52").await;
+    drop(socket);
+    daemon.stop();
+    assert!(alive(shell_pid), "the shell outlives a graceful stop");
+
+    let daemon = Daemon::start(&dir);
+    let listed = sessions(daemon.port).await;
+    let kept = listed.iter().find(|s| s.id == session.id).unwrap();
+    assert!(
+        !kept.state.is_finished(),
+        "still live after a graceful restart: {:?}",
+        kept.state
+    );
+    assert_eq!(kept.pid, Some(shell_pid), "the same shell");
+
+    let mut socket = connect(daemon.port).await;
+    attach(&mut socket, session.id).await;
+    type_line(&mut socket, session.id, "echo after-$((50+3))").await;
+    output_until(&mut socket, session.id, "after-53").await;
+    drop(socket);
     drop(daemon);
     let _ = std::fs::remove_dir_all(dir);
 }

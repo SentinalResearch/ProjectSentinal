@@ -6,8 +6,10 @@ Tailscale Serve publishes it to your Tailnet over HTTPS. This is a private,
 single-tenant pilot. It has no SSO, multi-user accounts, high availability,
 or public ingress (see `docs/progress/milestone-4e.md` §13).
 
-Known limit: restarting `sentinald` (including during an update) interrupts
-live FULL Sessions (audit finding F1, until Reliability R1).
+Restarting `sentinald` (including during an update or `sentinal backup
+create`) keeps live terminals: each is held by its own keeper (since 2.12.0)
+and the daemon picks it up again when it starts. A terminal started before
+2.12.0, or with `SENTINAL_KEEPERS=0`, is still interrupted.
 
 ## 1. The VM
 

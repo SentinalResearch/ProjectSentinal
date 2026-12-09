@@ -1,5 +1,5 @@
 //! `sentinal update` restarts sentinald, which ends every live terminal on
-//! this Machine (until Reliability R1 keeps them). Say how many and ask.
+//! this Machine that no keeper holds. Say how many and ask.
 
 use protocol::{CaptureLevel, Session};
 use std::io::{BufRead, Read, Write};
