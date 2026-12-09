@@ -3,6 +3,8 @@
 use crate::{
     detach::DetachDetector,
     frame::{decode_terminal_frame, encode_terminal_frame},
+    local_screen::LocalScreen,
+    session_size::SizeView,
 };
 use futures_util::{SinkExt, StreamExt};
 use protocol::{ClientRequest, DaemonMessage, Envelope, ProtocolError, SessionId};
@@ -23,6 +25,9 @@ use tokio_tungstenite::{
 };
 
 type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// The shortest time between two paints from the local screen (60 a second).
+const PAINT_INTERVAL: Duration = Duration::from_millis(16);
 
 /// Errors returned by the CLI transport or local terminal setup.
 #[derive(Debug, thiserror::Error)]
@@ -258,7 +263,7 @@ impl DaemonClient {
         })
         .await?;
         let ready = self.receive_initial_screen(session_id);
-        let session_size = match ready_deadline {
+        let (session_size, first_screen) = match ready_deadline {
             Some(deadline) => tokio::time::timeout(deadline, ready)
                 .await
                 .map_err(|_| ClientError::AttachReadyTimeout(deadline))??,
@@ -270,18 +275,16 @@ impl DaemonClient {
         // The acknowledgement, sent only after this client has actually
         // received the screen snapshot: VIEWER_STATE to a daemon that owns
         // the size (it does not take the size from others), else RESIZE.
-        let (cols, rows) = size.unwrap_or((80, 24));
-        let mut view = crate::session_size::SizeView::new((cols, rows));
-        view.session = session_size;
-        self.send_control(acknowledgement(session_id, &view))
+        let mut screen = LocalScreen::new(size.unwrap_or((80, 24)), session_size);
+        self.send_control(acknowledgement(session_id, screen.view()))
             .await?;
         let mut stdout = tokio::io::stdout();
-        write_all(
-            &mut stdout,
-            &[view.on_change(), view.after_frame()].concat(),
-        )
-        .await?;
-        let result = self.pump_attachment(session_id, view).await;
+        let mut first = screen.start(&first_screen);
+        if screen.needs_paint() {
+            first.extend(screen.paint());
+        }
+        write_all(&mut stdout, &first).await?;
+        let result = self.pump_attachment(session_id, screen).await;
         // Leave the window as we found it.
         let _ = write_all(&mut stdout, b"\x1b[?7h").await;
         if auto_wrap && result.is_err() {
@@ -294,7 +297,7 @@ impl DaemonClient {
     async fn pump_attachment(
         &mut self,
         session_id: SessionId,
-        mut view: crate::session_size::SizeView,
+        mut screen: LocalScreen,
     ) -> Result<AttachEnd, ClientError> {
         let mut stdin = spawn_stdin_reader();
         let mut stdout = tokio::io::stdout();
@@ -302,21 +305,39 @@ impl DaemonClient {
         // T1.3: follow this window's size while attached.
         let mut resized =
             tokio::signal::unix::signal(tokio::signal::unix::SignalKind::window_change()).ok();
+        // While painting from the local screen: at most one paint a frame,
+        // at once when the last was long enough ago (typing stays instant).
+        let mut last_paint = tokio::time::Instant::now() - PAINT_INTERVAL;
+        let mut paint_at: Option<tokio::time::Instant> = None;
 
         loop {
+            if screen.needs_paint() && paint_at.is_none() {
+                paint_at = Some((last_paint + PAINT_INTERVAL).max(tokio::time::Instant::now()));
+            }
             tokio::select! {
+                biased;
+                () = async {
+                    match paint_at {
+                        Some(at) => tokio::time::sleep_until(at).await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    paint_at = None;
+                    last_paint = tokio::time::Instant::now();
+                    write_all(&mut stdout, &screen.paint()).await?;
+                }
                 Some(()) = async {
                     match resized.as_mut() {
                         Some(signal) => signal.recv().await,
                         None => std::future::pending().await,
                     }
                 } => {
-                    if let Some(now) = terminal_size().filter(|now| *now != view.window) {
-                        view.window = now;
+                    if let Some(now) = terminal_size().filter(|now| *now != screen.view().window) {
+                        let bytes = screen.window(now);
                         // To a daemon that owns the size, a report; it is
                         // applied only while this terminal sets the size.
-                        self.send_control(acknowledgement(session_id, &view)).await?;
-                        write_all(&mut stdout, &view.on_change()).await?;
+                        self.send_control(acknowledgement(session_id, screen.view())).await?;
+                        write_all(&mut stdout, &bytes).await?;
                     }
                 }
                 chunk = stdin.recv() => {
@@ -342,8 +363,9 @@ impl DaemonClient {
                     }
                     let result = detector.push(&input);
                     if !result.bytes.is_empty() {
+                        let bytes = screen.input(&result.bytes);
                         self.socket.send(Message::Binary(
-                            encode_terminal_frame(session_id, &result.bytes).into()
+                            encode_terminal_frame(session_id, &bytes).into()
                         )).await?;
                     }
                     if result.detach {
@@ -360,7 +382,7 @@ impl DaemonClient {
                             let (frame_session, bytes) = decode_terminal_frame(&frame)
                                 .map_err(|error| ClientError::Daemon(error.to_string()))?;
                             if frame_session == session_id {
-                                write_all(&mut stdout, &[bytes, &view.after_frame()].concat()).await?;
+                                write_all(&mut stdout, &screen.frame(bytes)).await?;
                             }
                         }
                         Message::Text(text) => {
@@ -381,8 +403,7 @@ impl DaemonClient {
                                 DaemonMessage::SessionSize { session_id: sized, cols, rows, owner }
                                     if sized == session_id =>
                                 {
-                                    view.session = Some((cols, rows, owner));
-                                    write_all(&mut stdout, &view.on_change()).await?;
+                                    write_all(&mut stdout, &screen.session_size(cols, rows, owner)).await?;
                                 }
                                 // The shell exited: there is nothing left to show.
                                 DaemonMessage::SessionUpdated { session }
@@ -401,13 +422,13 @@ impl DaemonClient {
         }
     }
 
-    /// Write the first screen. Returns the Session's size when the daemon
-    /// sent one first (T3), `None` from an older daemon.
+    /// Wait for the first screen. Returns the Session's size when the
+    /// daemon sent one first (T3), `None` from an older daemon, and the
+    /// screen's bytes.
     async fn receive_initial_screen(
         &mut self,
         session_id: SessionId,
-    ) -> Result<Option<(u16, u16, bool)>, ClientError> {
-        let mut stdout = tokio::io::stdout();
+    ) -> Result<(Option<(u16, u16, bool)>, Vec<u8>), ClientError> {
         let mut size = None;
         while let Some(message) = self.socket.next().await {
             match message? {
@@ -415,18 +436,7 @@ impl DaemonClient {
                     let (frame_session, bytes) = decode_terminal_frame(&frame)
                         .map_err(|error| ClientError::Daemon(error.to_string()))?;
                     if frame_session == session_id {
-                        stdout
-                            .write_all(bytes)
-                            .await
-                            .map_err(|source| ClientError::Io {
-                                operation: "write",
-                                source,
-                            })?;
-                        stdout.flush().await.map_err(|source| ClientError::Io {
-                            operation: "flush",
-                            source,
-                        })?;
-                        return Ok(size);
+                        return Ok((size, bytes.to_vec()));
                     }
                 }
                 Message::Text(text) => {
@@ -527,7 +537,7 @@ impl Drop for RawTerminal {
 /// How this window reports its size: `VIEWER_STATE` to a daemon that owns
 /// the size (T3), else the old `RESIZE`. Never `active`: in a terminal,
 /// typing is what makes this viewer the one that sets the size.
-fn acknowledgement(session_id: SessionId, view: &crate::session_size::SizeView) -> ClientRequest {
+fn acknowledgement(session_id: SessionId, view: &SizeView) -> ClientRequest {
     let (cols, rows) = view.window;
     if view.session.is_some() {
         ClientRequest::ViewerState {

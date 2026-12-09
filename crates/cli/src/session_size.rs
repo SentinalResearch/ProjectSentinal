@@ -2,7 +2,9 @@
 //!
 //! The daemon owns the size; the viewer the owner last typed in sets it.
 //! When this terminal did not set it, the screen arrives at another
-//! device's size. This window then:
+//! device's size. [`LocalScreen`](crate::local_screen) then paints this
+//! window from its own copy of the screen. Only when that copy cannot start
+//! does this window fall back to writing the bytes through and:
 //!
 //! - cuts long lines at its right edge instead of wrapping them, when the
 //!   Session is wider (line wrap off after every frame: the daemon's redraw

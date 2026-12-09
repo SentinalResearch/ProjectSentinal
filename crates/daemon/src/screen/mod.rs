@@ -16,12 +16,10 @@
 //! Fail open: if the engine cannot start or its thread is gone, output still
 //! reaches every viewer, and a snapshot is empty rather than an error.
 
-mod engine;
+pub use terminal_engine::ScreenRows;
 
-pub use engine::ScreenRows;
-
-use engine::Engine;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use terminal_engine::Engine;
 use tokio::sync::broadcast;
 
 /// Feeds and requests that may wait for the screen thread. At 8 KiB a read,

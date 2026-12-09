@@ -23,6 +23,7 @@ pub mod frame;
 pub mod hook_command;
 pub mod hook_report;
 pub mod hook_script;
+mod local_screen;
 pub mod login;
 pub mod mcp;
 pub mod pickup;

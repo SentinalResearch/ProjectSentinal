@@ -359,6 +359,7 @@ Replaces the open parts of 4.G and R1. Prompt `prompts/13-terminal-upgrade-packa
 - [x] T3 One size per Session, set by the latest active viewer
 - [x] T4 `sentinal watch` picks up from any Machine; `sentinal login`
 - [x] T5 Keepers: Sessions survive a daemon restart (see R1 above for what is open)
+- [x] Text over text: the CLI paints a window of any size from a local screen; the phone fits rows and scrolls by touch (`docs/TERMINAL_ENGINE_OPTIONS.md`)
 - [ ] Owner tries by hand: real `claude` for T4.4, `sentinal login` from a second Machine, the CLI side of T3
 
 ## Milestone 4.H — Measure Sentinal on real Machines

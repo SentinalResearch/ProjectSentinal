@@ -37,6 +37,7 @@ sentinal/
 │   ├── daemon/          PTY sessions, API             (Milestone 1)
 │   ├── store/           SQLite                        (Milestone 2)
 │   ├── watcher/         output → Events               (Milestone 3)
+│   ├── terminal-engine/ the screen (libghostty-vt), for daemon and cli (T2)
 │   └── cli/             command-line client           (Milestone 1)
 ├── shell/               zsh/bash/fish hooks (OSC 133) (Milestone 2)
 ├── scripts/             development launchers and offline tests

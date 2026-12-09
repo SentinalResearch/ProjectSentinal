@@ -1,14 +1,16 @@
-//! The terminal engine: the only file in the workspace that names
-//! `libghostty-vt` (T2.1). Its handles are neither `Send` nor `Sync`, so an
-//! [`Engine`] lives and dies on its Session's screen thread.
+//! The terminal engine: the only crate in the workspace that names
+//! `libghostty-vt` (T2.1). The daemon keeps each Session's authoritative
+//! screen in one; the CLI keeps a local copy to paint a window of another
+//! size. Its handles are neither `Send` nor `Sync`, so an [`Engine`] lives
+//! and dies on the thread that made it.
 
 use ghostty_vt::fmt::{Format, Formatter, FormatterOptions};
 use ghostty_vt::screen::Screen as ActiveScreen;
 use ghostty_vt::selection::Selection;
-use ghostty_vt::terminal::{Mode, Options, Point, PointCoordinate, Terminal};
+use ghostty_vt::terminal::{Mode, ModeKind, Options, Point, PointCoordinate, Terminal};
 
 /// An error from the engine, as text: callers log it and fail open.
-pub(crate) type EngineError = String;
+pub type EngineError = String;
 
 /// Upper bound on the bytes of history kept, whatever the line limit.
 const MAX_HISTORY_BYTES: usize = 64 * 1024 * 1024;
@@ -36,7 +38,7 @@ pub struct ScreenRows {
 }
 
 /// One Session's screen.
-pub(crate) struct Engine {
+pub struct Engine {
     terminal: Terminal,
 }
 
@@ -47,7 +49,7 @@ fn error(error: ghostty_vt::Error) -> EngineError {
 impl Engine {
     /// A blank screen of `cols` × `rows` that keeps about `history_lines`
     /// lines that scrolled off the top.
-    pub(crate) fn new(cols: u16, rows: u16, history_lines: usize) -> Result<Self, EngineError> {
+    pub fn new(cols: u16, rows: u16, history_lines: usize) -> Result<Self, EngineError> {
         let mut terminal = Terminal::new(Options {
             cols: cols.max(1),
             rows: rows.max(1),
@@ -66,13 +68,13 @@ impl Engine {
 
     /// Draw `bytes`. Answers to queries and other effects (titles, bells,
     /// clipboard writes) are dropped: viewers answer for themselves.
-    pub(crate) fn feed(&mut self, bytes: &[u8]) {
+    pub fn feed(&mut self, bytes: &[u8]) {
         self.terminal.vt_write(bytes);
         self.terminal.events().for_each(drop);
     }
 
     /// Change the size; lines that wrapped reflow to the new width.
-    pub(crate) fn resize(&mut self, cols: u16, rows: u16) -> Result<(), EngineError> {
+    pub fn resize(&mut self, cols: u16, rows: u16) -> Result<(), EngineError> {
         self.terminal
             .resize(cols.max(1), rows.max(1), CELL_WIDTH_PX, CELL_HEIGHT_PX)
             .map_err(error)?;
@@ -81,8 +83,7 @@ impl Engine {
     }
 
     /// The parser is between sequences: nothing it has read is unfinished.
-    #[cfg(test)]
-    pub(crate) fn at_sequence_boundary(&self) -> bool {
+    pub fn at_sequence_boundary(&self) -> bool {
         self.terminal.is_vt_ground().unwrap_or(false)
     }
 
@@ -95,7 +96,7 @@ impl Engine {
     /// scrolled into the viewer's own scrollback), then the screen, with
     /// colours, modes and the cursor. On the alternate screen the main screen
     /// is drawn first, so the viewer has it back when the program leaves.
-    pub(crate) fn snapshot(&self, history_lines: Option<usize>) -> Result<Vec<u8>, EngineError> {
+    pub fn snapshot(&self, history_lines: Option<usize>) -> Result<Vec<u8>, EngineError> {
         let alternate = self.alternate()?;
         let history = self.terminal.scrollback_rows().map_err(error)?;
         let trimmed = match history_lines {
@@ -123,7 +124,7 @@ impl Engine {
     }
 
     /// The visible rows, for the watcher.
-    pub(crate) fn rows(&self) -> Result<ScreenRows, EngineError> {
+    pub fn rows(&self) -> Result<ScreenRows, EngineError> {
         let cols = self.terminal.cols().map_err(error)?;
         let rows = self.terminal.rows().map_err(error)?;
         let start = self
@@ -158,9 +159,68 @@ impl Engine {
         })
     }
 
+    /// Columns and rows.
+    pub fn size(&self) -> Result<(u16, u16), EngineError> {
+        Ok((
+            self.terminal.cols().map_err(error)?,
+            self.terminal.rows().map_err(error)?,
+        ))
+    }
+
+    /// Cursor column and row on the screen, from 0.
+    pub fn cursor(&self) -> Result<(u16, u16), EngineError> {
+        Ok((
+            self.terminal.cursor_x().map_err(error)?,
+            self.terminal.cursor_y().map_err(error)?,
+        ))
+    }
+
+    /// Whether DEC private mode `mode` (`CSI ? mode h`) is set.
+    pub fn dec_mode(&self, mode: u16) -> Result<bool, EngineError> {
+        self.terminal
+            .mode(Mode::new(mode, ModeKind::Dec))
+            .map_err(error)
+    }
+
+    /// The window title the program last set.
+    pub fn title(&self) -> Result<String, EngineError> {
+        Ok(self.terminal.title().map_err(error)?.to_string())
+    }
+
+    /// Row `y` of the screen from column `x`, at most `cols` wide, as VT
+    /// bytes with its colours and attributes and without a line break.
+    /// Empty past the screen's edges.
+    pub fn styled_row(&self, y: u16, x: u16, cols: u16) -> Result<Vec<u8>, EngineError> {
+        let (width, height) = self.size()?;
+        if y >= height || x >= width || cols == 0 {
+            return Ok(Vec::new());
+        }
+        let last = x.saturating_add(cols - 1).min(width - 1);
+        let start = self
+            .terminal
+            .grid_ref(Point::Active(PointCoordinate { x, y: u32::from(y) }))
+            .map_err(error)?;
+        let end = self
+            .terminal
+            .grid_ref(Point::Active(PointCoordinate {
+                x: last,
+                y: u32::from(y),
+            }))
+            .map_err(error)?;
+        let selection = Selection::new(start, end, true);
+        let options = FormatterOptions::new()
+            .with_format(Format::Vt)
+            .with_style(true)
+            .with_selection(&selection);
+        let mut formatter = Formatter::new(&self.terminal, options).map_err(error)?;
+        let mut row = formatter.format_alloc().map_err(error)?.to_vec();
+        row.retain(|byte| *byte != b'\r' && *byte != b'\n');
+        Ok(row)
+    }
+
     /// History and screen as text lines, oldest first, without the blank
     /// rows below the last line written.
-    pub(crate) fn lines(&self) -> Result<Vec<String>, EngineError> {
+    pub fn lines(&self) -> Result<Vec<String>, EngineError> {
         let options = FormatterOptions::new()
             .with_format(Format::Plain)
             .with_trim(true);
@@ -199,7 +259,7 @@ impl Engine {
 
     /// The whole state as the engine's own snapshot, history trimmed to
     /// about `history_lines`: a keeper's checkpoint (T5, Q6).
-    pub(crate) fn encode(&self, history_lines: usize) -> Result<Vec<u8>, EngineError> {
+    pub fn encode(&self, history_lines: usize) -> Result<Vec<u8>, EngineError> {
         let history = self.terminal.scrollback_rows().map_err(error)?;
         if history <= history_lines {
             return Ok(ghostty_vt::snapshot::encode(&self.terminal)
@@ -217,7 +277,7 @@ impl Engine {
 
     /// An engine restored from [`encode`](Self::encode), keeping about
     /// `history_lines` from then on.
-    pub(crate) fn decode(snapshot: &[u8], history_lines: usize) -> Result<Self, EngineError> {
+    pub fn decode(snapshot: &[u8], history_lines: usize) -> Result<Self, EngineError> {
         let mut terminal = ghostty_vt::snapshot::Decoder::from_slice(snapshot)
             .decode()
             .map_err(error)?;
@@ -257,3 +317,7 @@ fn vt(terminal: &Terminal) -> Result<Vec<u8>, EngineError> {
     let mut formatter = Formatter::new(terminal, options).map_err(error)?;
     Ok(formatter.format_alloc().map_err(error)?.to_vec())
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests;

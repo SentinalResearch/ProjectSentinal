@@ -1,0 +1,13 @@
+[package]
+name = "terminal-engine"
+description = "Sentinal's terminal screen (libghostty-vt), shared by the daemon and the CLI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ghostty-vt.workspace = true
+
+[lints]
+workspace = true
