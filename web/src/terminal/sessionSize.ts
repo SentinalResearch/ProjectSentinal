@@ -25,15 +25,17 @@ export function baseCells(cols: number, rows: number, font: number): { cols: num
 }
 
 /**
- * Font size that fits `sessionCols` into a box of `boxCols` (counted at the
- * base font): the base font when it fits, else smaller in half-pixel steps,
- * never below MIN_FONT (then the view pans).
+ * Font size that fits `sessionCols` × `sessionRows` into a box of `boxCols`
+ * × `boxRows` (counted at the base font): the base font when it fits, else
+ * smaller in half-pixel steps, never below MIN_FONT (then the view pans).
+ * Rows count as much as columns: rows cut off at the bottom are the newest.
  */
-export function fitFont(sessionCols: number, boxCols: number): number {
-  if (sessionCols <= boxCols) return BASE_FONT;
-  // One column spare: cell widths are fractional pixels at a scaled font.
-  const font = Math.floor(((BASE_FONT * Math.max(1, boxCols - 1)) / sessionCols) * 2) / 2;
-  return Math.max(MIN_FONT, font);
+export function fitFont(sessionCols: number, boxCols: number, sessionRows = 0, boxRows = Infinity): number {
+  // One cell spare: cell sizes are fractional pixels at a scaled font.
+  const scale = (need: number, have: number) => (need <= have ? 1 : Math.max(1, have - 1) / need);
+  const ratio = Math.min(scale(sessionCols, boxCols), scale(sessionRows, boxRows));
+  if (ratio >= 1) return BASE_FONT;
+  return Math.max(MIN_FONT, Math.floor(BASE_FONT * ratio * 2) / 2);
 }
 
 /** The screen is sized for another viewer and does not fit this box as it is. */

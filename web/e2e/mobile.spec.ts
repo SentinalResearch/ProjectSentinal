@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { daemonRequest, e2eEnv } from "./support/adopt.mjs";
+import { expectSignedIn } from "./support/shell";
 
 const password = "test-password-for-playwright";
 
@@ -54,6 +56,33 @@ async function expectNoBrowserCredential(page: Page) {
   expect(Object.keys(JSON.parse(stored)).filter((key) => !preferences.includes(key))).toEqual([]);
   expect(stored).not.toContain(password);
   expect(page.url()).not.toMatch(/token=/i);
+}
+
+/** Text of the terminal rows wholly inside the visible terminal box (DOM renderer under automation). */
+async function visibleTerminalRows(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const host = [...document.querySelectorAll<HTMLElement>('[data-testid="terminal-host"]')].find((element) => element.offsetParent);
+    if (!host) return [];
+    const box = host.getBoundingClientRect();
+    return [...host.querySelectorAll(".xterm-rows > div")]
+      .filter((row) => {
+        const rect = row.getBoundingClientRect();
+        return rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1;
+      })
+      .map((row) => (row.textContent ?? "").trimEnd());
+  });
+}
+
+/** One finger dragged vertically over the terminal, as a phone sends it. */
+async function dragTerminal(page: Page, fromY: number, toY: number) {
+  const cdp = await page.context().newCDPSession(page);
+  const point = (y: number) => [{ x: 195, y }];
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(fromY) });
+  for (let step = 1; step <= 10; step += 1) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(fromY + ((toY - fromY) * step) / 10) });
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
 }
 
 test.describe("phone 390×844", () => {
@@ -139,6 +168,68 @@ test.describe("phone 390×844", () => {
     await page.getByRole("button", { name: "Back to Session" }).click();
     await expect(page.getByRole("list", { name: "Metrics" })).toBeVisible();
     await expectNoBrowserCredential(page);
+  });
+
+  test("a terminal sized by another device keeps its newest rows in view and scrolls back by touch", async ({ page, browser }) => {
+    test.setTimeout(120_000);
+    const created = await daemonRequest(e2eEnv("SENTINAL_E2E_CONTROL_WS"), "test-token", {
+      type: "CREATE_SESSION", shell: "/bin/zsh", cwd: "/tmp", cols: 100, rows: 30,
+      origin: "WATCH", title: "Laptop sized", command: null,
+    }, "SESSION_UPDATED");
+    const session = created.session as { id: number; machine_id: string };
+    const path = `/app/sessions/${session.machine_id}:${session.id}`;
+
+    // The laptop types, so the Session takes the laptop's (larger) size. The
+    // echoing test PTY prints what is typed: 80 numbered lines, then a marker.
+    const laptop = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    const desk = await laptop.newPage();
+    await desk.goto("/login");
+    await desk.getByLabel("Password", { exact: true }).fill(password);
+    await desk.getByRole("button", { name: /Sign in/ }).click();
+    await expectSignedIn(desk);
+    await desk.goto(path);
+    await desk.getByTestId("terminal-host").locator(".xterm-screen").click();
+    const lines = Array.from({ length: 80 }, (_, index) => `row ${String(index + 1).padStart(3, "0")}`);
+    for (const line of lines) {
+      await desk.keyboard.insertText(line);
+      // CR then LF: the echo is a line break on the screen.
+      await desk.keyboard.press("Enter");
+      await desk.keyboard.press("Control+J");
+    }
+    await desk.keyboard.insertText("THE-END");
+
+    await signIn(page);
+    await page.goto(`${path}/terminal`);
+    await expect(page.getByText(/Sized for another device/)).toBeVisible();
+    const clean = (rows: string[]) => rows.every((row) => /^(row \d{3}|THE-END)?$/.test(row));
+
+    // Attach: the newest row is in view, nothing drawn over anything.
+    await expect.poll(() => visibleTerminalRows(page)).toContain("THE-END");
+    expect(clean(await visibleTerminalRows(page))).toBe(true);
+    await shot(page, "c1-terminal-other-size");
+
+    // A swipe down shows older output, never the page or the keyboard.
+    const firstBefore = (await visibleTerminalRows(page)).find((row) => row.startsWith("row")) ?? "row 999";
+    for (let swipe = 0; swipe < 3; swipe += 1) await dragTerminal(page, 150, 450);
+    await expect.poll(async () => (await visibleTerminalRows(page)).find((row) => row.startsWith("row")) ?? "")
+      .toMatch(/^row \d{3}$/);
+    const firstAfter = (await visibleTerminalRows(page)).find((row) => row.startsWith("row")) ?? "";
+    expect(firstAfter < firstBefore).toBe(true);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await page.getByRole("button", { name: "Back to the latest" }).click();
+    await expect.poll(() => visibleTerminalRows(page)).toContain("THE-END");
+
+    // Keyboard hidden and shown, and rotation: still the newest rows, still clean.
+    for (const name of ["Hide keyboard", "Show keyboard"]) {
+      await page.getByRole("button", { name }).click();
+      await expect.poll(() => visibleTerminalRows(page)).toContain("THE-END");
+      expect(clean(await visibleTerminalRows(page))).toBe(true);
+    }
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(() => visibleTerminalRows(page)).toContain("THE-END");
+    expect(clean(await visibleTerminalRows(page))).toBe(true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await laptop.close();
   });
 
   test("a notification link to a missing Session stays on its Machine and goes back to Overview", async ({ page }) => {

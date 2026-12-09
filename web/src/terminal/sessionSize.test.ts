@@ -14,6 +14,15 @@ describe("session size (T3)", () => {
     expect(fitFont(132, 120)).toBe(11.5);
   });
 
+  it("shrinks the font to fit the height too, so the newest rows are never cut off", () => {
+    // Another device's 82×31 on a phone box of 45×23: the width fits at 9.5,
+    // but 31 rows need 13 × 22 / 31 = 9.2 → 9.
+    expect(fitFont(82, 45)).toBe(MIN_FONT);
+    expect(fitFont(60, 120, 31, 23)).toBe(9);
+    expect(fitFont(80, 120, 24, 30)).toBe(BASE_FONT);
+    expect(fitFont(132, 100, 40, 40)).toBe(9.5);
+  });
+
   it("never goes below the smallest readable font; the view pans instead", () => {
     expect(fitFont(300, 44)).toBe(MIN_FONT);
   });

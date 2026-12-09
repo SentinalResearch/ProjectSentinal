@@ -21,9 +21,9 @@
   flex: 1;
   min-height: 0;
   height: auto;
-  /* T3: a Session wider than this box even at the smallest font pans sideways. */
-  overflow-x: auto;
-  overflow-y: hidden;
+  /* T3: a Session larger than this box even at the smallest font pans, kept
+     on its newest rows (TerminalPane); never cut off out of reach. */
+  overflow: auto;
   overscroll-behavior: contain;
   touch-action: none;
 }

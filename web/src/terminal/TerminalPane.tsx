@@ -16,6 +16,7 @@ import { usePriorParts, type PriorParts } from "./usePriorParts";
 import { isReadOnlyTerminalState } from "./lifecycle";
 import styles from "./TerminalPane.module.css";
 import { attachTouchScroll } from "./touchScroll";
+import { hiddenBelow, newestTop } from "./boxScroll";
 import { BASE_FONT, baseCells, fitFont, sizedForOther } from "./sessionSize";
 
 const TERM_BG = "#0C0C0C";
@@ -253,7 +254,7 @@ export function TerminalPane({
       const current = boxSize();
       if (!current) return;
       setBox(current);
-      const font = fitFont(sessionSize.cols, current.cols);
+      const font = fitFont(sessionSize.cols, current.cols, sessionSize.rows, current.rows);
       if (terminal.options.fontSize !== font) terminal.options.fontSize = font;
       if (terminal.cols !== sessionSize.cols || terminal.rows !== sessionSize.rows) {
         terminal.resize(sessionSize.cols, sessionSize.rows);
@@ -306,8 +307,46 @@ export function TerminalPane({
   useEffect(() => {
     const host = hostRef.current;
     if (!terminal || !host || height !== "fill") return;
-    return attachTouchScroll(host, terminal, { sendKeys: (bytes) => touchKeys.current(bytes) });
+    return attachTouchScroll(host, terminal, {
+      sendKeys: (bytes) => touchKeys.current(bytes),
+      newestTop: () => newestTop(host),
+      rowHeight: () => (terminal.element?.querySelector(".xterm-screen")?.clientHeight ?? 0) / Math.max(1, terminal.rows),
+    });
   }, [terminal, height]);
+
+  // A screen taller than the box (another device's size, even at the
+  // smallest font) keeps its newest rows in view, like any terminal, unless
+  // the viewer moved up to read the rows above them.
+  useEffect(() => {
+    const host = hostRef.current;
+    const screen = terminal?.element?.querySelector(".xterm-screen");
+    if (!terminal || !host) return;
+    let pinned = true;
+    let lastTop = host.scrollTop;
+    // Only moving up unpins: a box that changes size can fire a scroll
+    // while its newest rows are briefly out of view.
+    const onScroll = () => {
+      if (host.scrollTop < lastTop - 1) pinned = false;
+      if (!hiddenBelow(host)) pinned = true;
+      lastTop = host.scrollTop;
+    };
+    const follow = () => {
+      if (pinned) host.scrollTop = newestTop(host);
+    };
+    host.addEventListener("scroll", onScroll, { passive: true });
+    const resized = terminal.onResize(follow);
+    const written = terminal.onWriteParsed(follow);
+    const observer = new ResizeObserver(follow);
+    observer.observe(host);
+    if (screen) observer.observe(screen);
+    follow();
+    return () => {
+      host.removeEventListener("scroll", onScroll);
+      resized.dispose();
+      written.dispose();
+      observer.disconnect();
+    };
+  }, [terminal]);
 
   useEffect(() => {
     onAttachedChange?.(isMockData ? true : realAttached);
@@ -449,7 +488,7 @@ export function TerminalPane({
           data-testid="terminal-host"
           data-readonly={readOnly}
         />
-        <LivePill terminal={terminal} />
+        <LivePill terminal={terminal} host={hostRef.current} />
       </div>
       {sizedElsewhere && sessionSize && (
         <div className={styles.sizeBar} role="status">
