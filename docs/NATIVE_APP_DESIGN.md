@@ -1,6 +1,6 @@
 # Native iOS app design (SwiftUI)
 
-Status: **proposal for owner review** (2026-12-11). Nothing here is built.
+Status: **approved 2026-12-11** with the recommended choices (§9: native app, sign-in A then B, SwiftTerm, `ios/` in this repository). Built in slices under ROADMAP milestone 4.N.
 It adds a client, a push provider and probably a device credential, so no code
 changes until it is approved. The PWA stays the supported phone client either
 way, and Mobile v2 of the PWA goes ahead independently.

@@ -42,6 +42,7 @@ sentinal/
 ├── shell/               zsh/bash/fish hooks (OSC 133) (Milestone 2)
 ├── scripts/             development launchers and offline tests
 ├── web/                 Vite + xterm.js PWA           (Milestone 1)
+├── ios/                 native iOS app (SwiftUI) + SentinalKit (Milestone 4.N)
 ├── eval/                deterministic model-evaluation foundation
 ├── recipes/             built-in TOML recipes         (Milestone 4)
 ├── design_handoff_sentinal/ source design references

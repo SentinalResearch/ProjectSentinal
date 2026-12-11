@@ -387,15 +387,14 @@ Prompt `prompts/11-milestone-4h-observability.md`; measurements in `docs/progres
 - [x] 6.4 Agent state over the local socket, sandbox Sessions, agent skill file (`prompts/12-milestone-6d-agent-sandbox-state.md`; design `docs/AGENT_STATE_DESIGN.md`; report `docs/progress/milestone-6.4.md`)
 - [x] 6.5 Agent task progress (task, step N of M, time on task, ETA) and the Agents view (`prompts/14-milestone-6e-agent-progress.md`; needs 6.4; report `docs/progress/milestone-6.5.md`)
 
-## Proposed
-
-Not approved. Nothing here is built until the owner approves its design.
-
-### Milestone 4.N — Native iOS app (proposed, not approved)
-Design: `docs/NATIVE_APP_DESIGN.md` (its §9 lists the owner's open questions).
-The PWA stays the supported phone client either way.
-- [ ] Approve the design: sign-in option, APNs provider, protocol gaps, terminal engine, code location
-- [ ] Swift contract tests decode the protocol fixtures the app uses
+## Milestone 4.N — Native iOS app
+Design: `docs/NATIVE_APP_DESIGN.md`. Approved by the owner on 2026-12-11 with
+the recommended choices: SwiftUI, SwiftTerm for the terminal, code in `ios/`
+in this repository, owner sign-in first and device pairing later. The
+protocol gaps in its §4.3 are still open and are decided before the step that
+needs each one. The PWA stays the supported phone client.
+- [x] Approve the design: sign-in option, terminal engine, code location (2026-12-11)
+- [x] App shell, Overview and Session on demo data, wire types tested against the protocol fixtures (`ios/`, `just ios-check`)
 - [ ] App shell: control URL, owner sign-in (option A), Keychain, connection states
 - [ ] Dashboard from the control snapshot and live stream; WAITING card answers
 - [ ] Terminal on SwiftTerm: Line and Keys modes, the shell key row, answer bar, find, ^C confirm
