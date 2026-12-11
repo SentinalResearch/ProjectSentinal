@@ -288,25 +288,38 @@ libghostty-vt as the later option if mis-draws show up in real use.
 
 ---
 
-## 6. Screens (from MOBILE_GLASS_SPEC)
+## 6. Screens (from MOBILE_GLASS_SPEC and the quiet style)
 
-| Spec | PWA | Native |
+Mockups: the "Sentinal native iOS app design" canvas (seven screens, dark
+theme), drawn from the Sentinal Product Guide. The app follows the phone's
+**quiet style** as `web/src` ships it today (`PhoneOverview.tsx`,
+`PhoneQuiet.module.css`, `StateIcon.tsx`), not the earlier card layout in
+MOBILE_GLASS_SPEC §2:
+
+- one big thin count (weight 200) with "need **you.**", and a muted summary;
+- a line of Machine names under the date row; tapping one narrows the page;
+- ruled lists (1.5 px section rule, 1 px row rules), no coloured cards;
+- thin line icons for state (`StateIcon`), the state named in words beside it;
+- round `y` / `n` pills: `y` filled in the text colour, `n` quiet;
+- progress as a thin percent and a 2 px accent bar;
+- the island and prompt pill stay glass; the terminal stays solid.
+
+| Mockup | Spec / PWA | Native |
 |---|---|---|
-| §1 Island (46 px top pill) | `MobileIsland` | A custom top bar on `.ultraThinMaterial`: logo, page name, highest-priority ticker item, needs-you count. Back is the system back button and edge swipe |
-| §1 Prompt pill (56 px bottom) | `PromptPill` | Bottom bar opening the prompt sheet |
-| §2 Dashboard (M1) | Phone dashboard | "N need you." hero, full-width WAITING card with `y` / `n` (≥ 44 pt), other cards two across, one lane per Machine, offline at 50 % |
-| §3 Prompt sheet (M2) | Prompt sheet + built-in keyboard | Sheet with suggestions and a text field using the **system keyboard**; same grammar (`go`, `y\|n`, `run`, `find`, `split`, `kill`) parsed in Swift and tested against the same cases |
-| §4 Terminal keyboard (M3–M5) | `TermKeyboard` | System keyboard plus an `inputAccessoryView`: chip strip and accessory row (`Ctrl Alt Esc Tab ← ↑ ↓ →`). The Ctrl layer becomes a grid popover from `Ctrl`. Latch, lock and repeat behave as the spec says; key codes from the spec's table. Hardware keyboard: accessory row only |
-| §5 ^C confirm (M6) | Ctrl-C sheet | Sheet with hold-to-send (600 ms) after 30 s of runtime |
-| 4.F Session detail, Waiting, Opened-from-failure | Phone Session screens | Same content; metrics hidden when 0 or absent (fixes the audit's "VRAM 0 GB") |
-| 4.F Terminals stack, History + filters, Recipes, Run Recipe | Lists | Native lists |
-| 4.F Settings | Machines, Projects, Notifications, Account, Theme | Notifications (devices, history) and Account (this device, sign out) native; Machines, pairing, updates and health open the PWA in an in-app browser |
-| Feedback | (Mobile v2 toast) | "Sent y to deploy-question" banner and a light haptic |
-| Lock screen | — | Actionable notification, Live Activity, Dynamic Island |
+| 1 · Lock screen | — | Live Activity (waiting Session with a line icon and thin minutes; a running job with thin percent and bar) and the expanded actionable notification: label only in the push, the prompt fetched over Tailscale by the phone, **Answer y / n** with Face ID, **Open Session**. Tailscale off: prompt hidden, Open Session only |
+| 2 · Dashboard | §1 island, §2 dashboard / `PhoneOverview` | Top bar on `.ultraThinMaterial` (logo, page name, ticker square, blue unread count); date row; device line; count; Needs you, one list per Machine (offline at 60 %), Done with swipe Hide / Delete…; prompt pill at the bottom |
+| 3 · Session (WAITING) | 4.F Session detail / `PhoneSessionDetail` | Meta line, thin title, state in words; prompt on terminal black; **Answer y / n** pills (stale-safe, §4.3 gap 1); Events list; Open terminal, Ctrl-C…, End terminal…. Metrics hidden when 0 or absent (the audit's "VRAM 0 GB") |
+| 4 · Terminal | §4 keyboard (M3–M5) / `PhoneTerminal` | Top bar docks flat on terminal black. **System keyboard** (paste, dictation, every language) with an `inputAccessoryView`: chip strip (Paste, recent commands, y / n when WAITING, snippets) and accessory row `Ctrl Alt Esc Tab ← ↑ ↓ →`. Ctrl latch and lock as the spec says; the Ctrl layer becomes a grid popover. Hardware keyboard: accessory row only |
+| 5 · Ctrl-C | §5 ^C confirm (M6) | Bottom sheet: what it interrupts, running time, last checkpoint, red hold-to-send (600 ms, haptic), Cancel. Under 30 s, ^C goes straight through |
+| 6 · Pair this iPhone | 4.E pairing | Control found over Tailscale, the three matching words with expiry, "Waiting for approval…", "Use a code instead". Option B of §2.2 |
+| 7 · Settings | 4.F Settings › Notifications | This iPhone (push, Live Activities, lock-screen answers off by default), Devices with Remove…, recent deliveries. Machines, pairing approval, updates and health open the PWA in an in-app browser |
+| Not drawn | §3 prompt sheet (M2), Terminals, History, Recipes | Prompt sheet uses the system keyboard and the same grammar (`go`, `y\|n`, `run`, `find`, `split`, `kill`) parsed in Swift and tested against the same cases; lists in the same ruled style |
 
-Rules kept: states are never colour-only, commands are monospace, touch
-targets ≥ 44 pt, the terminal surface is solid `#0C0C0C` and never glass,
-Reduce Motion respected, Dynamic Type everywhere except the terminal grid.
+Feedback: "Sent y to train-llm" banner in place of the prompt pill, and a
+light haptic. Rules kept: states are never colour-only, commands are
+monospace, touch targets ≥ 44 pt, the terminal surface is solid `#0C0C0C`
+and never glass, Reduce Motion respected, Dynamic Type everywhere except the
+terminal grid.
 
 ---
 
