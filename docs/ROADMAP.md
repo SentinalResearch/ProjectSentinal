@@ -398,7 +398,8 @@ The PWA stays the supported phone client either way.
 - [ ] Swift contract tests decode the protocol fixtures the app uses
 - [ ] App shell: control URL, owner sign-in (option A), Keychain, connection states
 - [ ] Dashboard from the control snapshot and live stream; WAITING card answers
-- [ ] Terminal on SwiftTerm with the system keyboard, paste and the accessory bar; ^C confirm
+- [ ] Terminal on SwiftTerm: Line and Keys modes, the shell key row, answer bar, find, ^C confirm
+- [ ] Command blocks (fold, copy, run again) once output ranges are decided (design §4.3 gap 7)
 - [ ] Device credential paired by approval in the PWA (option B), listed and removable
 - [ ] Control APNs provider: key file, device tokens, queue, journal, no output in payloads
 - [ ] Actionable WAITING notification with Face ID and a stale-safe answer

@@ -265,6 +265,16 @@ and the risk rules for one-tap answers.
 6. **Link v2.** If `LINK_V2_DESIGN.md` is approved, the browser moves to one
    WebSocket per tab. The app should follow the same stream rather than the
    v1 per-pane sockets. Build the app after Link v2, or on v1 first?
+7. **Command output ranges.** Command blocks (§5.1) need to know which
+   output belongs to which Command. A `Command` has its text, times and exit
+   code, but not where its output starts and ends in the stream. Should the
+   daemon mark Command start and end in the terminal stream (it already sees
+   the OSC 133 marks), or should the app match times to output and accept
+   that a block can be off by a line?
+8. **Predictive echo.** Keys mode on a slow link (a far Machine, mobile data)
+   lags on every key. `LINK_V2_DESIGN.md` plans predictive echo as a later,
+   web-only step. Should the app share that design, and is Line mode
+   (compose locally, send once) enough until then?
 
 ---
 
@@ -285,6 +295,42 @@ keyboard, paste and the accessory bar soonest, which is the main reason to go
 native. The local screen is a view only; the daemon stays authoritative, so a
 quirk in SwiftTerm can mis-draw a cell but cannot change the Session. Keep
 libghostty-vt as the later option if mis-draws show up in real use.
+
+### 5.1 The phone terminal
+
+The terminal is the core of control from anywhere: if it is poor, the rest
+does not matter. Mockups: the "The terminal" section of the canvas's Native
+iOS page (T1 reading, 4 typing, T2 waiting, T3 scrollback, T4 landscape).
+
+- **Two input modes, one toggle.** *Line*: the command is composed in a
+  local field with paste, dictation, autocorrect off, history suggestions
+  and no per-key lag, then sent with Enter once. *Keys*: every key goes to
+  the PTY at once, for vim, htop, less and anything full-screen. The app
+  switches to Keys by itself when a program uses the alternate screen, and
+  back when it leaves.
+- **A key row for shells**, above the system keyboard: esc, ctrl (tap to
+  latch, double-tap to lock), tab, an arrow stick you drag in any direction
+  (repeat on hold), then `| ~ / -`. Holding the space bar gives the iOS
+  trackpad, which moves the cursor with arrow keys. A hardware keyboard
+  hides the key row and the system keyboard; ⌘K opens the prompt.
+- **Command blocks.** Sentinal already tracks each Command (OSC 133), so
+  output is grouped by Command, each with its exit code and time and a state
+  glyph (failures in red). Tap a block to fold it; long-press for Copy
+  output, Copy command, Run again, Share. Needs §4.3 gap 7.
+- **Answer bar.** When the Session is WAITING, the key row gives way to the
+  prompt with large y / n buttons, sent only if it is still the question
+  (§4.3 gap 1).
+- **Scrollback.** Find with a match count and next / previous; a thin rail
+  with a tick per Command (red for failures) to jump between them; **Back to
+  live** when scrolled up. Scrollback comes from `ATTACH` with `history`.
+- **Always says where it is.** Machine, the Session's size, round-trip time,
+  and whether a keeper holds the Session. Reconnects on its own when the
+  network changes; a Session survives a daemon restart (R1).
+- **Size.** The phone fits rows and pans or scales columns (T3 rules: the
+  latest active viewer sets the Session's size). Pinch changes the font size.
+  Landscape and iPad give the full width.
+- **Safety kept.** ^C on a job running ≥ 30 s is hold-to-send (§6, screen
+  5); every input is audit-logged by the daemon as today.
 
 ---
 
@@ -379,7 +425,8 @@ The milestone is also added to `docs/ROADMAP.md` under **Proposed**. It is
 - [ ] Swift contract tests decode the protocol fixtures the app uses
 - [ ] App shell: control URL, owner sign-in (option A), Keychain, connection states
 - [ ] Dashboard from the control snapshot and live stream; WAITING card answers
-- [ ] Terminal on SwiftTerm with the system keyboard, paste and the accessory bar; ^C confirm
+- [ ] Terminal on SwiftTerm: Line and Keys modes, the shell key row, answer bar, find, ^C confirm
+- [ ] Command blocks (fold, copy, run again) once output ranges are decided (§4.3 gap 7)
 - [ ] Device credential paired by approval in the PWA (option B), listed and removable
 - [ ] Control APNs provider: key file, device tokens, queue, journal, no output in payloads
 - [ ] Actionable WAITING notification with Face ID and a stale-safe answer
