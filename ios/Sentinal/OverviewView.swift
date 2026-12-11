@@ -76,7 +76,14 @@ struct OverviewView: View {
 
 /// "5 need you." over the date and the summary.
 private struct Hero: View {
+    @Environment(AppStore.self) private var store
     let model: OverviewModel
+
+    private var day: Date {
+        store.mode == .demo || store.snapshot.generatedAt == 0
+            ? (store.mode == .demo ? Date(timeIntervalSince1970: TimeInterval(Demo.now) / 1000) : .now)
+            : Date(timeIntervalSince1970: TimeInterval(store.snapshot.generatedAt) / 1000)
+    }
 
     /// "Fri 11 Dec", Swiss order whatever the region.
     static let day: DateFormatter = {
@@ -88,7 +95,7 @@ private struct Hero: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("\(Self.day.string(from: Date(timeIntervalSince1970: TimeInterval(Demo.now) / 1000)).uppercased()) · \(model.sessionCount) SESSIONS")
+            Text("\(Self.day.string(from: day).uppercased()) · \(model.sessionCount) SESSIONS")
                 .font(.overline).tracking(0.9).foregroundStyle(Theme.text3)
             HStack(alignment: .lastTextBaseline, spacing: 12) {
                 if let count = model.headline.count {
@@ -101,8 +108,35 @@ private struct Hero: View {
             }
             .accessibilityElement(children: .combine)
             Text(model.summary).font(.subheadline).foregroundStyle(Theme.text3)
+            LinkLine()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Where the data comes from, said plainly: demo, live, or reconnecting.
+private struct LinkLine: View {
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        HStack(spacing: 8) {
+            switch (store.mode, store.link) {
+            case (.demo, _):
+                StateGlyph(state: .idle, size: 14)
+                Text("Demo data").foregroundStyle(Theme.text3)
+            case (_, .live):
+                StateGlyph(state: .running, size: 14)
+                Text("Live · \(store.controlHost)").foregroundStyle(Theme.text3)
+            case (_, .connecting):
+                ProgressView().controlSize(.mini)
+                Text("Connecting to \(store.controlHost)…").foregroundStyle(Theme.text3)
+            case let (_, .reconnecting(reason)):
+                StateGlyph(state: .stalled, size: 14)
+                Text("Reconnecting · \(reason)").foregroundStyle(Theme.text2).lineLimit(2)
+            }
+        }
+        .font(.footnote)
+        .accessibilityElement(children: .combine)
     }
 }
 

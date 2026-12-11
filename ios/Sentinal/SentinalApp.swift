@@ -28,6 +28,15 @@ struct RootView: View {
     @State private var overviewPath: [SessionKey] = RootView.launchPath()
 
     var body: some View {
+        if store.mode == .signedOut {
+            ConnectView()
+                .overlay(alignment: .top) { Banner(text: store.banner) }
+        } else {
+            tabs
+        }
+    }
+
+    private var tabs: some View {
         TabView(selection: $tab) {
             Tab("Overview", systemImage: "square.grid.2x2", value: .overview) {
                 NavigationStack(path: $overviewPath) { OverviewView().sessionDestinations() }

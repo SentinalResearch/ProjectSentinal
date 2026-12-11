@@ -395,8 +395,8 @@ protocol gaps in its §4.3 are still open and are decided before the step that
 needs each one. The PWA stays the supported phone client.
 - [x] Approve the design: sign-in option, terminal engine, code location (2026-12-11)
 - [x] App shell, Overview and Session on demo data, wire types tested against the protocol fixtures (`ios/`, `just ios-check`)
-- [ ] App shell: control URL, owner sign-in (option A), Keychain, connection states
-- [ ] Dashboard from the control snapshot and live stream; WAITING card answers
+- [x] App shell: control URL, owner sign-in (option A), Keychain, connection states
+- [x] Dashboard from the control snapshot and live stream; WAITING card answers (prompt text from the owning Machine; tried against an isolated control)
 - [ ] Terminal on SwiftTerm: Line and Keys modes, the shell key row, answer bar, find, ^C confirm
 - [ ] Command blocks (fold, copy, run again) once output ranges are decided (design §4.3 gap 7)
 - [ ] Device credential paired by approval in the PWA (option B), listed and removable

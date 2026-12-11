@@ -334,6 +334,8 @@ public struct ControlProjectedMachine: Codable, Hashable, Sendable, Identifiable
 /// The control's bounded dashboard snapshot (`GET /api/v1/control/snapshot`).
 public struct ControlProjectionSnapshot: Codable, Hashable, Sendable {
     public var schemaVersion: UInt16
+    /// The control's own Machine, whose Sessions use `/api/v1/ws`.
+    public var controlMachineId: String?
     public var viewRevision: UInt64
     public var generatedAt: Timestamp
     public var machines: [ControlProjectedMachine]
@@ -342,10 +344,12 @@ public struct ControlProjectionSnapshot: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case machines, truncated
         case schemaVersion = "schema_version", viewRevision = "view_revision", generatedAt = "generated_at"
+        case controlMachineId = "control_machine_id"
     }
 
-    public init(schemaVersion: UInt16 = 1, viewRevision: UInt64, generatedAt: Timestamp, machines: [ControlProjectedMachine], truncated: Bool = false) {
-        self.schemaVersion = schemaVersion; self.viewRevision = viewRevision; self.generatedAt = generatedAt
+    public init(schemaVersion: UInt16 = 1, controlMachineId: String? = nil, viewRevision: UInt64, generatedAt: Timestamp,
+                machines: [ControlProjectedMachine], truncated: Bool = false) {
+        self.schemaVersion = schemaVersion; self.controlMachineId = controlMachineId; self.viewRevision = viewRevision; self.generatedAt = generatedAt
         self.machines = machines; self.truncated = truncated
     }
 }

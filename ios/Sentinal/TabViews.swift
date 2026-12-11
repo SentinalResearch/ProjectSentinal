@@ -69,6 +69,8 @@ struct InboxView: View {
 }
 
 struct SettingsView: View {
+    @Environment(AppStore.self) private var store
+    @State private var confirmingSignOut = false
     @State private var notifications = true
     @State private var liveActivities = true
     @State private var lockScreenAnswers = false
@@ -83,11 +85,30 @@ struct SettingsView: View {
                 SectionHead(title: "This iPhone").sectionHeadInsets()
             } footer: {
                 Text("Lock-screen answers need Face ID and go in the audit log. Push arrives with the APNs step of milestone 4.N.")
-                    .font(.footnote).foregroundStyle(Theme.text3).padding(.horizontal, Theme.margin).padding(.top, 8)
+                    .font(.footnote).foregroundStyle(Theme.text3).padding(.horizontal, Theme.margin).padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.ground)
+                    .listRowInsets(EdgeInsets())
             }
             Section {
-                LabeledContent("Data", value: "Demo").ruled()
-                LabeledContent("Control", value: "Not connected").ruled()
+                if store.mode == .live, let credentials = store.credentials {
+                    LabeledContent("Control", value: store.controlHost).ruled()
+                    LabeledContent("Signed in until", value: Date(timeIntervalSince1970: TimeInterval(credentials.expiresAt) / 1000)
+                        .formatted(date: .abbreviated, time: .shortened)).ruled()
+                    Button("Sign out…", role: .destructive) { confirmingSignOut = true }.ruled()
+                } else {
+                    LabeledContent("Data", value: "Demo").ruled()
+                    Button("Connect to your control") { store.leaveDemo() }.ruled()
+                }
+            } header: {
+                SectionHead(title: "Account").sectionHeadInsets()
+            }
+            .confirmationDialog("Sign out of \(store.controlHost)?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
+                Button("Sign out", role: .destructive) { store.signOut() }
+            } message: {
+                Text("This iPhone will need the owner password again.")
+            }
+            Section {
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—").ruled()
             } header: {
                 SectionHead(title: "About").sectionHeadInsets()
