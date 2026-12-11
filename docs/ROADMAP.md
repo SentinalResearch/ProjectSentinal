@@ -386,3 +386,25 @@ Prompt `prompts/11-milestone-4h-observability.md`; measurements in `docs/progres
 - [ ] Heartbeat, journal, summaries
 - [x] 6.4 Agent state over the local socket, sandbox Sessions, agent skill file (`prompts/12-milestone-6d-agent-sandbox-state.md`; design `docs/AGENT_STATE_DESIGN.md`; report `docs/progress/milestone-6.4.md`)
 - [x] 6.5 Agent task progress (task, step N of M, time on task, ETA) and the Agents view (`prompts/14-milestone-6e-agent-progress.md`; needs 6.4; report `docs/progress/milestone-6.5.md`)
+
+## Proposed
+
+Not approved. Nothing here is built until the owner approves its design.
+
+### Milestone 4.N — Native iOS app (proposed, not approved)
+Design: `docs/NATIVE_APP_DESIGN.md` (its §9 lists the owner's open questions).
+The PWA stays the supported phone client either way.
+- [ ] Approve the design: sign-in option, APNs provider, protocol gaps, terminal engine, code location
+- [ ] Swift contract tests decode the protocol fixtures the app uses
+- [ ] App shell: control URL, owner sign-in (option A), Keychain, connection states
+- [ ] Dashboard from the control snapshot and live stream; WAITING card answers
+- [ ] Terminal on SwiftTerm with the system keyboard, paste and the accessory bar; ^C confirm
+- [ ] Device credential paired by approval in the PWA (option B), listed and removable
+- [ ] Control APNs provider: key file, device tokens, queue, journal, no output in payloads
+- [ ] Actionable WAITING notification with Face ID and a stale-safe answer
+- [ ] Live Activities for WAITING and running cards (`docs/TASKS.md` F11)
+- [ ] TestFlight build and real-iPhone acceptance recorded
+
+**Demo:** with the phone locked, a `[y/N]` question on a worker shows as a
+notification and a Live Activity; read the prompt, tap `y`, pass Face ID, and
+the Session continues with the input in the audit log.
