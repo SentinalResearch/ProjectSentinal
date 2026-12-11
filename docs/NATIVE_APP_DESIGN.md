@@ -288,41 +288,50 @@ libghostty-vt as the later option if mis-draws show up in real use.
 
 ---
 
-## 6. Screens: Apple frame, Sentinal content
+## 6. Screens: Apple frame, Sentinal content, minimal and Swiss
 
 Mockups: the "Native iOS" page of the "Sentinal native iOS app design"
 canvas (eight screens, dark). The earlier screens that copy the PWA are kept
 on its "Web look (before)" page for comparison.
 
-The app uses Apple's own controls for the frame and keeps Sentinal's look
-for the content, so it feels native and is less custom UI to build:
+The app uses Apple's own controls for the frame, keeps Sentinal's identity
+in the content, and follows two style rules:
 
-- **Frame (SwiftUI, iOS 26 Liquid Glass):** a `TabView` (Overview,
-  Terminals, Inbox, Settings) with a separate Search tab that takes the
-  prompt grammar (`go`, `run`, `find`, `y|n`, `split`, `kill`); large
-  navigation titles; glass toolbar buttons; a segmented `Picker` for
-  Machines; inset grouped `List`s with swipe actions and context menus;
-  sheets with detents; system switches; `.refreshable`; haptics
-  (`sensoryFeedback`).
-- **Sentinal content:** the `/.` mark, Sentinal blue as the tint, the thin
-  Archivo count ("5 need you."), state icons with their own glyph (never
-  colour alone), the terminal always solid `#0C0C0C`, and JetBrains Mono for
-  anything a machine says. SF Pro with Dynamic Type for everything else.
+- **Minimal.** Every element has a job; nothing else is drawn. Monochrome
+  (black, white, greys). Colour only with intent: the glyph inside a state
+  circle, red for ^C, Sentinal blue for "you." and the switches. One primary
+  action per screen, white on black. Space over chrome: no tinted cards,
+  glows or explanatory footnotes.
+- **Swiss.** One 24 pt margin and a 4-column grid with 16 pt gutters (a
+  hidden guide on each mockup). Type does the work: bold Archivo headings
+  (44 pt), very large thin numbers (Archivo 200), small SF Pro body, JetBrains
+  Mono for anything a machine says. Rules, not cards: a 1.5 pt rule opens a
+  section, hairlines split rows, label-over-value cells in a 2- or 3-column
+  grid. Left-aligned.
+- **Apple frame (SwiftUI, iOS 26 Liquid Glass):** a `TabView` (Overview,
+  Terminals, Inbox, Settings) with a separate Search tab for the prompt
+  grammar (`go`, `run`, `find`, `y|n`, `split`, `kill`); glass toolbar
+  buttons; a segmented `Picker` for Machines; plain `List`s with hairline
+  separators, swipe actions and context menus; sheets with detents; system
+  switches tinted Sentinal blue; `.refreshable`; haptics.
+- **Sentinal content:** the `/.` mark, the thin count ("5 need you."),
+  state circles with their own glyph (never colour alone), the terminal
+  always solid `#0C0C0C`.
 - **Outside the app:** Live Activities, actionable notifications with Face
-  ID, interactive widgets and the Dynamic Island (App Intents), and later
-  Siri, Shortcuts and Spotlight.
+  ID, interactive widgets and the Dynamic Island (App Intents); later Siri,
+  Shortcuts and Spotlight.
 
 | Mockup | Spec / PWA | Native |
 |---|---|---|
-| 1 · Lock screen | — | Glass Live Activity (waiting Session, running job with progress). Notification shows the label only in the push; the prompt is fetched over Tailscale by the phone. Long-press: **Answer y**, **Answer n** (Face ID), **Open Session**. Tailscale off: Open Session only |
-| 2 · Overview | §1–§2, `PhoneOverview` | Large title, glass filter and inbox buttons, segmented Machines control, the thin count, grouped lists: Needs you (y / n buttons; swipe for Hide / Delete), one per Machine (progress ring and percent). Tab bar and Search button at the bottom |
-| 3 · Session | 4.F Session detail | Glass back and More buttons, inline title, Archivo title, state capsule. Answer card: prompt on terminal black, Yes / No buttons (stale-safe, §4.3 gap 1). Details list (Command, Machine, Started, Capture). Floating **Open terminal** button and a Ctrl-C button. Metrics hidden when 0 or absent |
-| 4 · Terminal | §4 keyboard, `PhoneTerminal` | Glass top bar with the state capsule and a keyboard toggle. **System keyboard** (paste, dictation, every language) with a glass `inputAccessoryView`: y, n, Paste, recent commands, snippets; `Ctrl Alt Esc Tab ← ↑ ↓ →`. Ctrl latch and lock as the spec says. Hardware keyboard: the accessory row only |
-| 5 · Ctrl-C | §5 ^C confirm | Sheet with grabber and close button: what it interrupts, running time, progress, last checkpoint, red **Hold to send ^C** (600 ms, haptic). Under 30 s, ^C goes at once |
-| 6 · Pair this iPhone | 4.E pairing | Welcome-style screen: app icon, the control found over Tailscale, the three matching words with expiry, "Waiting for approval…", "Use a code instead". Option B of §2.2 |
-| 7 · Settings | 4.F Settings | This iPhone card; switches for notifications, time sensitive for WAITING, Live Activities, lock-screen answers (off by default); "Notify me about" with checkmarks. Machines, pairing approval, updates and health open the PWA ("Web app ↗") |
-| 8 · Widgets + Dynamic Island | TASKS F11 | Expanded Dynamic Island with Yes / No; interactive medium widget ("5 need you." and y / n), progress-ring widget, Machines widget; app icon badge |
-| Not drawn | §3 prompt sheet, Terminals, History, Recipes | The Search tab's suggestion list; the lists use the same grouped style |
+| 1 · Lock screen | — | Thin 104 pt clock. Live Activity in two columns: "Waiting · npm install · 2 min" and "Running · Qwen Training · 69 %". Notification shows the label in the push and the prompt in mono, fetched over Tailscale by the phone. Long-press: **Answer y**, **Answer n** (Face ID), **Open Session**. Tailscale off: Open Session only |
+| 2 · Overview | §1–§2, `PhoneOverview` | Mark and a glass inbox button. Date overline, then the 128 pt thin "5 need you.". Segmented Machines filter. "Needs you" section: state circle, name, mono prompt, y / n buttons; swipe for Hide / Delete. One section per Machine with a thin percent and hairline progress. Tab bar and Search at the bottom |
+| 3 · Session | 4.F Session detail | Glass back and More buttons. Overline Machine, 44 pt bold title, state line. The prompt as 28 pt mono between rules; big Yes / No buttons (stale-safe, §4.3 gap 1). Command, Started, Machine, Capture in a 2-column grid. White **Open terminal** button and a red Ctrl-C button. Metrics hidden when 0 or absent |
+| 4 · Terminal | §4 keyboard, `PhoneTerminal` | Glass back and keyboard buttons, centred title with state glyph and size. **System keyboard** (paste, dictation, every language) under a glass bar of Sentinal keys: y, n, Paste, recent commands, snippets; `Ctrl Alt Esc Tab ← ↑ ↓ →` (Ctrl latched = white). Hardware keyboard: the key row only |
+| 5 · Ctrl-C | §5 ^C confirm | Sheet: bold "Interrupt Qwen Training?", what is lost, three thin facts (running, epoch, last save), red **Hold to send ^C** (600 ms, haptic). Under 30 s, ^C goes at once |
+| 6 · Pair this iPhone | 4.E pairing | Left-aligned "Pair this iPhone.", the three words stacked large with expiry, two numbered steps (control found over Tailscale; approve in Settings › Devices), outlined "Use a code instead". Option B of §2.2 |
+| 7 · Settings | 4.F Settings | Title and this device. Switches: Notifications, Live Activities, Answer from the lock screen (off by default). "Notify me about" as a 2-column check grid. "Web app ↗" opens Machines, pairing approval, updates and health in the PWA |
+| 8 · Widgets + Dynamic Island | TASKS F11 | Expanded Dynamic Island with Yes / No. Medium widget: "5 need you." beside the waiting prompt with y / n. Small widgets: running job at 69 %, Machines |
+| Not drawn | §3 prompt sheet, Terminals, History, Recipes | The Search tab's suggestion list; lists in the same ruled style |
 
 Rules kept: states are never colour-only, commands are monospace, touch
 targets ≥ 44 pt, Reduce Motion respected, Dynamic Type everywhere except the
