@@ -49,7 +49,7 @@ require_text "$setup" 'sentinal connect https://sentinal-control.TAILNET.ts.net'
 require_text "$setup" 'Pairing code: [hidden input]'
 require_text "$setup" 'allowed_origins'
 require_text "$setup" 'service startup pairs implicitly'
-require_text "$setup" 'FULL Sessions are interrupted'
+require_text "$setup" 'Terminals held by a keeper keep running'
 require_text "$setup" 'metadata only'
 require_text "$setup" 'Do not print or copy the token or password hash'
 
