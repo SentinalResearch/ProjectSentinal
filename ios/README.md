@@ -61,11 +61,13 @@ Open terminal attaches to the Session on its owning Machine, as the PWA does:
 `ATTACH` with history and this screen's box, then `SESSION_SIZE`, the
 scrollback and screen, and live output. The screen is SwiftTerm on solid black.
 
-- **Line** (default): the command is written in a local field (paste,
-  dictation, no lag) and sent with Enter once.
-- **Keys**: every key goes straight to the PTY. The app switches to Keys by
-  itself while a full-screen program (vim, htop, less) holds the screen, and
-  back when it leaves.
+- **Direct** (default): typing goes straight to the terminal, as on a
+  desktop; the keyboard belongs to the Session's screen and stays up after
+  Return. A full-screen program (vim, htop, less) always gets direct keys.
+- **Compose** (the pencil): a local field for a long or pasted command,
+  written in peace and sent once. Return sends and the keyboard stays.
+- **The keyboard button** closes the keyboard to see the whole screen and
+  opens it again; a tap on the terminal opens it too.
 - The key row works in both: esc, ctrl (a named grid; ^C on a job running
   30 s or more is hold-to-send), tab, an arrow stick you drag, `| ~ / -`, plus
   Paste and shell snippets.

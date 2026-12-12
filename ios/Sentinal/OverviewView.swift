@@ -389,7 +389,7 @@ extension View {
 }
 
 /// All, then every Machine as a chip in one sideways row. The white pill slides
-/// to the chosen chip; a number says how many need you there.
+/// to the chosen chip; a blue number, like the \"you.\", says how many need you there.
 private struct MachineSelector: View {
     @Binding var selection: String?
     let machines: [ControlProjectedMachine]
@@ -430,11 +430,9 @@ private struct MachineSelector: View {
                 Text(name).font(.subheadline.weight(.medium)).lineLimit(1)
                 if count > 0 {
                     Text("\(count)")
-                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
                         .contentTransition(.numericText(value: Double(count)))
-                        .foregroundStyle(Color.black)
-                        .padding(.horizontal, 6).frame(minWidth: 18, minHeight: 18)
-                        .background(Theme.color(.waiting), in: Capsule())
+                        .foregroundStyle(chosen ? Theme.accent : Theme.accentText)
                 }
             }
             .foregroundStyle(chosen ? Color.black : (online ? Theme.text1 : Theme.text3))

@@ -29,7 +29,8 @@ final class TerminalSession {
     private(set) var ownsSize = false
     /// A full-screen program (vim, htop, less) holds the screen.
     private(set) var fullScreen = false
-    var mode: InputMode = .line
+    /// Keys (direct) by default; Line is the optional compose field.
+    var mode: InputMode = .keys
 
     /// Where output goes; set by the view once it exists.
     var output: ((ArraySlice<UInt8>) -> Void)?
@@ -218,7 +219,7 @@ final class TerminalSession {
         }
         if tracker.feed(frame.bytes) {
             fullScreen = tracker.active
-            mode = tracker.active ? .keys : .line
+            if tracker.active { mode = .keys }
         }
         output?(frame.bytes)
     }

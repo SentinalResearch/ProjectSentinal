@@ -1,11 +1,13 @@
 // The phone terminal (docs/NATIVE_APP_DESIGN.md §5.1): the Session's screen on
 // solid black, and under it everything a phone keyboard lacks.
 //
-// Two input modes. Line: write the command in a local field (paste, dictation,
-// history, no lag), send it once. Keys: every key goes straight to the PTY, for
-// vim, htop and less; the app switches to Keys by itself while a full-screen
-// program holds the screen. The key row (esc, ctrl, tab, an arrow stick you
-// drag, | ~ / -) works in both. A waiting [y/N] gets an answer bar.
+// Typing goes straight to the terminal, as on a desktop: the keyboard belongs to
+// the Session's screen. Compose (the pencil) opens a local field for a long or
+// pasted command, written in peace and sent once; it keeps the keyboard up
+// between sends. A full-screen program (vim, htop, less) always gets direct
+// keys. The keyboard button closes and opens the keyboard to see the whole
+// screen; a tap on the terminal opens it too. The key row (esc, ctrl, tab, an
+// arrow stick you drag, | ~ / -) works in both. A waiting [y/N] gets an answer bar.
 
 import SwiftUI
 import UIKit
@@ -28,8 +30,9 @@ struct TerminalScreen: View {
     @State private var fontSize: CGFloat = 12
     @State private var showingCtrl = false
     @State private var showingCommands = false
-    @FocusState private var lineFocused: Bool
+    @State private var lineFocus = 0
     @State private var keysFocus = 0
+    @State private var keyboardUp = false
     @State private var finding = false
     @State private var query = ""
     @State private var matches = (index: 0, total: 0)
@@ -73,7 +76,6 @@ struct TerminalScreen: View {
                 Button { startFind() } label: { Image(systemName: "magnifyingglass") }
                     .accessibilityLabel("Find in the scrollback")
             }
-            ToolbarItem(placement: .topBarTrailing) { modeToggle }
         }
         .onChange(of: showingCtrl) { _, open in if open { session?.holdSize() } }
         .onChange(of: showingCommands) { _, open in if open { session?.holdSize() } }
@@ -100,18 +102,18 @@ struct TerminalScreen: View {
         }
         .onAppear {
             if session == nil { session = store.terminalSession(for: key) }
-            lineFocused = true
+            focusInput()
         }
         .task {
             // A focus asked for during the push can be dropped: ask again once on screen.
-            for _ in 0..<3 where !lineFocused && session?.mode == .line && !finding {
-                try? await Task.sleep(for: .milliseconds(120))
-                lineFocused = true
-            }
+            try? await Task.sleep(for: .milliseconds(350))
+            if !keyboardUp && !finding { focusInput() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .onDisappear { session?.stop() }
         .onChange(of: session?.mode) { _, mode in
-            if mode == .keys { lineFocused = false; keysFocus += 1 } else { lineFocused = true }
+            if mode == .keys { keysFocus += 1 } else { lineFocus += 1 }
         }
     }
 
@@ -142,16 +144,6 @@ struct TerminalScreen: View {
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    private var modeToggle: some View {
-        Picker("Input", selection: Binding(get: { session?.mode ?? .line }, set: { session?.mode = $0 })) {
-            Text("Line").tag(TerminalSession.InputMode.line)
-            Text("Keys").tag(TerminalSession.InputMode.keys)
-        }
-        .pickerStyle(.segmented)
-        .frame(width: 116)
-        .accessibilityHint("Line: write the whole command, then send. Keys: every key goes straight to the program.")
-    }
-
     private func notice(_ text: String, state: SessionState) -> some View {
         HStack(spacing: 8) {
             StateGlyph(state: state, size: 14)
@@ -178,19 +170,17 @@ struct TerminalScreen: View {
                     if let text = UIPasteboard.general.string {
                         if session.mode == .line { line += text } else { session.send(text: text) }
                     }
-                }
+                },
+                keyboardUp: keyboardUp,
+                toggleKeyboard: toggleKeyboard,
+                composing: session.mode == .line,
+                toggleCompose: { session.mode = session.mode == .line ? .keys : .line }
             )
             if session.mode == .line {
                 HStack(spacing: 10) {
                     Text("❯").font(.mono(15, weight: .bold)).foregroundStyle(Theme.accentText)
-                    TextField("", text: $line, prompt: Text("Type a command").foregroundStyle(Theme.text3))
-                        .font(.mono(15))
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.asciiCapable)
-                        .submitLabel(.send)
-                        .focused($lineFocused)
-                        .onSubmit(sendLine)
+                    CommandField(text: $line, focusTick: lineFocus, placeholder: "Compose a command", send: sendLine)
+                        .frame(height: 36)
                         .accessibilityLabel("Command")
                     Button(action: sendLine) {
                         Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(.black)
@@ -201,8 +191,10 @@ struct TerminalScreen: View {
                 .padding(.leading, 18).padding(.trailing, 8)
                 .frame(height: 52)
                 .glassEffect(.regular, in: .capsule)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .animation(.snappy, value: session.mode)
         .padding(.horizontal, 10)
         .padding(.top, 8)
         .padding(.bottom, 6)
@@ -213,7 +205,7 @@ struct TerminalScreen: View {
     /// The keyboard comes back first; only then is the size released, so closing
     /// a sheet does not resize the Session to the keyboard-less box for a moment.
     private func afterSheet() {
-        if session?.mode == .line { lineFocused = true } else { keysFocus += 1 }
+        focusInput()
         Task {
             try? await Task.sleep(for: SizeReporter.settle + .milliseconds(200))
             session?.releaseSize()
@@ -224,7 +216,6 @@ struct TerminalScreen: View {
 
     private func startFind() {
         finding = true
-        lineFocused = false
         findFocused = true
         if !query.isEmpty { matches = session?.find(query) ?? (0, 0) }
     }
@@ -232,7 +223,7 @@ struct TerminalScreen: View {
     private func endFind() {
         finding = false
         session?.endFind()
-        if session?.mode == .line { lineFocused = true } else { keysFocus += 1 }
+        focusInput()
     }
 
     private func findBar(_ session: TerminalSession) -> some View {
@@ -264,10 +255,24 @@ struct TerminalScreen: View {
         .background(Theme.terminal)
     }
 
+    /// The field keeps the keyboard: Return sends, the field stays focused.
     private func sendLine() {
         session?.send(text: line + "\r")
         line = ""
-        lineFocused = true
+    }
+
+    private func focusInput() {
+        if session?.mode == .line { lineFocus += 1 } else { keysFocus += 1 }
+    }
+
+    /// Close the keyboard to see the whole screen; open it again into the same place.
+    private func toggleKeyboard() {
+        if keyboardUp {
+            _ = session?.screen?.resignFirstResponder()
+            session?.screen?.window?.endEditing(true)
+        } else {
+            focusInput()
+        }
     }
 }
 
@@ -393,11 +398,19 @@ struct KeyRow: View {
     let ctrl: () -> Void
     let commands: () -> Void
     let paste: () -> Void
+    let keyboardUp: Bool
+    let toggleKeyboard: () -> Void
+    let composing: Bool
+    let toggleCompose: () -> Void
 
     var body: some View {
         VStack(spacing: 6) {
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
+                    icon(keyboardUp ? "keyboard.chevron.compact.down" : "keyboard", on: false,
+                         label: keyboardUp ? "Hide the keyboard" : "Show the keyboard", action: toggleKeyboard)
+                    icon("square.and.pencil", on: composing,
+                         label: composing ? "Type directly" : "Compose a command", action: toggleCompose)
                     chip("Commands", systemImage: "list.bullet.rectangle", action: commands)
                     chip("Paste", systemImage: "doc.on.clipboard", action: paste)
                     ForEach(["&&", "| grep ", "2>&1", "~/", "../", "$("], id: \.self) { snippet in
@@ -428,6 +441,18 @@ struct KeyRow: View {
         .buttonStyle(.plain)
         .buttonRepeatBehavior(.enabled)
         .accessibilityLabel(label == "esc" ? "Escape" : label == "ctrl" ? "Control keys" : label == "tab" ? "Tab" : label)
+    }
+
+    private func icon(_ name: String, on: Bool, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name).font(.subheadline)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 40, height: 32)
+                .foregroundStyle(on ? Color.black : Theme.text1)
+                .background(on ? Theme.text1 : Color.white.opacity(0.08), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     private func chip(_ label: String, systemImage: String? = nil, action: @escaping () -> Void) -> some View {
@@ -562,5 +587,63 @@ private struct HoldKey: View {
             .accessibilityLabel("Control C, interrupt. The job has run 30 seconds or more")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { action() }
+    }
+}
+
+/// The compose field. UIKit's text field, because SwiftUI's gives the keyboard
+/// up on every Return; this one sends and keeps it.
+struct CommandField: UIViewRepresentable {
+    @Binding var text: String
+    /// Bumped to take the keyboard.
+    let focusTick: Int
+    let placeholder: String
+    let send: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = UITextField()
+        field.delegate = context.coordinator
+        field.font = UIFont.monospacedSystemFont(ofSize: 15, weight: .regular)
+        field.textColor = UIColor(white: 0.95, alpha: 1)
+        field.tintColor = UIColor(red: 0.549, green: 0.620, blue: 1, alpha: 1)
+        field.attributedPlaceholder = NSAttributedString(string: placeholder,
+                                                         attributes: [.foregroundColor: UIColor(white: 0.45, alpha: 1)])
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.spellCheckingType = .no
+        field.smartQuotesType = .no
+        field.smartDashesType = .no
+        field.keyboardType = .asciiCapable
+        field.keyboardAppearance = .dark
+        field.returnKeyType = .send
+        field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return field
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) {
+        context.coordinator.parent = self
+        if field.text != text { field.text = text }
+        if context.coordinator.focusTick != focusTick {
+            context.coordinator.focusTick = focusTick
+            DispatchQueue.main.async { [weak field] in _ = field?.becomeFirstResponder() }
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: CommandField
+        var focusTick = -1
+        init(_ parent: CommandField) { self.parent = parent }
+
+        @objc func changed(_ field: UITextField) { parent.text = field.text ?? "" }
+
+        func textFieldShouldReturn(_ field: UITextField) -> Bool {
+            parent.send()
+            field.text = ""
+            return false
+        }
     }
 }

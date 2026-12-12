@@ -306,12 +306,14 @@ The terminal is the core of control from anywhere: if it is poor, the rest
 does not matter. Mockups: the "The terminal" section of the canvas's Native
 iOS page (T1 reading, 4 typing, T2 waiting, T3 scrollback, T4 landscape).
 
-- **Two input modes, one toggle.** *Line*: the command is composed in a
-  local field with paste, dictation, autocorrect off, history suggestions
-  and no per-key lag, then sent with Enter once. *Keys*: every key goes to
-  the PTY at once, for vim, htop, less and anything full-screen. The app
-  switches to Keys by itself when a program uses the alternate screen, and
-  back when it leaves.
+- **Direct by default, compose when wanted.** Typing goes straight to the
+  PTY, as on a desktop, and the keyboard stays up across Returns. The pencil
+  in the key row opens *Compose*: a local field with paste, dictation and
+  autocorrect off, for a long or pasted command sent once; it keeps the
+  keyboard too. A program on the alternate screen always gets direct keys.
+  A keyboard button closes and opens the keyboard to see the whole screen.
+  (Changed 2026-12-12 after use: a separate Line field by default cost a
+  row of screen and dropped the keyboard on every send.)
 - **A key row for shells**, above the system keyboard: esc, ctrl (tap to
   latch, double-tap to lock), tab, an arrow stick you drag in any direction
   (repeat on hold), then `| ~ / -`. Holding the space bar gives the iOS
