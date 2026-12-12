@@ -14,6 +14,8 @@ enum Theme {
     static let text3 = Color(red: 0.541, green: 0.541, blue: 0.525)           // #8a8a86
     static let hairline = Color(red: 0.149, green: 0.149, blue: 0.149)        // #262626
     static let outline = Color(white: 0.23)
+    /// A card one step above the ground.
+    static let raised = Color(white: 0.085)
     static let accent = Color(red: 0.239, green: 0.353, blue: 0.996)          // #3d5afe
     static let accentText = Color(red: 0.549, green: 0.620, blue: 1.0)        // #8c9eff
     static let destructive = Color(red: 1.0, green: 0.231, blue: 0.188)       // #ff3b30
