@@ -137,3 +137,68 @@ import Testing
         #expect(try ControlAddress.parse("http://127.0.0.1:7461", allowLoopback: true).absoluteString == "http://127.0.0.1:7461")
     }
 }
+
+@Suite struct TerminalProtocolTests {
+    func fixtureRequests() throws -> [[String: Any]] {
+        try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: Fixture.dir.appendingPathComponent("client_requests.json"))) as? [[String: Any]])
+    }
+
+    func same(_ request: ClientRequest, as fixture: [String: Any]) throws -> Bool {
+        let ours = try #require(try JSONSerialization.jsonObject(with: Data(request.envelope().utf8)) as? [String: Any])
+        return NSDictionary(dictionary: ours) == NSDictionary(dictionary: fixture)
+    }
+
+    @Test func attachViewerStateResizeAndDetachMatchTheFixtures() throws {
+        let fixtures = try fixtureRequests()
+        func find(_ type: String, _ match: ([String: Any]) -> Bool = { _ in true }) throws -> [String: Any] {
+            try #require(fixtures.first { let p = $0["payload"] as? [String: Any]; return p?["type"] as? String == type && match(p ?? [:]) })
+        }
+        #expect(try same(.attach(sessionId: 128, history: true, cols: 132, rows: 40, mode: .interactive), as: find("ATTACH") { $0["mode"] as? String == "INTERACTIVE" }))
+        #expect(try same(.viewerState(sessionId: 128, cols: 132, rows: 40, active: true), as: find("VIEWER_STATE")))
+        #expect(try same(.resize(sessionId: 128, cols: 80, rows: 24), as: find("RESIZE")))
+        #expect(try same(.detach(sessionId: 128), as: find("DETACH")))
+    }
+
+    @Test func sessionSizeDecodesFromTheFixture() throws {
+        let messages = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: Fixture.dir.appendingPathComponent("daemon_messages.json"))) as? [Any])
+        let sizes = try messages.compactMap { message -> DaemonMessage? in
+            guard ((payloadOf(message))?["type"] as? String) == "SESSION_SIZE" else { return nil }
+            return try DaemonMessage.decode(String(decoding: JSONSerialization.data(withJSONObject: message), as: UTF8.self))
+        }
+        #expect(sizes == [.sessionSize(sessionId: 128, cols: 132, rows: 40, owner: true), .sessionSize(sessionId: 128, cols: 132, rows: 40, owner: false)])
+    }
+
+    func payloadOf(_ message: Any) -> [String: Any]? { (message as? [String: Any])?["payload"] as? [String: Any] }
+
+    @Test func framesRoundTrip() throws {
+        let decoded = try #require(TerminalFrame.decode(TerminalFrame.encode(sessionId: 300, bytes: [0x68, 0x69])))
+        #expect(decoded.sessionId == 300)
+        #expect(Array(decoded.bytes) == [0x68, 0x69])
+        #expect(TerminalFrame.decode(Data([0, 1, 2])) == nil)
+    }
+
+    @Test func fullScreenProgramsAreNoticedEvenAcrossFrames() {
+        var tracker = AlternateScreenTracker()
+        func feed(_ text: String) -> Bool { tracker.feed(Array(text.utf8)) }
+        let plain = feed("plain output\r\n")
+        #expect(!plain)
+        let enter = feed("\u{1b}[?1049h\u{1b}[H")
+        #expect(enter && tracker.active)
+        let more = feed("more")
+        #expect(!more)
+        let half = feed("bye\u{1b}[?10")          // split here …
+        let rest = feed("49l")                      // … and finished here
+        #expect(!half && rest && !tracker.active)
+        let old = feed("\u{1b}[?47h")
+        let cursor = feed("\u{1b}[?25l")           // hiding the cursor is not a screen switch
+        #expect(old && !cursor && tracker.active)
+    }
+
+    @Test func keysAndControlLetters() {
+        #expect(TerminalKey.up.bytes == [0x1b, 0x5b, 0x41])
+        #expect(TerminalKey.escape.bytes == [0x1b])
+        #expect(TerminalKey.control("c") == [0x03])
+        #expect(TerminalKey.control("D") == [0x04])
+        #expect(TerminalKey.control("1") == nil)
+    }
+}

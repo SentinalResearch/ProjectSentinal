@@ -175,7 +175,7 @@ extension ControlClient {
                         if let event = events.first(where: { $0.id == eventId }) { return event.prompt }
                     case let .error(message):
                         throw SentinalError.unreachable(message)
-                    case .other:
+                    case .other, .sessionSize:
                         continue
                     }
                 }

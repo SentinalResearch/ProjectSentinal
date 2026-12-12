@@ -7,12 +7,22 @@ import Foundation
 /// The protocol version every envelope carries (`crates/protocol` PROTOCOL_VERSION).
 public let protocolVersion: UInt32 = 1
 
-/// The few client requests this slice sends.
+/// How a viewer attaches (T3): an interactive one may type and take the size.
+public enum ViewerMode: String, Encodable, Sendable { case interactive = "INTERACTIVE", observe = "OBSERVE" }
+
+/// The client requests the app sends.
 public enum ClientRequest: Encodable, Sendable, Equatable {
     case getEvents(sessionId: UInt64, after: UInt64, limit: UInt32)
+    /// Stream a Session's output: scrollback first when `history`, then the screen.
+    case attach(sessionId: UInt64, history: Bool, cols: UInt16, rows: UInt16, mode: ViewerMode)
+    /// This viewer's box changed, or it became (in)active; the active one sets the size.
+    case viewerState(sessionId: UInt64, cols: UInt16, rows: UInt16, active: Bool)
+    /// Resize the PTY directly (only for an older daemon that never sent SESSION_SIZE).
+    case resize(sessionId: UInt64, cols: UInt16, rows: UInt16)
+    case detach(sessionId: UInt64)
 
     enum CodingKeys: String, CodingKey {
-        case type, after, limit
+        case type, after, limit, history, cols, rows, mode, active
         case sessionId = "session_id"
     }
 
@@ -24,6 +34,27 @@ public enum ClientRequest: Encodable, Sendable, Equatable {
             try c.encode(sessionId, forKey: .sessionId)
             try c.encode(after, forKey: .after)
             try c.encode(limit, forKey: .limit)
+        case let .attach(sessionId, history, cols, rows, mode):
+            try c.encode("ATTACH", forKey: .type)
+            try c.encode(sessionId, forKey: .sessionId)
+            try c.encode(history, forKey: .history)
+            try c.encode(cols, forKey: .cols)
+            try c.encode(rows, forKey: .rows)
+            try c.encode(mode, forKey: .mode)
+        case let .viewerState(sessionId, cols, rows, active):
+            try c.encode("VIEWER_STATE", forKey: .type)
+            try c.encode(sessionId, forKey: .sessionId)
+            try c.encode(cols, forKey: .cols)
+            try c.encode(rows, forKey: .rows)
+            try c.encode(active, forKey: .active)
+        case let .resize(sessionId, cols, rows):
+            try c.encode("RESIZE", forKey: .type)
+            try c.encode(sessionId, forKey: .sessionId)
+            try c.encode(cols, forKey: .cols)
+            try c.encode(rows, forKey: .rows)
+        case let .detach(sessionId):
+            try c.encode("DETACH", forKey: .type)
+            try c.encode(sessionId, forKey: .sessionId)
         }
     }
 
@@ -62,6 +93,8 @@ public struct WatcherEvent: Decodable, Sendable, Equatable {
 /// The daemon messages this slice reads; everything else is `.other`.
 public enum DaemonMessage: Sendable, Equatable {
     case events([WatcherEvent])
+    /// The Session's size, set by its latest active viewer; `owner` says whether that is this viewer.
+    case sessionSize(sessionId: UInt64, cols: UInt16, rows: UInt16, owner: Bool)
     case error(String)
     case other(String)
 
@@ -72,6 +105,10 @@ public enum DaemonMessage: Sendable, Equatable {
             let type: String
             let events: [WatcherEvent]?
             let message: String?
+            let session_id: UInt64?
+            let cols: UInt16?
+            let rows: UInt16?
+            let owner: Bool?
         }
         struct Body: Decodable { let payload: Payload }
         let data = Data(text.utf8)
@@ -80,6 +117,9 @@ public enum DaemonMessage: Sendable, Equatable {
         let payload = try JSONDecoder().decode(Body.self, from: data).payload
         switch payload.type {
         case "EVENTS": return .events(payload.events ?? [])
+        case "SESSION_SIZE":
+            guard let id = payload.session_id, let cols = payload.cols, let rows = payload.rows else { return .other(payload.type) }
+            return .sessionSize(sessionId: id, cols: cols, rows: rows, owner: payload.owner ?? false)
         case "ERROR": return .error(payload.message ?? "the daemon reported an error")
         default: return .other(payload.type)
         }
@@ -98,6 +138,73 @@ public enum TerminalFrame {
 
     /// Ctrl-C.
     public static let interrupt: [UInt8] = [0x03]
+
+    /// Splits a binary frame into its Session id and bytes; nil when shorter than the header.
+    public static func decode(_ data: Data) -> (sessionId: UInt64, bytes: ArraySlice<UInt8>)? {
+        guard data.count >= 8 else { return nil }
+        let bytes = [UInt8](data)
+        let id = bytes[0..<8].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+        return (id, bytes[8...])
+    }
+}
+
+/// Follows whether a full-screen program (vim, htop, less) holds the screen,
+/// from the alternate-screen switches in the output (`ESC [ ? 1049|1047|47 h/l`).
+/// A switch split across two frames is still seen.
+public struct AlternateScreenTracker: Sendable {
+    public private(set) var active = false
+    private var tail: [UInt8] = []
+
+    public init() {}
+
+    /// Reads more output; returns true when `active` changed.
+    public mutating func feed<C: Collection>(_ bytes: C) -> Bool where C.Element == UInt8 {
+        let before = active
+        let data = tail + Array(bytes)
+        var i = 0
+        while i + 3 < data.count {
+            if data[i] == 0x1b, data[i + 1] == 0x5b, data[i + 2] == 0x3f {   // ESC [ ?
+                var j = i + 3
+                var number = 0
+                while j < data.count, (0x30...0x39).contains(data[j]) { number = number * 10 + Int(data[j] - 0x30); j += 1 }
+                if j < data.count, [1049, 1047, 47].contains(number) {
+                    if data[j] == 0x68 { active = true } else if data[j] == 0x6c { active = false }
+                }
+                i = j
+            } else {
+                i += 1
+            }
+        }
+        tail = Array(data.suffix(8))
+        if tail.contains(0x1b) == false { tail = [] }
+        return active != before
+    }
+}
+
+/// Bytes for the keys a phone keyboard lacks.
+public enum TerminalKey: String, CaseIterable, Sendable {
+    case escape, tab, up, down, right, left, home, end, pageUp, pageDown
+
+    public var bytes: [UInt8] {
+        switch self {
+        case .escape: [0x1b]
+        case .tab: [0x09]
+        case .up: Array("\u{1b}[A".utf8)
+        case .down: Array("\u{1b}[B".utf8)
+        case .right: Array("\u{1b}[C".utf8)
+        case .left: Array("\u{1b}[D".utf8)
+        case .home: Array("\u{1b}[H".utf8)
+        case .end: Array("\u{1b}[F".utf8)
+        case .pageUp: Array("\u{1b}[5~".utf8)
+        case .pageDown: Array("\u{1b}[6~".utf8)
+        }
+    }
+
+    /// Ctrl + a letter: the letter's code with the top three bits cleared (`^C` is 0x03).
+    public static func control(_ letter: Character) -> [UInt8]? {
+        guard let ascii = letter.lowercased().first?.asciiValue, (0x61...0x7a).contains(ascii) else { return nil }
+        return [ascii & 0x1f]
+    }
 }
 
 /// Errors this package reports, each saying what failed and with which input.

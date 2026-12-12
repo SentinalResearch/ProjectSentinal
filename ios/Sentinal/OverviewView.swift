@@ -15,8 +15,10 @@ struct OverviewView: View {
                 .listRowInsets(EdgeInsets(top: 8, leading: Theme.margin, bottom: 24, trailing: Theme.margin))
                 .listRowSeparator(.hidden)
                 .listRowBackground(Theme.ground)
-            MachinePicker(selection: $store.machineFilter, machines: model.machines)
-                .listRowInsets(EdgeInsets(top: 0, leading: Theme.margin, bottom: 32, trailing: Theme.margin))
+            MachinePicker(selection: $store.machineFilter, machines: model.machines,
+                          needs: Dictionary(grouping: store.allRows.filter { [.failed, .waiting, .stalled].contains($0.state) && !store.hidden.contains($0.key) },
+                                            by: \.key.machineId).mapValues(\.count))
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 32, trailing: 0))
                 .listRowSeparator(.hidden)
                 .listRowBackground(Theme.ground)
 
@@ -140,19 +142,62 @@ private struct LinkLine: View {
     }
 }
 
-/// All, then each Machine: the native segmented control.
+/// All, then every Machine as a chip in one sideways-scrolling row, so any
+/// number of Machines fits. Online first; a dot says online, a number says
+/// how many need you there.
 private struct MachinePicker: View {
     @Binding var selection: String?
     let machines: [(id: String, name: String, online: Bool)]
+    let needs: [String: Int]
 
     var body: some View {
-        Picker("Machines", selection: $selection) {
-            Text("All").tag(String?.none)
-            ForEach(machines, id: \.id) { machine in
-                Text(machine.name).tag(Optional(machine.id))
+        let ordered = machines.sorted { ($0.online ? 0 : 1, $0.name.lowercased()) < ($1.online ? 0 : 1, $1.name.lowercased()) }
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    chip(id: nil, name: "All", online: nil, count: needs.values.reduce(0, +))
+                    ForEach(ordered, id: \.id) { machine in
+                        chip(id: machine.id, name: machine.name, online: machine.online, count: needs[machine.id] ?? 0)
+                    }
+                }
+                .padding(.horizontal, Theme.margin)
             }
+            .scrollIndicators(.hidden)
+            .onChange(of: selection) { _, id in withAnimation { proxy.scrollTo(id ?? "all", anchor: .center) } }
         }
-        .pickerStyle(.segmented)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Machines")
+    }
+
+    private func chip(id: String?, name: String, online: Bool?, count: Int) -> some View {
+        let selected = selection == id
+        return Button {
+            selection = id
+        } label: {
+            HStack(spacing: 7) {
+                if let online {
+                    Circle()
+                        .fill(online ? Theme.color(.running) : Color.clear)
+                        .strokeBorder(online ? Color.clear : Theme.text3, lineWidth: 1.2)
+                        .frame(width: 7, height: 7)
+                }
+                Text(name).lineLimit(1)
+                if count > 0 {
+                    Text("\(count)").font(.caption.weight(.bold)).monospacedDigit()
+                        .foregroundStyle(selected ? Color.black.opacity(0.6) : Theme.text3)
+                }
+            }
+            .font(.subheadline.weight(selected ? .semibold : .regular))
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .foregroundStyle(selected ? Color.black : (online == false ? Theme.text3 : Theme.text1))
+            .background(selected ? Theme.text1 : Color.clear, in: Capsule())
+            .overlay(Capsule().strokeBorder(selected ? Color.clear : Theme.outline, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .id(id ?? "all")
+        .accessibilityLabel("\(name)\(online == false ? ", offline" : "")\(count > 0 ? ", \(count) need you" : "")")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

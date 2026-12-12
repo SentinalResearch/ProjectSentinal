@@ -102,7 +102,7 @@ struct SessionView: View {
     private func actions(_ row: SessionRow) -> some View {
         HStack(spacing: 12) {
             NavigationLink {
-                TerminalPlaceholder(row: row)
+                TerminalScreen(key: row.key)
             } label: {
                 Label("Open terminal", systemImage: "apple.terminal")
             }
@@ -160,24 +160,5 @@ struct InterruptSheet: View {
         }
         .padding(Theme.margin)
         .padding(.top, 12)
-    }
-}
-
-/// The terminal is the next slice; this says so instead of a dead end.
-struct TerminalPlaceholder: View {
-    let row: SessionRow
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("❯ \(row.command ?? row.name)").font(.mono(15)).foregroundStyle(Theme.text1)
-            Text("The phone terminal (Line and Keys modes, the shell key row, command blocks) is the next slice of milestone 4.N.")
-                .font(.subheadline).foregroundStyle(Theme.text2)
-            Spacer()
-        }
-        .padding(Theme.margin)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.terminal)
-        .navigationTitle(row.name)
-        .toolbarTitleDisplayMode(.inline)
     }
 }

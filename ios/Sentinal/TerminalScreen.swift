@@ -1,0 +1,441 @@
+// The phone terminal (docs/NATIVE_APP_DESIGN.md §5.1): the Session's screen on
+// solid black, and under it everything a phone keyboard lacks.
+//
+// Two input modes. Line: write the command in a local field (paste, dictation,
+// history, no lag), send it once. Keys: every key goes straight to the PTY, for
+// vim, htop and less; the app switches to Keys by itself while a full-screen
+// program holds the screen. The key row (esc, ctrl, tab, an arrow stick you
+// drag, | ~ / -) works in both. A waiting [y/N] gets an answer bar.
+
+import SwiftUI
+import UIKit
+import SwiftTerm
+import SentinalKit
+
+struct TerminalScreen: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let key: SessionKey
+    @State private var session: TerminalSession?
+    @State private var line = ""
+    @State private var fontSize: CGFloat = 12
+    @State private var showingCtrl = false
+    @FocusState private var lineFocused: Bool
+    @State private var keysFocus = 0
+
+    var body: some View {
+        let row = store.row(key)
+        VStack(spacing: 0) {
+            if let session {
+                TerminalCanvas(session: session, fontSize: fontSize, keysFocus: keysFocus)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.terminal)
+                    .gesture(MagnifyGesture().onEnded { value in
+                        fontSize = min(20, max(8, (fontSize * value.magnification).rounded()))
+                    })
+                    .accessibilityLabel("Terminal for \(row?.name ?? "Session")")
+                if case let .reconnecting(reason) = session.link { notice(reason, state: .stalled) }
+                if case let .unavailable(reason) = session.link { notice(reason, state: .failed) }
+                controls(session: session, row: row)
+            }
+        }
+        .background(Theme.terminal)
+        .navigationTitle(row?.name ?? "Terminal")
+        .toolbarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            ToolbarItem(placement: .principal) { title(row) }
+            ToolbarItem(placement: .topBarTrailing) { modeToggle }
+        }
+        .sheet(isPresented: $showingCtrl) {
+            CtrlGrid(longRunning: (row.map { Date().timeIntervalSince1970 * 1000 - Double($0.startedAt) } ?? 0) >= 30_000) { bytes in
+                session?.send(bytes: bytes)
+                showingCtrl = false
+            }
+            .presentationDetents([.height(330)])
+            .presentationDragIndicator(.visible)
+        }
+        .onAppear {
+            if session == nil { session = store.terminalSession(for: key) }
+            lineFocused = true
+        }
+        .onDisappear { session?.stop() }
+        .onChange(of: session?.mode) { _, mode in
+            if mode == .keys { lineFocused = false; keysFocus += 1 } else { lineFocused = true }
+        }
+    }
+
+    // MARK: Pieces
+
+    private func title(_ row: SessionRow?) -> some View {
+        VStack(spacing: 1) {
+            HStack(spacing: 6) {
+                if let row { StateGlyph(state: row.state, size: 13) }
+                Text(row?.name ?? "Terminal").font(.subheadline.weight(.semibold)).lineLimit(1)
+            }
+            if let session {
+                Text(subtitle(session, row)).font(.mono(10)).foregroundStyle(Theme.text3).lineLimit(1)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func subtitle(_ session: TerminalSession, _ row: SessionRow?) -> String {
+        var parts = [row?.machineName ?? ""]
+        if session.cols > 0 { parts.append("\(session.cols)×\(session.rows)\(session.ownsSize ? "" : " · another screen sets the size")") }
+        switch session.link {
+        case .connecting: parts.append("connecting")
+        case .live: break
+        case .reconnecting: parts.append("reconnecting")
+        case .unavailable: parts.append("closed")
+        }
+        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private var modeToggle: some View {
+        Picker("Input", selection: Binding(get: { session?.mode ?? .line }, set: { session?.mode = $0 })) {
+            Text("Line").tag(TerminalSession.InputMode.line)
+            Text("Keys").tag(TerminalSession.InputMode.keys)
+        }
+        .pickerStyle(.segmented)
+        .frame(width: 116)
+        .accessibilityHint("Line: write the whole command, then send. Keys: every key goes straight to the program.")
+    }
+
+    private func notice(_ text: String, state: SessionState) -> some View {
+        HStack(spacing: 8) {
+            StateGlyph(state: state, size: 14)
+            Text(text).font(.footnote).foregroundStyle(Theme.text2)
+            Spacer()
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .background(Theme.ground)
+    }
+
+    @ViewBuilder
+    private func controls(session: TerminalSession, row: SessionRow?) -> some View {
+        VStack(spacing: 8) {
+            if let row, row.canAnswerYesNo, let prompt = row.prompt {
+                AnswerBar(prompt: prompt) { answer in
+                    session.send(bytes: Array(Answers.bytes(for: answer).utf8))
+                }
+            }
+            KeyRow(
+                send: { session.send(bytes: $0) },
+                ctrl: { showingCtrl = true },
+                paste: {
+                    if let text = UIPasteboard.general.string {
+                        if session.mode == .line { line += text } else { session.send(text: text) }
+                    }
+                }
+            )
+            if session.mode == .line {
+                HStack(spacing: 10) {
+                    Text("❯").font(.mono(15, weight: .bold)).foregroundStyle(Theme.accentText)
+                    TextField("", text: $line, prompt: Text("Type a command").foregroundStyle(Theme.text3))
+                        .font(.mono(15))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.asciiCapable)
+                        .submitLabel(.send)
+                        .focused($lineFocused)
+                        .onSubmit(sendLine)
+                        .accessibilityLabel("Command")
+                    Button(action: sendLine) {
+                        Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(.black)
+                            .frame(width: 36, height: 36).background(Theme.text1, in: Circle())
+                    }
+                    .accessibilityLabel("Send the line and Enter")
+                }
+                .padding(.leading, 18).padding(.trailing, 8)
+                .frame(height: 52)
+                .glassEffect(.regular, in: .capsule)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Theme.terminal)
+    }
+
+    private func sendLine() {
+        session?.send(text: line + "\r")
+        line = ""
+        lineFocused = true
+    }
+}
+
+// MARK: - SwiftTerm
+
+/// SwiftTerm's view, fed by the Session socket. Its own accessory bar is
+/// replaced by ours, which SwiftUI keeps above the keyboard.
+struct TerminalCanvas: UIViewRepresentable {
+    let session: TerminalSession
+    let fontSize: CGFloat
+    /// Bumped to give the terminal the keyboard (Keys mode).
+    let keysFocus: Int
+
+    func makeCoordinator() -> Coordinator { Coordinator(session: session) }
+
+    func makeUIView(context: Context) -> TerminalView {
+        let view = TerminalView(frame: .zero, font: UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular))
+        view.terminalDelegate = context.coordinator
+        view.inputAccessoryView = nil
+        view.nativeBackgroundColor = UIColor(red: 0.047, green: 0.047, blue: 0.047, alpha: 1)
+        view.nativeForegroundColor = UIColor(red: 0.831, green: 0.831, blue: 0.816, alpha: 1)
+        view.caretColor = UIColor(red: 0.549, green: 0.620, blue: 1, alpha: 1)
+        view.keyboardAppearance = .dark
+        view.optionAsMetaKey = true
+        context.coordinator.view = view
+        session.output = { [weak view] bytes in view?.feed(byteArray: bytes) }
+        session.resizeLocal = { [weak view] cols, rows in view?.resize(cols: cols, rows: rows) }
+        return view
+    }
+
+    func updateUIView(_ view: TerminalView, context: Context) {
+        if view.font.pointSize != fontSize {
+            view.font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        }
+        if context.coordinator.focusTick != keysFocus {
+            context.coordinator.focusTick = keysFocus
+            // The line field gives the keyboard up first; take it on the next turn.
+            DispatchQueue.main.async { [weak view] in _ = view?.becomeFirstResponder() }
+        } else if session.mode == .line, view.isFirstResponder {
+            _ = view.resignFirstResponder()
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, TerminalViewDelegate {
+        let session: TerminalSession
+        weak var view: TerminalView?
+        var focusTick = 0
+        private var started = false
+
+        init(session: TerminalSession) { self.session = session }
+
+        func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
+            guard newCols > 1, newRows > 1 else { return }
+            if !started {
+                started = true
+                session.start(cols: newCols, rows: newRows)
+            } else {
+                session.boxChanged(cols: newCols, rows: newRows)
+            }
+        }
+
+        func send(source: TerminalView, data: ArraySlice<UInt8>) {
+            session.send(bytes: Array(data))
+        }
+
+        func setTerminalTitle(source: TerminalView, title: String) {}
+        func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+        func scrolled(source: TerminalView, position: Double) {}
+        func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) {
+            if let url = URL(string: request.link), url.scheme == "https" { UIApplication.shared.open(url) }
+        }
+        func bell(source: TerminalView) { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+        func clipboardCopy(source: TerminalView, content: Data) {
+            if let text = String(data: content, encoding: .utf8) { UIPasteboard.general.string = text }
+        }
+        func clipboardRead(source: TerminalView) -> Data? { nil }
+        func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
+        func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+    }
+}
+
+// MARK: - Controls
+
+/// The program asks; answer without typing.
+struct AnswerBar: View {
+    let prompt: String
+    let answer: (Character) -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            StateGlyph(state: .waiting, size: 18)
+            Text(prompt).font(.mono(14)).foregroundStyle(Theme.text1).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+            Button("y") { answer("y") }.buttonStyle(KeyPill(filled: true)).accessibilityLabel("Answer y")
+            Button("n") { answer("n") }.buttonStyle(KeyPill(filled: false)).accessibilityLabel("Answer n")
+        }
+        .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 8)
+        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+    }
+}
+
+/// esc, ctrl, tab, the arrow stick, then the symbols a shell needs most; Paste on the left of the chips.
+struct KeyRow: View {
+    let send: ([UInt8]) -> Void
+    let ctrl: () -> Void
+    let paste: () -> Void
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    chip("Paste", systemImage: "doc.on.clipboard", action: paste)
+                    ForEach(["&&", "| grep ", "2>&1", "~/", "../", "$("], id: \.self) { snippet in
+                        chip(snippet.trimmingCharacters(in: .whitespaces)) { send(Array(snippet.utf8)) }
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+            HStack(spacing: 6) {
+                key("esc") { send(TerminalKey.escape.bytes) }
+                key("ctrl", action: ctrl)
+                key("tab") { send(TerminalKey.tab.bytes) }
+                ArrowStick(send: send).frame(width: 74, height: 42)
+                key("|") { send(Array("|".utf8)) }
+                key("~") { send(Array("~".utf8)) }
+                key("/") { send(Array("/".utf8)) }
+                key("-") { send(Array("-".utf8)) }
+            }
+        }
+    }
+
+    private func key(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).font(.mono(14, weight: .medium)).frame(maxWidth: .infinity, minHeight: 42)
+                .foregroundStyle(Theme.text1)
+                .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .buttonRepeatBehavior(.enabled)
+        .accessibilityLabel(label == "esc" ? "Escape" : label == "ctrl" ? "Control keys" : label == "tab" ? "Tab" : label)
+    }
+
+    private func chip(_ label: String, systemImage: String? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let systemImage { Image(systemName: systemImage).font(.caption) }
+                Text(label).font(.mono(13))
+            }
+            .padding(.horizontal, 13).frame(height: 32)
+            .foregroundStyle(Theme.text1)
+            .background(Color.white.opacity(0.08), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Drag in any direction to send arrow keys: one per 14 pt of travel, so a long drag moves far.
+struct ArrowStick: View {
+    let send: ([UInt8]) -> Void
+    @State private var sent = CGSize.zero
+    @State private var offset = CGSize.zero
+    private let step: CGFloat = 14
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 12)
+            .fill(Color.white.opacity(0.1))
+            .overlay {
+                ZStack {
+                    Image(systemName: "arrow.up.and.down.and.arrow.left.and.right").font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.text1)
+                    Circle().fill(Theme.text1.opacity(0.25)).frame(width: 14, height: 14)
+                        .offset(x: max(-20, min(20, offset.width)), y: max(-12, min(12, offset.height)))
+                }
+            }
+            .frame(minHeight: 42)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 4)
+                .onChanged { value in
+                    offset = value.translation
+                    let dx = value.translation.width - sent.width
+                    let dy = value.translation.height - sent.height
+                    if abs(dx) >= step, abs(dx) >= abs(dy) {
+                        send((dx > 0 ? TerminalKey.right : TerminalKey.left).bytes)
+                        sent.width += dx > 0 ? step : -step
+                    } else if abs(dy) >= step {
+                        send((dy > 0 ? TerminalKey.down : TerminalKey.up).bytes)
+                        sent.height += dy > 0 ? step : -step
+                    }
+                }
+                .onEnded { _ in sent = .zero; withAnimation(.spring(duration: 0.2)) { offset = .zero } })
+            .sensoryFeedback(.selection, trigger: sent)
+            .accessibilityElement()
+            .accessibilityLabel("Arrow keys")
+            .accessibilityHint("Drag in a direction to move the cursor")
+            .accessibilityAdjustableAction { direction in
+                send((direction == .increment ? TerminalKey.right : TerminalKey.left).bytes)
+            }
+            .accessibilityActions {
+                Button("Up") { send(TerminalKey.up.bytes) }
+                Button("Down") { send(TerminalKey.down.bytes) }
+            }
+    }
+}
+
+/// Ctrl with each key named (MOBILE_GLASS_SPEC §4). ^C on a job running 30 s or more is hold-to-send.
+struct CtrlGrid: View {
+    let longRunning: Bool
+    let send: ([UInt8]) -> Void
+
+    private let keys: [(Character, String)] = [
+        ("c", "interrupt"), ("d", "EOF / exit"), ("z", "suspend"), ("l", "clear"),
+        ("r", "search history"), ("a", "line start"), ("e", "line end"), ("u", "delete line"),
+        ("w", "delete word"), ("k", "kill to end"), ("p", "previous"), ("n", "next"),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("CTRL").font(.overline).tracking(0.9).foregroundStyle(Theme.text3)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                ForEach(keys, id: \.0) { letter, name in
+                    let bytes = TerminalKey.control(letter) ?? []
+                    if letter == "c" && longRunning {
+                        HoldKey(label: "^C", name: "hold") { send(bytes) }
+                    } else {
+                        Button { send(bytes) } label: { CtrlKeyFace(label: "^\(letter.uppercased())", name: name, red: letter == "c") }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Control \(letter.uppercased()), \(name)")
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .presentationBackground(Theme.ground)
+    }
+}
+
+private struct CtrlKeyFace: View {
+    let label: String
+    let name: String
+    var red = false
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(label).font(.mono(16, weight: .bold)).foregroundStyle(red ? Theme.destructive : Theme.text1)
+            Text(name).font(.system(size: 10)).foregroundStyle(Theme.text3).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, minHeight: 54)
+        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// ^C for a long-running job: hold for 0.6 s.
+private struct HoldKey: View {
+    let label: String
+    let name: String
+    let action: () -> Void
+    @State private var progress: CGFloat = 0
+
+    var body: some View {
+        CtrlKeyFace(label: label, name: name, red: true)
+            .overlay(alignment: .bottom) {
+                GeometryReader { geo in
+                    Rectangle().fill(Theme.destructive).frame(width: geo.size.width * progress, height: 3)
+                }
+                .frame(height: 3)
+                .clipShape(RoundedRectangle(cornerRadius: 2))
+            }
+            .onLongPressGesture(minimumDuration: 0.6) { action() } onPressingChanged: { pressing in
+                withAnimation(.linear(duration: pressing ? 0.6 : 0.15)) { progress = pressing ? 1 : 0 }
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Control C, interrupt. The job has run 30 seconds or more")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
+    }
+}

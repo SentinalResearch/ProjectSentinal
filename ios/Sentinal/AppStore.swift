@@ -71,6 +71,12 @@ final class AppStore {
 
     var controlHost: String { credentials?.base.host() ?? "" }
 
+    /// A terminal for a Session: attached to its owning Machine when live, a local stand-in in demo.
+    func terminalSession(for key: SessionKey) -> TerminalSession {
+        guard mode == .live, let credentials else { return TerminalSession(key: key, route: nil) }
+        return TerminalSession(key: key, route: (ControlClient(base: credentials.base), credentials.token, snapshot.controlMachineId))
+    }
+
     // MARK: Sign-in
 
     #if DEBUG

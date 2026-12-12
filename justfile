@@ -147,7 +147,7 @@ web-check:
 # Native iOS app (macOS only): SentinalKit tests against the protocol fixtures, then a simulator build
 ios-check:
     swift test --package-path ios/SentinalKit
-    xcodebuild -project ios/Sentinal.xcodeproj -scheme Sentinal -sdk iphonesimulator -quiet build
+    xcodebuild -project ios/Sentinal.xcodeproj -scheme Sentinal -sdk iphonesimulator -skipPackagePluginValidation -quiet build
 
 # Run the browser smoke test against a daemon with the fake PTY backend
 test-e2e:

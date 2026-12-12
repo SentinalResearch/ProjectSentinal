@@ -35,6 +35,27 @@ On first run the app asks for the control's Tailnet address
 "Look around with demo data" uses the same Machines and Sessions as the PWA's
 mock adapter; there answers and ^C change only the demo.
 
+## The terminal
+
+Open terminal attaches to the Session on its owning Machine, as the PWA does:
+`ATTACH` with history and this screen's box, then `SESSION_SIZE`, the
+scrollback and screen, and live output. The screen is SwiftTerm on solid black.
+
+- **Line** (default): the command is written in a local field (paste,
+  dictation, no lag) and sent with Enter once.
+- **Keys**: every key goes straight to the PTY. The app switches to Keys by
+  itself while a full-screen program (vim, htop, less) holds the screen, and
+  back when it leaves.
+- The key row works in both: esc, ctrl (a named grid; ^C on a job running
+  30 s or more is hold-to-send), tab, an arrow stick you drag, `| ~ / -`, plus
+  Paste and shell snippets.
+- A waiting `[y/N]` gets an answer bar above the keys.
+- Typing makes this the active screen, which sets the Session's size (T3).
+  Pinch changes the font size.
+
+Not yet: command blocks (design §4.3 gap 7), find in scrollback, predictive
+echo for slow links.
+
 ## Trying it against an isolated control
 
 Debug builds also accept `http://127.0.0.1:<port>` (release builds take only

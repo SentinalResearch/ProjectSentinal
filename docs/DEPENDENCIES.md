@@ -49,6 +49,16 @@ Fewer dependencies = easier to understand, faster builds, fewer surprises.
 `e2e/accessibility.spec.ts`, approved by the owner 2026-11-27; brings
 `axe-core`; never shipped)
 
+## iOS app (Milestone 4.N)
+`SwiftTerm` `=1.99.4` (MIT, Miguel de Icaza) in `ios/Sentinal`: the phone terminal's
+screen, text input, selection and scrollback (design §5, approved by the owner
+2026-12-11). Pinned with `exactVersion` in the Xcode project; 1.99.4 was the newest
+release at least two weeks old (2026-11-24). Its manifest also names `swift-png`
+(Linux, Windows and WASM only, not linked on iOS) and `swift-argument-parser` (its
+own tools, not linked), and runs its build-info plugin at build time, which is why
+command-line builds pass `-skipPackagePluginValidation`. `SentinalKit` has no
+dependencies.
+
 ## Release automation (GitHub Actions)
 Build-time only; nothing here ships inside Sentinal. Each action is pinned to a
 full commit SHA in `.github/workflows/release.yml`, and

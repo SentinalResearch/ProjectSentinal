@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		5E0000000000000000000101 /* SentinalKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5E0000000000000000000201 /* SentinalKit */; };
+		5E0000000000000000000102 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = 5E0000000000000000000203 /* SwiftTerm */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -28,6 +29,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5E0000000000000000000101 /* SentinalKit in Frameworks */,
+				5E0000000000000000000102 /* SwiftTerm in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -71,6 +73,7 @@
 			name = Sentinal;
 			packageProductDependencies = (
 				5E0000000000000000000201 /* SentinalKit */,
+				5E0000000000000000000203 /* SwiftTerm */,
 			);
 			productName = Sentinal;
 			productReference = 5E0000000000000000000301 /* Sentinal.app */;
@@ -97,6 +100,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				5E0000000000000000000202 /* XCLocalSwiftPackageReference "SentinalKit" */,
+				5E0000000000000000000204 /* XCRemoteSwiftPackageReference "SwiftTerm" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 5E0000000000000000000602 /* Products */;
@@ -181,6 +185,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 2P75V7VV5U;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
@@ -209,6 +214,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 2P75V7VV5U;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
@@ -260,10 +266,26 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		5E0000000000000000000204 /* XCRemoteSwiftPackageReference "SwiftTerm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/migueldeicaza/SwiftTerm.git";
+			requirement = {
+				kind = exactVersion;
+				version = 1.99.4;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		5E0000000000000000000201 /* SentinalKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = SentinalKit;
+		};
+		5E0000000000000000000203 /* SwiftTerm */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5E0000000000000000000204 /* XCRemoteSwiftPackageReference "SwiftTerm" */;
+			productName = SwiftTerm;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

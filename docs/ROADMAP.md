@@ -398,6 +398,9 @@ needs each one. The PWA stays the supported phone client.
 - [x] App shell: control URL, owner sign-in (option A), Keychain, connection states
 - [x] Dashboard from the control snapshot and live stream; WAITING card answers (prompt text from the owning Machine; tried against an isolated control)
 - [ ] Terminal on SwiftTerm: Line and Keys modes, the shell key row, answer bar, find, ^C confirm
+      Built and tried against an isolated control (2026-12-12): attach with history, Session size,
+      Line and Keys (automatic for full-screen programs), key row and Ctrl grid with ^C hold, answer bar,
+      pinch to zoom. Still open: find in scrollback, a real-iPhone try
 - [ ] Command blocks (fold, copy, run again) once output ranges are decided (design §4.3 gap 7)
 - [ ] Device credential paired by approval in the PWA (option B), listed and removable
 - [ ] Control APNs provider: key file, device tokens, queue, journal, no output in payloads
