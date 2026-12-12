@@ -88,6 +88,13 @@ pub(super) async fn output(
         "x-sentinal-output-complete",
         replay.complete.to_string(),
     );
+    if !replay.sizes.is_empty() {
+        insert_header(
+            &mut response,
+            "x-sentinal-output-sizes",
+            crate::session_manager::size_log::header_value(&replay.sizes),
+        );
+    }
     if let Some(warning) = replay.warning {
         response.headers_mut().insert(
             "x-sentinal-output-warning",

@@ -142,6 +142,7 @@ impl SessionManager {
                 sessions.remove(id);
             }
             let path = log_dir.join(format!("{}.log.zst", id.0));
+            let _ = std::fs::remove_file(super::size_log::sizes_path(&path));
             match std::fs::remove_file(&path) {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

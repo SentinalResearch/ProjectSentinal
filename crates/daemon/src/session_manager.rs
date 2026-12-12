@@ -19,6 +19,7 @@ mod reclaim;
 pub use reclaim::Reclaim;
 mod replay;
 mod sequence_boundary;
+pub(crate) mod size_log;
 mod structured;
 mod tasks;
 mod viewer_ops;

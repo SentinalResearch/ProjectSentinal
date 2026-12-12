@@ -24,6 +24,10 @@ pub struct OutputReplay {
     pub complete: bool,
     /// Stable warning code when the final zstd frame was corrupt or truncated.
     pub warning: Option<&'static str>,
+    /// The terminal sizes this page was drawn at: the size in effect at
+    /// `offset`, then each change inside the page. Empty for output saved
+    /// before sizes were recorded.
+    pub sizes: Vec<super::size_log::SizeRecord>,
 }
 
 impl SessionManager {
@@ -55,7 +59,10 @@ impl SessionManager {
                 SessionManagerError::OutputRead { session_id, source }
             }
         })?;
-        Ok(read_page(file, offset, limit))
+        let mut page = read_page(file, offset, limit);
+        let records = super::size_log::read_sizes(&super::size_log::sizes_path(&path));
+        page.sizes = super::size_log::sizes_for_page(&records, page.offset, page.next_offset);
+        Ok(page)
     }
 }
 
@@ -86,6 +93,7 @@ fn read_page(file: File, offset: u64, limit: usize) -> OutputReplay {
                 next_offset: offset,
                 complete: true,
                 warning: Some("TRUNCATED_ZSTD"),
+                sizes: Vec::new(),
             };
         }
     };
@@ -136,6 +144,7 @@ fn read_page(file: File, offset: u64, limit: usize) -> OutputReplay {
         offset,
         complete,
         warning,
+        sizes: Vec::new(),
     }
 }
 

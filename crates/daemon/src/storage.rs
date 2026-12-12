@@ -109,6 +109,7 @@ pub fn prune_session_logs(
             continue;
         }
         fs::remove_file(&log.path)?;
+        let _ = fs::remove_file(crate::session_manager::size_log::sizes_path(&log.path));
         total = total.saturating_sub(log.bytes);
         report.deleted += 1;
         report.freed_bytes += log.bytes;

@@ -390,6 +390,11 @@ at most 64 MiB of decompressed output. ANSI/control bytes are preserved and
 must be opened in a terminal emulator or treated as binary data, never HTML
 or shell text. `X-Sentinal-Output-Warning: TRUNCATED_ZSTD` means verified
 preceding output was returned but the final compressed frame was incomplete.
+`X-Sentinal-Output-Sizes: 0:120x40,5230:54x30` lists the terminal sizes the
+page was drawn at: the size in effect at the page's offset, then each change
+inside it, as `offset:colsxrows` (at most 64). To replay output faithfully, set
+the terminal to each size before the bytes from its offset on. It is absent for
+output saved before the daemon recorded sizes (releases after 2.13.1 do).
 
 ### `watch`
 

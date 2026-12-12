@@ -50,6 +50,8 @@ pub(super) fn spawn_reader(
         };
         let mut budget =
             super::log_budget::LogBudget::new(super::log_budget::SESSION_LOG_CAP_BYTES);
+        // The sizes the log is drawn at, so a replay can draw at them too.
+        let mut sizes = super::size_log::SizeLog::open(&log_path);
         let mut buffer = [0_u8; 8192];
         // T1.5: viewers and the screen get whole sequences only.
         let mut boundary = super::sequence_boundary::SequenceBoundary::default();
@@ -59,8 +61,12 @@ pub(super) fn spawn_reader(
                     let mut trailing = boundary.push(&osc.finish());
                     trailing.extend(boundary.finish());
                     if !trailing.is_empty() {
-                        if let Err(error) = save(&mut encoder, &mut budget, &trailing) {
-                            tracing::error!(session = session_id.0, path = %log_path.display(), %error, "failed to append trailing session log");
+                        note_size(&mut sizes, &handle);
+                        match save(&mut encoder, &mut budget, &trailing) {
+                            Ok(written) => sizes.wrote(written),
+                            Err(error) => {
+                                tracing::error!(session = session_id.0, path = %log_path.display(), %error, "failed to append trailing session log");
+                            }
                         }
                         // Drawn, then published, by the screen thread (T2.2).
                         handle.screen.feed(trailing.clone());
@@ -91,10 +97,14 @@ pub(super) fn spawn_reader(
                 }
                 continue;
             }
-            if let Err(error) = save(&mut encoder, &mut budget, bytes) {
-                crate::self_health::COUNTERS
-                    .error(protocol::observability::HealthLabel::ErrorLogWrite);
-                tracing::error!(session = session_id.0, path = %log_path.display(), %error, "failed to append session log");
+            note_size(&mut sizes, &handle);
+            match save(&mut encoder, &mut budget, bytes) {
+                Ok(written) => sizes.wrote(written),
+                Err(error) => {
+                    crate::self_health::COUNTERS
+                        .error(protocol::observability::HealthLabel::ErrorLogWrite);
+                    tracing::error!(session = session_id.0, path = %log_path.display(), %error, "failed to append session log");
+                }
             }
             // Drawn, then published, by the screen thread (T2.2). Only whole
             // sequences, so a snapshot never falls inside one.
@@ -671,21 +681,33 @@ pub(super) fn spawn_exit_monitor(
 }
 
 /// Save `bytes` within this Session's log budget (F9).
+/// Append `bytes` within the budget; returns how many bytes the log gained.
 fn save(
     encoder: &mut impl std::io::Write,
     budget: &mut super::log_budget::LogBudget,
     bytes: &[u8],
-) -> std::io::Result<()> {
+) -> std::io::Result<usize> {
     use super::log_budget::{Admit, CAP_MARKER};
-    match budget.admit(bytes.len()) {
-        Admit::Write => encoder.write_all(bytes)?,
+    let written = match budget.admit(bytes.len()) {
+        Admit::Write => {
+            encoder.write_all(bytes)?;
+            bytes.len()
+        }
         Admit::Marker => {
             tracing::warn!("a Session reached its saved-output limit; live output continues");
             encoder.write_all(CAP_MARKER)?;
+            CAP_MARKER.len()
         }
-        Admit::Skip => return Ok(()),
-    }
-    encoder.flush()
+        Admit::Skip => return Ok(0),
+    };
+    encoder.flush()?;
+    Ok(written)
+}
+
+/// Record the Session's current size before more output reaches the log.
+fn note_size(sizes: &mut super::size_log::SizeLog, handle: &SessionHandle) {
+    let size = *handle.size.borrow();
+    sizes.note(size.cols, size.rows);
 }
 
 /// Why a keeper-held Session ended without its shell ending (T5, §8).

@@ -321,12 +321,16 @@ final class TerminalSession {
         guard let route else { return }
         link = .ended("Ended · loading what it printed…")
         var saved = Data()
+        var sizes: [OutputSize] = []
         var offset: UInt64 = 0
+        var end: UInt64 = 0
         do {
             for _ in 0..<64 {
                 let page = try await route.client.output(machineId: key.machineId, controlMachineId: route.control,
                                                          sessionId: key.sessionId, offset: offset, token: route.token)
                 saved.append(page.bytes)
+                sizes += page.sizes
+                end = offset + UInt64(page.bytes.count)
                 if saved.count > Self.savedCap { saved = Data(saved.suffix(Self.savedCap)) }
                 if page.complete || page.next <= offset { break }
                 offset = page.next
@@ -341,7 +345,14 @@ final class TerminalSession {
             link = .ended("Ended. Nothing it printed was saved.")
             return
         }
-        output?(ArraySlice(saved))
+        // Draw each piece at the width the program drew it at, then wrap it to this screen.
+        let phone = box
+        let start = end - UInt64(saved.count)
+        for segment in SavedReplay.segments(Array(saved), start: start, sizes: sizes) {
+            if let size = segment.size { resizeLocal?(size.cols, size.rows) }
+            output?(ArraySlice(segment.bytes))
+        }
+        if !sizes.isEmpty { resizeLocal?(phone.cols, phone.rows) }
         output?(ArraySlice(Array("\r\n\u{1b}[0m\u{1b}[90m── ended ──\u{1b}[0m\r\n".utf8)))
         link = .ended("Ended · read only")
         backToLive()

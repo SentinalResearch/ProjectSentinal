@@ -255,6 +255,7 @@ async fn routed_output(
         "x-sentinal-output-warning",
         "x-sentinal-output-complete",
         "x-sentinal-output-next-offset",
+        "x-sentinal-output-sizes",
     ] {
         if let (Ok(name), Some(value)) = (HeaderName::try_from(name), headers.get(name)) {
             reply = reply.header(name, value);

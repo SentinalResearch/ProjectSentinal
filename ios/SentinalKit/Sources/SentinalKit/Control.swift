@@ -295,9 +295,10 @@ extension ControlClient {
         }
     }
 
-    /// One page of a Session's saved output: the bytes, where the next page starts, and whether this is the end.
+    /// One page of a Session's saved output: the bytes, where the next page starts, whether this is
+    /// the end, and the terminal sizes the page was drawn at (none for output saved before sizes were).
     public func output(machineId: String, controlMachineId: String?, sessionId: UInt64, offset: UInt64,
-                       limit: Int = 1024 * 1024, token: String) async throws -> (bytes: Data, next: UInt64, complete: Bool) {
+                       limit: Int = 1024 * 1024, token: String) async throws -> (bytes: Data, next: UInt64, complete: Bool, sizes: [OutputSize]) {
         var url = machineURL(base: base, machineId: machineId, controlMachineId: controlMachineId)
             .appending(component: "sessions")
             .appending(component: String(sessionId))
@@ -311,7 +312,8 @@ extension ControlClient {
         case 200:
             let next = response.value(forHTTPHeaderField: "x-sentinal-output-next-offset").flatMap(UInt64.init) ?? offset + UInt64(data.count)
             let complete = response.value(forHTTPHeaderField: "x-sentinal-output-complete") == "true"
-            return (data, next, complete)
+            let sizes = OutputSize.parse(response.value(forHTTPHeaderField: "x-sentinal-output-sizes"))
+            return (data, next, complete, sizes)
         case 401: throw SentinalError.signedOut
         default: throw SentinalError.http(response.statusCode, path: url.path())
         }
