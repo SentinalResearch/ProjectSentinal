@@ -57,7 +57,14 @@ scrollback and screen, and live output. The screen is SwiftTerm on solid black.
 - Find (magnifier in the bar): matches highlighted, "3 of 41", next and
   previous. Scrolling up shows **Back to live**.
 
-Not yet: command blocks (design §4.3 gap 7), predictive echo for slow links.
+- **Commands** (first chip in the key row): every Command the Session ran,
+  newest first, with exit code, time and output. Tap to unfold; swipe right
+  to Run again (fills the Line field, never sends); swipe left or long-press
+  to copy the output or the command, or to find it in the terminal. Command
+  text, exit and time are the daemon's record (`GET_HISTORY`); output is cut
+  from the saved log at the shell's marks (see `CommandBlocks.swift`).
+
+Not yet: predictive echo for slow links.
 Opening a terminal can still resize the Session once more than needed: the
 attach goes out before the keyboard has risen.
 

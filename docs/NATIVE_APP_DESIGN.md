@@ -265,12 +265,16 @@ and the risk rules for one-tap answers.
 6. **Link v2.** If `LINK_V2_DESIGN.md` is approved, the browser moves to one
    WebSocket per tab. The app should follow the same stream rather than the
    v1 per-pane sockets. Build the app after Link v2, or on v1 first?
-7. **Command output ranges.** Command blocks (§5.1) need to know which
-   output belongs to which Command. A `Command` has its text, times and exit
-   code, but not where its output starts and ends in the stream. Should the
-   daemon mark Command start and end in the terminal stream (it already sees
-   the OSC 133 marks), or should the app match times to output and accept
-   that a block can be off by a line?
+7. **Command output ranges.** *Answered without a protocol change
+   (2026-12-12).* The Session's saved output log
+   (`/sessions/{id}/output`) still carries the shell's OSC 133 and OSC 7420
+   marks, so the app cuts output there and attaches each piece to the
+   daemon's own Command record (`GET_HISTORY`) whose text matches. The app
+   cannot check the nonce, so a program could print a fake mark; at worst
+   some output shows under the wrong Command. Command text, exit code and
+   times always come from the daemon's record, and Run again only fills the
+   Line field. A daemon-side output range on `Command` would remove even
+   that case; it is not needed for this.
 8. **Predictive echo.** Keys mode on a slow link (a far Machine, mobile data)
    lags on every key. `LINK_V2_DESIGN.md` plans predictive echo as a later,
    web-only step. Should the app share that design, and is Line mode
@@ -315,8 +319,10 @@ iOS page (T1 reading, 4 typing, T2 waiting, T3 scrollback, T4 landscape).
   hides the key row and the system keyboard; ⌘K opens the prompt.
 - **Command blocks.** Sentinal already tracks each Command (OSC 133), so
   output is grouped by Command, each with its exit code and time and a state
-  glyph (failures in red). Tap a block to fold it; long-press for Copy
-  output, Copy command, Run again, Share. Needs §4.3 gap 7.
+  glyph (failures in red). Built as a **Commands** sheet (first chip in the
+  key row) rather than marks drawn over the terminal: tap a block to unfold
+  it; Copy output, Copy command, Find in the terminal; Run again fills the
+  Line field and never sends. How output is matched: §4.3 gap 7.
 - **Answer bar.** When the Session is WAITING, the key row gives way to the
   prompt with large y / n buttons, sent only if it is still the question
   (§4.3 gap 1).
@@ -426,7 +432,7 @@ The milestone is also added to `docs/ROADMAP.md` under **Proposed**. It is
 - [ ] App shell: control URL, owner sign-in (option A), Keychain, connection states
 - [ ] Dashboard from the control snapshot and live stream; WAITING card answers
 - [ ] Terminal on SwiftTerm: Line and Keys modes, the shell key row, answer bar, find, ^C confirm
-- [ ] Command blocks (fold, copy, run again) once output ranges are decided (§4.3 gap 7)
+- [x] Command blocks (fold, copy, run again, find) from the Machine's Command records and the saved output log (§4.3 gap 7)
 - [ ] Device credential paired by approval in the PWA (option B), listed and removable
 - [ ] Control APNs provider: key file, device tokens, queue, journal, no output in payloads
 - [ ] Actionable WAITING notification with Face ID and a stale-safe answer

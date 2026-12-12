@@ -402,7 +402,7 @@ needs each one. The PWA stays the supported phone client.
       Line and Keys (automatic for full-screen programs), key row and Ctrl grid with ^C hold, answer bar,
       pinch to zoom; find in the scrollback with Back to live; size reports that settle and
       hold while a sheet is open (2026-12-12). Still open: a real-iPhone try
-- [ ] Command blocks (fold, copy, run again) once output ranges are decided (design §4.3 gap 7)
+- [x] Command blocks (fold, copy, run again, find) from the Machine's Command records and the saved output log; no protocol change (design §4.3 gap 7, 2026-12-12)
 - [ ] Device credential paired by approval in the PWA (option B), listed and removable
 - [ ] Control APNs provider: key file, device tokens, queue, journal, no output in payloads
 - [ ] Actionable WAITING notification with Face ID and a stale-safe answer

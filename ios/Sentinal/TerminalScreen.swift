@@ -27,6 +27,7 @@ struct TerminalScreen: View {
     @State private var line = ""
     @State private var fontSize: CGFloat = 12
     @State private var showingCtrl = false
+    @State private var showingCommands = false
     @FocusState private var lineFocused: Bool
     @State private var keysFocus = 0
     @State private var finding = false
@@ -75,6 +76,20 @@ struct TerminalScreen: View {
             ToolbarItem(placement: .topBarTrailing) { modeToggle }
         }
         .onChange(of: showingCtrl) { _, open in if open { session?.holdSize() } }
+        .onChange(of: showingCommands) { _, open in if open { session?.holdSize() } }
+        .sheet(isPresented: $showingCommands, onDismiss: afterSheet) {
+            CommandBlocksSheet(model: store.commandBlocks(for: key)) { command in
+                line = command
+                session?.mode = .line
+                showingCommands = false
+            } find: { text in
+                query = text
+                showingCommands = false
+                Task { try? await Task.sleep(for: .milliseconds(450)); startFind() }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
         .sheet(isPresented: $showingCtrl, onDismiss: afterSheet) {
             CtrlGrid(longRunning: (row.map { Date().timeIntervalSince1970 * 1000 - Double($0.startedAt) } ?? 0) >= 30_000) { bytes in
                 session?.send(bytes: bytes)
@@ -158,6 +173,7 @@ struct TerminalScreen: View {
             KeyRow(
                 send: { session.send(bytes: $0) },
                 ctrl: { showingCtrl = true },
+                commands: { showingCommands = true },
                 paste: {
                     if let text = UIPasteboard.general.string {
                         if session.mode == .line { line += text } else { session.send(text: text) }
@@ -375,12 +391,14 @@ struct AnswerBar: View {
 struct KeyRow: View {
     let send: ([UInt8]) -> Void
     let ctrl: () -> Void
+    let commands: () -> Void
     let paste: () -> Void
 
     var body: some View {
         VStack(spacing: 6) {
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
+                    chip("Commands", systemImage: "list.bullet.rectangle", action: commands)
                     chip("Paste", systemImage: "doc.on.clipboard", action: paste)
                     ForEach(["&&", "| grep ", "2>&1", "~/", "../", "$("], id: \.self) { snippet in
                         chip(snippet.trimmingCharacters(in: .whitespaces)) { send(Array(snippet.utf8)) }

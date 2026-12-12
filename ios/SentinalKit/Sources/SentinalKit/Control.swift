@@ -175,7 +175,7 @@ extension ControlClient {
                         if let event = events.first(where: { $0.id == eventId }) { return event.prompt }
                     case let .error(message):
                         throw SentinalError.unreachable(message)
-                    case .other, .sessionSize:
+                    case .other, .sessionSize, .history:
                         continue
                     }
                 }
@@ -196,5 +196,58 @@ extension ControlClient {
         socket.resume()
         try await socket.send(.data(TerminalFrame.encode(sessionId: sessionId, bytes: bytes)))
         socket.cancel(with: .normalClosure, reason: nil)
+    }
+}
+
+extension ControlClient {
+    /// The Commands the daemon recorded for a Session, oldest first.
+    public func history(machineId: String, controlMachineId: String?, sessionId: UInt64,
+                        token: String, limit: UInt32 = 200, timeout: Duration = .seconds(8)) async throws -> [RecordedCommand] {
+        let socket = sessionSocket(machineId: machineId, controlMachineId: controlMachineId, token: token)
+        socket.resume()
+        defer { socket.cancel(with: .normalClosure, reason: nil) }
+        try await socket.send(.string(ClientRequest.getHistory(sessionId: sessionId, limit: limit).envelope()))
+        return try await withThrowingTaskGroup(of: [RecordedCommand]?.self) { group in
+            group.addTask {
+                while true {
+                    guard case let .string(text) = try await socket.receive() else { continue }
+                    switch try DaemonMessage.decode(text) {
+                    case let .history(commands):
+                        return commands.filter { $0.sessionId == sessionId }.sorted { $0.startedAt < $1.startedAt }
+                    case let .error(message):
+                        throw SentinalError.unreachable(message)
+                    default:
+                        continue
+                    }
+                }
+            }
+            group.addTask {
+                try await Task.sleep(for: timeout)
+                return nil
+            }
+            let first = try await group.next() ?? nil
+            group.cancelAll()
+            guard let first else { throw SentinalError.unreachable("the Machine did not answer in time") }
+            return first
+        }
+    }
+
+    /// One page of a Session's saved output: the bytes, where the next page starts, and whether this is the end.
+    public func output(machineId: String, controlMachineId: String?, sessionId: UInt64, offset: UInt64,
+                       limit: Int = 1024 * 1024, token: String) async throws -> (bytes: Data, next: UInt64, complete: Bool) {
+        let prefix = machineId == controlMachineId ? "api/v1" : "api/v1/machines/\(machineId)"
+        var url = base.appending(path: "\(prefix)/sessions/\(sessionId)/output")
+        url.append(queryItems: [URLQueryItem(name: "offset", value: String(offset)), URLQueryItem(name: "limit", value: String(limit))])
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await send(request)
+        switch response.statusCode {
+        case 200:
+            let next = response.value(forHTTPHeaderField: "x-sentinal-output-next-offset").flatMap(UInt64.init) ?? offset + UInt64(data.count)
+            let complete = response.value(forHTTPHeaderField: "x-sentinal-output-complete") == "true"
+            return (data, next, complete)
+        case 401: throw SentinalError.signedOut
+        default: throw SentinalError.http(response.statusCode, path: "/\(prefix)/sessions/\(sessionId)/output")
+        }
     }
 }

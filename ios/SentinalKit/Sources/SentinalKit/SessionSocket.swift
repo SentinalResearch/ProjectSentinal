@@ -20,6 +20,8 @@ public enum ClientRequest: Encodable, Sendable, Equatable {
     /// Resize the PTY directly (only for an older daemon that never sent SESSION_SIZE).
     case resize(sessionId: UInt64, cols: UInt16, rows: UInt16)
     case detach(sessionId: UInt64)
+    /// The Commands the daemon recorded for a Session (trusted: nonce-checked marks only).
+    case getHistory(sessionId: UInt64, limit: UInt32)
 
     enum CodingKeys: String, CodingKey {
         case type, after, limit, history, cols, rows, mode, active
@@ -55,6 +57,10 @@ public enum ClientRequest: Encodable, Sendable, Equatable {
         case let .detach(sessionId):
             try c.encode("DETACH", forKey: .type)
             try c.encode(sessionId, forKey: .sessionId)
+        case let .getHistory(sessionId, limit):
+            try c.encode("GET_HISTORY", forKey: .type)
+            try c.encode(sessionId, forKey: .sessionId)
+            try c.encode(limit, forKey: .limit)
         }
     }
 
@@ -93,6 +99,7 @@ public struct WatcherEvent: Decodable, Sendable, Equatable {
 /// The daemon messages this slice reads; everything else is `.other`.
 public enum DaemonMessage: Sendable, Equatable {
     case events([WatcherEvent])
+    case history([RecordedCommand])
     /// The Session's size, set by its latest active viewer; `owner` says whether that is this viewer.
     case sessionSize(sessionId: UInt64, cols: UInt16, rows: UInt16, owner: Bool)
     case error(String)
@@ -104,6 +111,7 @@ public enum DaemonMessage: Sendable, Equatable {
         struct Payload: Decodable {
             let type: String
             let events: [WatcherEvent]?
+            let commands: [RecordedCommand]?
             let message: String?
             let session_id: UInt64?
             let cols: UInt16?
@@ -117,6 +125,7 @@ public enum DaemonMessage: Sendable, Equatable {
         let payload = try JSONDecoder().decode(Body.self, from: data).payload
         switch payload.type {
         case "EVENTS": return .events(payload.events ?? [])
+        case "HISTORY": return .history(payload.commands ?? [])
         case "SESSION_SIZE":
             guard let id = payload.session_id, let cols = payload.cols, let rows = payload.rows else { return .other(payload.type) }
             return .sessionSize(sessionId: id, cols: cols, rows: rows, owner: payload.owner ?? false)

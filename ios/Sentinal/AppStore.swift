@@ -71,6 +71,12 @@ final class AppStore {
 
     var controlHost: String { credentials?.base.host() ?? "" }
 
+    /// The Commands view for a Session: the Machine's records when live, demo blocks otherwise.
+    func commandBlocks(for key: SessionKey) -> CommandBlocksModel {
+        guard mode == .live, let credentials else { return CommandBlocksModel(key: key, route: nil) }
+        return CommandBlocksModel(key: key, route: (ControlClient(base: credentials.base), credentials.token, snapshot.controlMachineId))
+    }
+
     /// A terminal for a Session: attached to its owning Machine when live, a local stand-in in demo.
     func terminalSession(for key: SessionKey) -> TerminalSession {
         guard mode == .live, let credentials else { return TerminalSession(key: key, route: nil) }
