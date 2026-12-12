@@ -1,0 +1,376 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+
+/* Begin PBXBuildFile section */
+		5E1700000000000000000001 /* SentinalKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5E1700000000000000000002 /* SentinalKit */; };
+		5E1700000000000000000003 /* SentinalUI in Frameworks */ = {isa = PBXBuildFile; productRef = 5E1700000000000000000004 /* SentinalUI */; };
+		5E1700000000000000000005 /* SentinalKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5E1700000000000000000006 /* SentinalKit */; };
+		5E1700000000000000000007 /* SentinalUI in Frameworks */ = {isa = PBXBuildFile; productRef = 5E1700000000000000000008 /* SentinalUI */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		5E1700000000000000000009 /* Sentinal.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sentinal.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5E170000000000000000000A /* SentinalPhone.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SentinalPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5E170000000000000000000B /* Config */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Config; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		5E170000000000000000000C /* Mac */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Mac; sourceTree = "<group>"; };
+		5E170000000000000000000D /* iOS */ = {isa = PBXFileSystemSynchronizedRootGroup; path = iOS; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		5E170000000000000000000E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5E1700000000000000000001 /* SentinalKit in Frameworks */,
+				5E1700000000000000000003 /* SentinalUI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5E170000000000000000000F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5E1700000000000000000005 /* SentinalKit in Frameworks */,
+				5E1700000000000000000007 /* SentinalUI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		5E1700000000000000000010 = {
+			isa = PBXGroup;
+			children = (
+				5E170000000000000000000C /* Mac */,
+				5E170000000000000000000D /* iOS */,
+				5E170000000000000000000B /* Config */,
+				5E1700000000000000000011 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		5E1700000000000000000011 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				5E1700000000000000000009 /* Sentinal.app */,
+				5E170000000000000000000A /* SentinalPhone.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		5E1700000000000000000012 /* SentinalMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5E1700000000000000000013 /* Build configuration list for PBXNativeTarget "SentinalMac" */;
+			buildPhases = (
+				5E1700000000000000000014 /* Sources */,
+				5E170000000000000000000E /* Frameworks */,
+				5E1700000000000000000015 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				5E170000000000000000000C /* Mac */,
+			);
+			name = SentinalMac;
+			packageProductDependencies = (
+				5E1700000000000000000002 /* SentinalKit */,
+				5E1700000000000000000004 /* SentinalUI */,
+			);
+			productName = SentinalMac;
+			productReference = 5E1700000000000000000009 /* Sentinal.app */;
+			productType = "com.apple.product-type.application";
+		};
+		5E1700000000000000000016 /* SentinalPhone */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5E1700000000000000000017 /* Build configuration list for PBXNativeTarget "SentinalPhone" */;
+			buildPhases = (
+				5E1700000000000000000018 /* Sources */,
+				5E170000000000000000000F /* Frameworks */,
+				5E1700000000000000000019 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				5E170000000000000000000D /* iOS */,
+			);
+			name = SentinalPhone;
+			packageProductDependencies = (
+				5E1700000000000000000006 /* SentinalKit */,
+				5E1700000000000000000008 /* SentinalUI */,
+			);
+			productName = SentinalPhone;
+			productReference = 5E170000000000000000000A /* SentinalPhone.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		5E170000000000000000001A /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2700;
+				LastUpgradeCheck = 2700;
+			};
+			buildConfigurationList = 5E170000000000000000001B /* Build configuration list for PBXProject "Sentinal" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 5E1700000000000000000010;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				5E170000000000000000001C /* XCLocalSwiftPackageReference "SentinalKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 5E1700000000000000000011 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				5E1700000000000000000012 /* SentinalMac */,
+				5E1700000000000000000016 /* SentinalPhone */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		5E1700000000000000000015 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5E1700000000000000000019 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		5E1700000000000000000014 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5E1700000000000000000018 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		5E170000000000000000001D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		5E170000000000000000001E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_FAST_MATH = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		5E170000000000000000001F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = NO;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Mac-Info.plist;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sentinalresearch.sentinal.mac;
+				PRODUCT_NAME = Sentinal;
+				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		5E1700000000000000000020 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = NO;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Mac-Info.plist;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sentinalresearch.sentinal.mac;
+				PRODUCT_NAME = Sentinal;
+				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
+		5E1700000000000000000021 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/iOS-Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Sentinal;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sentinalresearch.sentinal.ios;
+				PRODUCT_NAME = SentinalPhone;
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		5E1700000000000000000022 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/iOS-Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Sentinal;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sentinalresearch.sentinal.ios;
+				PRODUCT_NAME = SentinalPhone;
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		5E170000000000000000001B /* Build configuration list for PBXProject "Sentinal" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5E170000000000000000001D /* Debug */,
+				5E170000000000000000001E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5E1700000000000000000013 /* Build configuration list for PBXNativeTarget "SentinalMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5E170000000000000000001F /* Debug */,
+				5E1700000000000000000020 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5E1700000000000000000017 /* Build configuration list for PBXNativeTarget "SentinalPhone" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5E1700000000000000000021 /* Debug */,
+				5E1700000000000000000022 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		5E170000000000000000001C /* XCLocalSwiftPackageReference "SentinalKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = SentinalKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		5E1700000000000000000002 /* SentinalKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SentinalKit;
+		};
+		5E1700000000000000000004 /* SentinalUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SentinalUI;
+		};
+		5E1700000000000000000006 /* SentinalKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SentinalKit;
+		};
+		5E1700000000000000000008 /* SentinalUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SentinalUI;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 5E170000000000000000001A /* Project object */;
+}
