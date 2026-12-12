@@ -262,6 +262,7 @@ fn a_development_terminal_cannot_change_the_installed_sentinal() {
         &["sentinal", "release", "check"],
         &["sentinal", "auto", "status"],
         &["sentinal", "disconnect"],
+        &["sentinal", "restart"],
     ] {
         assert!(refused(&parse(args)).is_some(), "{args:?}");
     }
@@ -269,6 +270,7 @@ fn a_development_terminal_cannot_change_the_installed_sentinal() {
         &["sentinal", "ls"][..],
         &["sentinal", "agent-guide"],
         &["sentinal", "status", "7"],
+        &["sentinal", "diagnostics"],
     ] {
         assert!(refused(&parse(args)).is_none(), "{args:?}");
     }

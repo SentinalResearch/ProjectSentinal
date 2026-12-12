@@ -1,0 +1,31 @@
+# Sentinal (next)
+
+## Fixed
+
+- **A worker no longer loses its control when Tailscale is slow to
+  connect.** `sentinald` listens on the Machine's Tailscale address, which
+  exists only once Tailscale is connected. After login, wake from sleep or
+  a network change it used to exit at once ("Can't assign requested
+  address"), and the service manager restarted it in a loop: the worker
+  dropped its link to the control, and `sentinal` commands failed with
+  "local socket failed: early eof". Now it waits for the address, answers
+  `sentinal` on this Machine meanwhile, and starts listening the moment
+  Tailscale connects.
+- `sentinald --version` prints its version. It used to try to start a
+  second daemon.
+
+## New
+
+- **`sentinal restart`** restarts this Machine's `sentinald` and waits until
+  it answers again. Terminals held by a keeper keep running.
+- **`sentinal doctor` checks the running daemon**, not only the install:
+  whether it answers, listens on its address, reaches the control, and
+  whether it has been exiting, with the error and how often. It is also
+  `sentinal diagnostics`.
+
+## For developers
+
+- `daemon::listen` waits for the configured address; `missing_address`
+  starts a real `sentinald` on an address no Machine has.
+- `cli/tests/local_screen_integration.rs` adds bash Tab completion and
+  size-handoff checks against bash without Sentinal (ignored; run by hand).

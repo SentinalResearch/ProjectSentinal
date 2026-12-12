@@ -41,6 +41,7 @@ pub fn refused_when_isolated(command: &Command) -> Option<&'static str> {
         Command::Connect { .. } | Command::Disconnect | Command::Identity { .. } => {
             Some("changes a Machine link")
         }
+        Command::Restart => Some("restarts the installed sentinald"),
         _ => None,
     }
 }
@@ -278,6 +279,22 @@ async fn dispatch(
             return Ok(exit_code(
                 connect_command::status(&socket, json, out, err).await,
             ));
+        }
+        Command::Restart => {
+            let home = std::env::var_os("HOME").ok_or(AppError::MissingHome)?;
+            let bind = crate::doctor::check_config(
+                &std::path::Path::new(&home).join(".config/terminal-agent/daemon.toml"),
+            )
+            .ok()
+            .and_then(|bind| bind.parse().ok());
+            let session = std::env::var("SENTINAL_SESSION_ID").ok();
+            return Ok(exit_code(crate::restart_command::run(
+                &mut crate::restart_command::UserService,
+                bind,
+                session.as_deref(),
+                out,
+                err,
+            )));
         }
         Command::Disconnect => {
             let Some(socket) = connect_command::default_socket() else {
@@ -574,6 +591,7 @@ async fn run_with_daemon(
         | Command::Connect { .. }
         | Command::Connection { .. }
         | Command::Disconnect
+        | Command::Restart
         | Command::Login { .. }
         | Command::Logout
         | Command::Mcp { .. }

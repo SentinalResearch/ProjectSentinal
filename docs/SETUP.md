@@ -96,8 +96,7 @@ To stop the prompts for good, grant access once, at the Mac:
 
 1. Open System Settings → Privacy & Security → Full Disk Access.
 2. Click **+**, press ⌘⇧G, and enter `~/.local/bin/sentinald`.
-3. Turn it on, then restart the daemon:
-   `launchctl kickstart -k gui/$(id -u)/dev.sentinal.sentinald`.
+3. Turn it on, then restart the daemon: `sentinal restart`.
 
 Check the signature with `codesign -dr - ~/.local/bin/sentinald`. It should
 name `dev.sentinal.sentinald` and a certificate leaf.
@@ -205,6 +204,12 @@ worker$ sentinal doctor
 worker$ sentinal update --check
 worker$ sentinal update
 ```
+
+A worker that cannot reach its control: `sentinal doctor` says whether
+`sentinald` answers, listens on its Tailscale address, reaches the control,
+and whether it has been exiting and why. `sentinald` waits for its Tailscale
+address after login, wake, or a network change instead of exiting, so
+connecting Tailscale is enough; `sentinal restart` restarts it by hand.
 
 An accidental downgrade is refused. For an explicit rollback, the control
 owner moves stable to an existing immutable release, then the worker confirms

@@ -155,7 +155,8 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Check the local worker installation without pairing or changing it.
+    /// Check this Machine's installation and whether its sentinald works now.
+    #[command(visible_alias = "diagnostics")]
     Doctor {
         /// Installed program prefix; defaults to ~/.local.
         #[arg(long)]
@@ -345,6 +346,9 @@ pub enum Command {
     },
     /// Remove this Machine's control link (the Machine ID is kept).
     Disconnect,
+    /// Restart this Machine's sentinald and wait until it answers again.
+    /// Terminals held by a keeper keep running.
+    Restart,
     /// Sign in to the control as the owner, so `watch` can pick up Sessions
     /// on your other Machines. Reads the password from the terminal; the
     /// sign-in lasts 24 hours, like a browser's.

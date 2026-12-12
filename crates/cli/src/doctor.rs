@@ -1,4 +1,5 @@
-//! Read-only checks for one local installation (worker or control).
+//! Read-only checks for one local installation (worker or control): how it
+//! is set up, then whether the running daemon works now (`doctor_live`).
 
 use std::{
     io::Write,
@@ -35,6 +36,36 @@ pub fn run(
     report(out, "Service", &service);
 
     let settings = read_settings(&config_dir.join("daemon.toml"));
+    let data_dir = settings
+        .as_ref()
+        .and_then(|settings| settings.data_dir.clone())
+        .unwrap_or_else(|| home.join(".local/share/terminal-agent"));
+    let socket = settings
+        .as_ref()
+        .and_then(|settings| settings.local_socket.clone())
+        .unwrap_or_else(|| {
+            // Where the daemon puts it: the same rule, from the same config.
+            protocol::local::local_socket_path(
+                &data_dir,
+                std::env::var_os("XDG_RUNTIME_DIR")
+                    .map(PathBuf::from)
+                    .as_deref(),
+                cfg!(target_os = "macos"),
+            )
+        });
+    let probe = crate::doctor_live::probe(
+        &socket,
+        config.as_ref().ok().and_then(|bind| bind.parse().ok()),
+        settings
+            .as_ref()
+            .is_some_and(|settings| settings.control_url.is_none()),
+        tailscale.as_ref().ok().and_then(|ip| ip.parse().ok()),
+        &data_dir.join("sentinald.stderr.log"),
+    );
+    let live = crate::doctor_live::describe(&probe);
+    for (name, result) in &live {
+        report(out, name, result);
+    }
     let release = read_release(&prefix.join("share/sentinal/release.json"));
     let _ = writeln!(out, "Version: {}", describe_version(release.as_ref()));
     let _ = writeln!(out, "Role: {}", describe_role(settings.as_ref()));
@@ -63,6 +94,7 @@ pub fn run(
         && [&binaries, &config, &tailscale, &service, &pairing]
             .iter()
             .all(|result| result.is_ok())
+        && live.iter().all(|(_, result)| result.is_ok())
     {
         ExitCode::SUCCESS
     } else {
@@ -90,7 +122,7 @@ fn check_binaries(prefix: &Path) -> Result<String, String> {
     Ok(prefix.join("bin").display().to_string())
 }
 
-fn check_config(path: &Path) -> Result<String, String> {
+pub(crate) fn check_config(path: &Path) -> Result<String, String> {
     let text =
         std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let value: toml::Value = toml::from_str(&text)
@@ -112,6 +144,8 @@ fn check_config(path: &Path) -> Result<String, String> {
 struct Settings {
     control_url: Option<String>,
     link_file: Option<PathBuf>,
+    data_dir: Option<PathBuf>,
+    local_socket: Option<PathBuf>,
 }
 
 fn read_settings(path: &Path) -> Option<Settings> {
@@ -128,13 +162,17 @@ fn read_settings(path: &Path) -> Option<Settings> {
             .unwrap_or("no public_url")
             .to_string()
     });
-    let link_file = value
-        .get("link_file")
-        .and_then(toml::Value::as_str)
-        .map(PathBuf::from);
+    let path = |key: &str| {
+        value
+            .get(key)
+            .and_then(toml::Value::as_str)
+            .map(PathBuf::from)
+    };
     Some(Settings {
         control_url,
-        link_file,
+        link_file: path("link_file"),
+        data_dir: path("data_dir"),
+        local_socket: path("local_socket"),
     })
 }
 

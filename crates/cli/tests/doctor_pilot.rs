@@ -114,7 +114,18 @@ fn a_correct_pilot_control_passes_every_check() {
     ] {
         assert!(stdout.contains(line), "{line}\n{stdout}");
     }
-    assert!(ok, "{stdout}");
+    // No sentinald runs in the test: only the live checks may fail.
+    let errors: Vec<&str> = stdout
+        .lines()
+        .filter(|line| line.contains(": ERROR"))
+        .collect();
+    assert!(
+        errors
+            .iter()
+            .all(|line| line.starts_with("Daemon:") || line.starts_with("Listening:")),
+        "{stdout}"
+    );
+    assert_eq!(ok, errors.is_empty(), "{stdout}");
 }
 
 #[test]
