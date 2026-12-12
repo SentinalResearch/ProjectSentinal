@@ -82,9 +82,9 @@ public struct OverviewModel: Sendable {
         for machine in snapshot.machines {
             let online = machine.registryStatus == .online && machine.freshness != .offline
             let rows = machine.sessions.map { Self.row($0, machine: machine, prompt: prompts[SessionKey(machineId: machine.machineId, sessionId: $0.id)]) }
-            count += rows.count
-            guard machineFilter == nil || machineFilter == machine.machineId else { continue }
             let visible = zip(machine.sessions, rows).filter { session, row in session.dismissedAt == nil && !hidden.contains(row.key) }
+            count += visible.count                                // what the lists show, not hidden or dismissed ones
+            guard machineFilter == nil || machineFilter == machine.machineId else { continue }
             needs += visible.map(\.1).filter { Self.needsOwner($0.state) }
             let running = visible.map(\.1).filter { [.running, .idle, .created].contains($0.state) }
             lanes.append(MachineLane(machineId: machine.machineId, name: machine.displayName, online: online,

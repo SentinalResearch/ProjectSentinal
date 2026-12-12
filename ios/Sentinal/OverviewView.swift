@@ -243,7 +243,7 @@ private struct Hero: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("\(Self.day.string(from: day).uppercased()) · \(model.sessionCount) SESSIONS")
+            Text(Self.day.string(from: day).uppercased())
                 .font(.overline).tracking(0.9).foregroundStyle(Theme.text3)
             HStack(alignment: .lastTextBaseline, spacing: 12) {
                 if let count = model.headline.count {

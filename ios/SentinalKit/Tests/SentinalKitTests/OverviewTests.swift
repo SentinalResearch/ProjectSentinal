@@ -35,6 +35,7 @@ import Testing
         let key = SessionKey(machineId: "rtx-pc", sessionId: 131)
         let hidden = OverviewModel(snapshot: Demo.snapshot, prompts: Demo.prompts, hidden: [key])
         #expect(!hidden.needs.contains { $0.key == key })
+        #expect(hidden.summary == "6 sessions · 2 machines")   // the count leaves out what the lists leave out
     }
 
     @Test func nothingNeedingYouSaysAllQuiet() {
