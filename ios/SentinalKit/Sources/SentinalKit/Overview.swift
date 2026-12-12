@@ -90,7 +90,10 @@ public struct OverviewModel: Sendable {
             lanes.append(MachineLane(machineId: machine.machineId, name: machine.displayName, online: online,
                                      load: Self.load(machine, online: online), rows: running))
         }
-        self.needs = needs.sorted { (Self.rank($0.state), -$0.startedAt) < (Self.rank($1.state), -$1.startedAt) }
+        self.needs = needs.sorted { a, b in
+            let ra = Self.rank(a.state), rb = Self.rank(b.state)
+            return ra != rb ? ra < rb : a.startedAt > b.startedAt
+        }
         self.lanes = lanes
         self.sessionCount = count
         self.onlineMachines = snapshot.machines.filter { $0.registryStatus == .online && $0.freshness != .offline }.count
@@ -130,12 +133,21 @@ public struct OverviewModel: Sendable {
 
     /// Progress from the worker's health, else from the latest PROGRESS Event with a total.
     public static func percent(_ session: ProjectedSession, events: [ProjectedEventSummary]) -> Int? {
-        if let progress = session.health?.progress { return Int(progress.rounded()) }
-        let latest = events.filter { $0.sessionId == session.id }.max { $0.at < $1.at }
+        if let progress = session.health?.progress, let rounded = Self.clampedPercent(progress) { return rounded }
+        let latest = events.filter { event in
+            guard event.sessionId == session.id, case let .progress(_, total?, _) = event.facts else { return false }
+            return total > 0
+        }.max { $0.at < $1.at }
         if case let .progress(current, total?, _) = latest?.facts, total > 0 {
-            return Int((Double(current) / Double(total) * 100).rounded())
+            return Self.clampedPercent(Double(current) / Double(total) * 100)
         }
         return nil
+    }
+
+    /// Safely converts a finite wire percentage to `Int` without trapping on NaN, infinity, or huge doubles.
+    public static func clampedPercent(_ value: Double) -> Int? {
+        guard value.isFinite else { return nil }
+        return Int(min(max(value, 0), 1000).rounded())
     }
 
     /// One Session as a row, whatever its state.
@@ -150,7 +162,8 @@ public struct OverviewModel: Sendable {
     static func load(_ machine: ControlProjectedMachine, online: Bool) -> String {
         guard online else { return "offline" }
         guard let sample = machine.metrics.filter({ $0.scope == "MACHINE" }).max(by: { $0.at < $1.at }) else { return "" }
-        if let gpu = sample.gpuPercent { return "GPU \(Int(gpu.rounded())) %" }
-        return "CPU \(Int(sample.cpuPercent.rounded())) %"
+        if let gpu = sample.gpuPercent, let rounded = clampedPercent(gpu) { return "GPU \(rounded) %" }
+        if let cpu = clampedPercent(sample.cpuPercent) { return "CPU \(cpu) %" }
+        return ""
     }
 }

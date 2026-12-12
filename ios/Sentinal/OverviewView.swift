@@ -9,16 +9,23 @@ import SentinalKit
 
 struct OverviewView: View {
     @Environment(AppStore.self) private var store
+    var openInbox: () -> Void = {}
     /// nil is All; otherwise one Machine's id. Everything below follows it.
     @State private var selection: String?
 
     var body: some View {
-        let model = OverviewModel(snapshot: store.snapshot, prompts: store.prompts, hidden: store.hidden, machineFilter: selection)
+        let allModel = store.overview
+        let model = selection == nil ? allModel : OverviewModel(snapshot: store.snapshot, prompts: store.prompts, hidden: store.hidden, machineFilter: selection)
         let machines = Self.ordered(store.snapshot.machines)
         let selected = machines.first { $0.machineId == selection }
-        let running = store.allRows
+        let allRows = store.allRows
+        let running = allRows
             .filter { ($0.state == .running || $0.state == .created) && (selection == nil || $0.key.machineId == selection) }
-            .sorted { ($0.percent == nil ? 1 : 0, -$0.startedAt) < ($1.percent == nil ? 1 : 0, -$1.startedAt) }
+            .sorted { a, b in
+                let pa = a.percent == nil ? 1 : 0
+                let pb = b.percent == nil ? 1 : 0
+                return pa != pb ? pa < pb : a.startedAt > b.startedAt
+            }
         List {
             Hero(model: model)
                 .listRowInsets(EdgeInsets(top: 8, leading: Theme.margin, bottom: 20, trailing: Theme.margin))
@@ -26,8 +33,7 @@ struct OverviewView: View {
                 .listRowBackground(Theme.ground)
             if machines.count > 1 {
                 MachineSelector(selection: $selection, machines: machines,
-                                needs: Dictionary(grouping: OverviewModel(snapshot: store.snapshot, prompts: store.prompts, hidden: store.hidden).needs,
-                                                  by: \.key.machineId).mapValues(\.count))
+                                needs: Dictionary(grouping: allModel.needs, by: \.key.machineId).mapValues(\.count))
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: selected == nil ? 28 : 16, trailing: 0))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.ground)
@@ -50,7 +56,7 @@ struct OverviewView: View {
                             .swipeActions(edge: .trailing) {
                                 Button("Hide", systemImage: "eye.slash") { store.hide(row.key) }.tint(.gray)
                             }
-                            .swipeActions(edge: .leading) {
+                            .swipeActions(edge: .leading, allowsFullSwipe: false) {
                                 if row.canAnswerYesNo {
                                     Button("y") { store.answer(row.key, with: "y") }.tint(Theme.accent)
                                 }
@@ -79,8 +85,8 @@ struct OverviewView: View {
                 } header: {
                     SectionHead(title: "Running", value: "\(running.count)").sectionHeadInsets()
                 }
-            } else if selected != nil && model.needs.isEmpty {
-                Text(Self.online(selected!) ? "Nothing running on \(selected!.displayName)." : "\(selected!.displayName) is offline.")
+            } else if let selected, model.needs.isEmpty {
+                Text(Self.online(selected) ? "Nothing running on \(selected.displayName)." : "\(selected.displayName) is offline.")
                     .font(.subheadline).foregroundStyle(Theme.text3)
                     .ruled()
                     .transition(.opacity)
@@ -90,7 +96,7 @@ struct OverviewView: View {
                 Section {
                     ForEach(machines) { machine in
                         MachineLine(machine: machine, online: Self.online(machine), load: store.load(of: machine.machineId),
-                                    running: store.allRows.filter { $0.key.machineId == machine.machineId && $0.state == .running }.count)
+                                    running: allRows.filter { $0.key.machineId == machine.machineId && $0.state == .running }.count)
                             .ruled()
                     }
                 } header: {
@@ -110,8 +116,8 @@ struct OverviewView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { Mark(size: 20) }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Inbox", systemImage: "bell") {}
-                    .badge(store.overview.needs.count)
+                Button("Inbox", systemImage: "bell", action: openInbox)
+                    .badge(allModel.needs.count)
             }
         }
         .animation(.snappy(duration: 0.35), value: selection)
@@ -141,8 +147,8 @@ private struct RunningRow: View {
     var showMachine = true
 
     var body: some View {
-        // Watch-only Sessions have no terminal to type into: open their details.
-        if row.capture == .full {
+        // Watch-only or read-only Sessions have no terminal to type into: open their details.
+        if row.capture == .full && row.canSendInput {
             NavigationLink(value: TerminalRoute(key: row.key)) { label }
         } else {
             NavigationLink(value: row.key) { label }
@@ -204,10 +210,11 @@ struct MachineLine: View {
     private var detail: String {
         guard online else { return "offline" }
         guard let load else { return "online" }
-        var parts = ["CPU \(Int(load.cpuPercent.rounded())) %"]
-        if let gpu = load.gpuPercent { parts.append("GPU \(Int(gpu.rounded())) %") }
+        var parts: [String] = []
+        if let cpu = OverviewModel.clampedPercent(load.cpuPercent) { parts.append("CPU \(cpu) %") }
+        if let gpu = load.gpuPercent.flatMap(OverviewModel.clampedPercent) { parts.append("GPU \(gpu) %") }
         if let used = load.ramUsedBytes { parts.append("RAM \(MetricsStrip.gigabytes(used)) GB") }
-        return parts.joined(separator: " · ")
+        return parts.isEmpty ? "online" : parts.joined(separator: " · ")
     }
 }
 
@@ -474,9 +481,11 @@ private struct MachineCard: View {
         VStack(alignment: .leading, spacing: 16) {
             if online, let load {
                 HStack(alignment: .top, spacing: 0) {
-                    gauge("CPU", value: load.cpuPercent, text: "\(Int(load.cpuPercent.rounded()))", unit: "%")
-                    if let gpu = load.gpuPercent {
-                        gauge("GPU", value: gpu, text: "\(Int(gpu.rounded()))", unit: "%")
+                    if let cpu = OverviewModel.clampedPercent(load.cpuPercent) {
+                        gauge("CPU", value: load.cpuPercent, text: "\(cpu)", unit: "%")
+                    }
+                    if let gpu = load.gpuPercent, let rounded = OverviewModel.clampedPercent(gpu) {
+                        gauge("GPU", value: gpu, text: "\(rounded)", unit: "%")
                     }
                     if let used = load.ramUsedBytes {
                         gauge("RAM", value: load.ramTotalBytes.map { Double(used) / Double(max($0, 1)) * 100 },

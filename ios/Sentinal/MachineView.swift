@@ -9,6 +9,7 @@ struct MachineView: View {
     @Environment(AppStore.self) private var store
     let id: String
     @State private var creating = false
+    @State private var pendingTerminal: SessionKey?
     @State private var openTerminal: TerminalRoute?
     @State private var showFinished = false
 
@@ -16,7 +17,10 @@ struct MachineView: View {
         if let machine = store.snapshot.machines.first(where: { $0.machineId == id }) {
             let online = OverviewView.online(machine)
             let rows = store.allRows.filter { $0.key.machineId == id }
-                .sorted { (TerminalsView.order($0.state), -$0.startedAt) < (TerminalsView.order($1.state), -$1.startedAt) }
+                .sorted { a, b in
+                    let oa = TerminalsView.order(a.state), ob = TerminalsView.order(b.state)
+                    return oa != ob ? oa < ob : a.startedAt > b.startedAt
+                }
             let live = rows.filter { TerminalsView.live($0.state) }
             let finished = rows.filter { !TerminalsView.live($0.state) }
             List {
@@ -61,10 +65,15 @@ struct MachineView: View {
             .scrollContentBackground(.hidden)
             .background(Theme.ground)
             .navigationTitle(machine.displayName)
-            .sheet(isPresented: $creating) {
+            .sheet(isPresented: $creating, onDismiss: {
+                if let key = pendingTerminal {
+                    pendingTerminal = nil
+                    openTerminal = TerminalRoute(key: key)
+                }
+            }) {
                 NewTerminalSheet(machineId: id) { key in
+                    pendingTerminal = key
                     creating = false
-                    Task { try? await Task.sleep(for: .milliseconds(350)); openTerminal = TerminalRoute(key: key) }
                 }
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)

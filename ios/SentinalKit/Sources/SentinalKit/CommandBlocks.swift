@@ -53,6 +53,8 @@ public struct MarkedOutput: Sendable, Equatable {
 public struct OutputMarkParser: Sendable {
     /// The most output kept per Command.
     public static let outputLimit = 256 * 1024
+    /// The most pieces retained so forged marks in untrusted output cannot exhaust memory.
+    public static let pieceLimit = 512
 
     public private(set) var pieces: [MarkedOutput] = []
     private var pendingText: String?
@@ -81,14 +83,20 @@ public struct OutputMarkParser: Sendable {
             // OSC: ESC ] payload (BEL | ESC \)
             var j = i + 2
             var end: (payload: Int, next: Int)?
-            while j < data.count {
+            let scanLimit = min(data.count, i + 4098)
+            while j < scanLimit {
                 if data[j] == 0x07 { end = (j, j + 1); break }
                 if data[j] == 0x1b, j + 1 < data.count, data[j + 1] == 0x5c { end = (j, j + 2); break }
                 if data[j] == 0x1b, j + 1 == data.count { break }
                 j += 1
             }
             guard let end else {
-                if data.count - i > 4096 { if inOutput { keep(contentsOf: data[i...]) }; return }
+                if data.count - i > 4096 {
+                    // Unterminated OSC longer than 4 KB: treat this ESC as literal output and keep scanning for later marks.
+                    if inOutput { keep(data[i]) }
+                    i += 1
+                    continue
+                }
                 carry = Array(data[i...])                          // finish it with the next chunk
                 return
             }
@@ -120,15 +128,14 @@ public struct OutputMarkParser: Sendable {
         if current.count < Self.outputLimit { current.append(byte) } else { overflow = true }
     }
 
-    private mutating func keep(contentsOf bytes: ArraySlice<UInt8>) {
-        for byte in bytes { keep(byte) }
-    }
-
     private var overflow = false
 
     private mutating func close(exit: Int32?) {
         pieces.append(MarkedOutput(text: pendingText, output: PlainText.from(current), exitCode: exit,
                                    truncated: overflow, finished: exit != nil))
+        if pieces.count > Self.pieceLimit {
+            pieces.removeFirst(pieces.count - Self.pieceLimit)
+        }
         pendingText = nil
         inOutput = false
         overflow = false
@@ -145,49 +152,74 @@ public struct OutputMarkParser: Sendable {
 /// Terminal bytes as plain text: what a person would copy.
 public enum PlainText {
     public static func from(_ bytes: [UInt8]) -> String {
-        var lines: [[UInt8]] = [[]]
-        var column = 0
+        // First pass: strip terminal escape sequences and control bytes while preserving UTF-8 and layout controls.
+        var cleaned: [UInt8] = []
+        cleaned.reserveCapacity(bytes.count)
         var i = 0
-        func put(_ byte: UInt8) {
-            var line = lines[lines.count - 1]
-            if column < line.count { line[column] = byte } else { line.append(byte) }
-            lines[lines.count - 1] = line
-            column += 1
-        }
         while i < bytes.count {
             let b = bytes[i]
             switch b {
             case 0x1b:
-                // CSI: ESC [ params final; other escapes: skip the next byte; OSC: to BEL / ST.
                 if i + 1 < bytes.count, bytes[i + 1] == 0x5b {
+                    // CSI: ESC [ params final
                     i += 2
                     while i < bytes.count, !(0x40...0x7e).contains(bytes[i]) { i += 1 }
                 } else if i + 1 < bytes.count, bytes[i + 1] == 0x5d {
+                    // OSC: ESC ] ... (BEL | ST)
                     i += 2
-                    while i < bytes.count, bytes[i] != 0x07, !(bytes[i] == 0x1b && i + 1 < bytes.count && bytes[i + 1] == 0x5c) { i += 1 }
+                    while i < bytes.count, bytes[i] != 0x07,
+                          !(bytes[i] == 0x1b && i + 1 < bytes.count && bytes[i + 1] == 0x5c) { i += 1 }
                     if i < bytes.count, bytes[i] == 0x1b { i += 1 }
+                } else if i + 2 < bytes.count, [0x28, 0x29, 0x2a, 0x2b].contains(bytes[i + 1]) {
+                    // 3-byte charset designation (e.g. ESC ( B)
+                    i += 2
                 } else {
                     i += 1
                 }
-            case 0x0d:
-                column = 0                     // a progress bar redraws its line
-            case 0x0a:
-                lines.append([]); column = 0
-            case 0x08:
-                column = max(0, column - 1)
-            case 0x09:
-                put(0x20); while column % 8 != 0 { put(0x20) }
+            case 0x08, 0x09, 0x0a, 0x0d:
+                cleaned.append(b)
             case 0x00..<0x20, 0x7f:
                 break
             default:
-                put(b)
+                cleaned.append(b)
             }
             i += 1
         }
-        var text = lines.map { String(decoding: $0, as: UTF8.self) }
-        while text.first?.trimmingCharacters(in: .whitespaces).isEmpty == true { text.removeFirst() }
-        while text.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { text.removeLast() }
-        return text.map { $0.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression) }.joined(separator: "\n")
+
+        // Second pass: collapse carriage-return redraws, backspaces, and tabs at scalar boundaries (in-place, O(n)).
+        let decoded = String(decoding: cleaned, as: UTF8.self)
+        var lines: [[UnicodeScalar]] = [[]]
+        var column = 0
+        for scalar in decoded.unicodeScalars {
+            switch scalar.value {
+            case 0x0d:
+                column = 0                     // a progress bar redraws its line
+            case 0x0a:
+                lines.append([])
+                column = 0
+            case 0x08:
+                column = max(0, column - 1)
+            case 0x09:
+                let last = lines.count - 1
+                repeat {
+                    if column < lines[last].count { lines[last][column] = " " } else { lines[last].append(" ") }
+                    column += 1
+                } while column % 8 != 0
+            default:
+                let last = lines.count - 1
+                if column < lines[last].count { lines[last][column] = scalar } else { lines[last].append(scalar) }
+                column += 1
+            }
+        }
+
+        var text = lines.map { scalars -> String in
+            var end = scalars.count
+            while end > 0, scalars[end - 1].properties.isWhitespace { end -= 1 }
+            return String(String.UnicodeScalarView(scalars[..<end]))
+        }
+        while text.first?.isEmpty == true { text.removeFirst() }
+        while text.last?.isEmpty == true { text.removeLast() }
+        return text.joined(separator: "\n")
     }
 }
 
@@ -207,7 +239,7 @@ public struct CommandBlock: Sendable, Equatable, Identifiable {
     public var failed: Bool { (command.exitCode ?? 0) != 0 }
 
     /// Milliseconds from start to finish, when finished.
-    public var durationMs: Int64? { command.finishedAt.map { $0 - command.startedAt } }
+    public var durationMs: Int64? { command.finishedAt.map { max(0, $0 - command.startedAt) } }
 
     /// "14 s", "2 min 5 s", "1 h 31 min".
     public var durationText: String? {
@@ -227,21 +259,26 @@ public struct CommandBlock: Sendable, Equatable, Identifiable {
         return (lines.prefix(count) + ["… \(lines.count - count * 2) more lines …"] + lines.suffix(count)).joined(separator: "\n")
     }
 
-    /// Builds blocks: every history Command, oldest first, each with the next unused
-    /// output piece whose reported text matches it.
+    /// Builds blocks: every history Command, oldest first, matching from newest to oldest
+    /// so recent history aligns with the newest output pieces when earlier history was truncated.
     public static func build(history: [RecordedCommand], pieces: [MarkedOutput]) -> [CommandBlock] {
-        var next = 0
-        return history.sorted { ($0.startedAt, $0.id) < ($1.startedAt, $1.id) }.map { command in
-            let wanted = command.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            var found: MarkedOutput?
-            var j = next
-            while j < pieces.count {
+        let sorted = history.sorted { ($0.startedAt, $0.id) < ($1.startedAt, $1.id) }
+        var matched = Array<MarkedOutput?>(repeating: nil, count: sorted.count)
+        var upperBound = pieces.count
+        for index in sorted.indices.reversed() {
+            let wanted = sorted[index].text.trimmingCharacters(in: .whitespacesAndNewlines)
+            var j = upperBound - 1
+            while j >= 0 {
                 if pieces[j].text?.trimmingCharacters(in: .whitespacesAndNewlines) == wanted {
-                    found = pieces[j]; next = j + 1; break
+                    matched[index] = pieces[j]
+                    upperBound = j
+                    break
                 }
-                j += 1
+                j -= 1
             }
-            return CommandBlock(command: command, output: found?.output, truncated: found?.truncated ?? false)
+        }
+        return zip(sorted, matched).map { command, found in
+            CommandBlock(command: command, output: found?.output, truncated: found?.truncated ?? false)
         }
     }
 }

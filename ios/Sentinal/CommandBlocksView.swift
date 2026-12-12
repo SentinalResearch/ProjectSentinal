@@ -19,7 +19,7 @@ final class CommandBlocksModel {
     private let route: (client: ControlClient, token: String, control: String?)?
 
     /// The most saved output read for blocks; older output is simply not shown.
-    static let readLimit: UInt64 = 16 * 1024 * 1024
+    nonisolated static let readLimit: UInt64 = 16 * 1024 * 1024
 
     init(key: SessionKey, route: (client: ControlClient, token: String, control: String?)?) {
         self.key = key
@@ -29,20 +29,27 @@ final class CommandBlocksModel {
     func load() async {
         guard let route else { blocks = Self.demo; state = .ready; return }
         state = .loading
+        let key = self.key
         do {
-            async let history = route.client.history(machineId: key.machineId, controlMachineId: route.control,
-                                                     sessionId: key.sessionId, token: route.token)
-            var parser = OutputMarkParser()
-            var offset: UInt64 = 0
-            while offset < Self.readLimit {
-                let page = try await route.client.output(machineId: key.machineId, controlMachineId: route.control,
-                                                         sessionId: key.sessionId, offset: offset, token: route.token)
-                parser.feed(page.bytes)
-                if page.complete || page.next <= offset { break }
-                offset = page.next
-            }
-            blocks = CommandBlock.build(history: try await history, pieces: parser.piecesIncludingOpen).reversed()
+            // Parse potentially large logs off the main actor so scrolling and UI stay responsive.
+            blocks = try await Task.detached(priority: .userInitiated) {
+                async let history = route.client.history(machineId: key.machineId, controlMachineId: route.control,
+                                                         sessionId: key.sessionId, token: route.token)
+                var parser = OutputMarkParser()
+                var offset: UInt64 = 0
+                while offset < Self.readLimit {
+                    try Task.checkCancellation()
+                    let page = try await route.client.output(machineId: key.machineId, controlMachineId: route.control,
+                                                             sessionId: key.sessionId, offset: offset, token: route.token)
+                    parser.feed(page.bytes)
+                    if page.complete || page.next <= offset { break }
+                    offset = page.next
+                }
+                return CommandBlock.build(history: try await history, pieces: parser.piecesIncludingOpen).reversed()
+            }.value
             state = .ready
+        } catch is CancellationError {
+            return
         } catch {
             state = .failed((error as? LocalizedError)?.errorDescription ?? "The Commands could not be read.")
         }
@@ -62,27 +69,30 @@ final class CommandBlocksModel {
 }
 
 struct CommandBlocksSheet: View {
-    @State var model: CommandBlocksModel
+    @Environment(AppStore.self) private var store
+    let key: SessionKey
     /// Puts a command in the Line field.
     let runAgain: (String) -> Void
     /// Opens find in the terminal with this text.
     let find: (String) -> Void
+    @State private var model: CommandBlocksModel?
     @State private var open: Set<UInt64> = []
     @State private var copied: String?
+    @State private var copyToken = 0
 
     var body: some View {
         NavigationStack {
             Group {
-                switch model.state {
+                switch model?.state ?? .loading {
                 case .loading:
                     ProgressView("Reading this Session's Commands…").tint(Theme.text2).frame(maxWidth: .infinity, maxHeight: .infinity)
                 case let .failed(reason):
                     ContentUnavailableView("Commands not available", systemImage: "exclamationmark.triangle", description: Text(reason))
-                case .ready where model.blocks.isEmpty:
+                case .ready where (model?.blocks ?? []).isEmpty:
                     ContentUnavailableView("No Commands yet", systemImage: "terminal",
                                            description: Text("Commands appear here once the shell's Sentinal hooks report them."))
                 case .ready:
-                    list
+                    list(model?.blocks ?? [])
                 }
             }
             .background(Theme.ground)
@@ -90,7 +100,7 @@ struct CommandBlocksSheet: View {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { Task { await model.load() } } label: { Image(systemName: "arrow.clockwise") }
+                    Button { Task { await model?.load() } } label: { Image(systemName: "arrow.clockwise") }
                         .accessibilityLabel("Read again")
                 }
             }
@@ -104,13 +114,17 @@ struct CommandBlocksSheet: View {
             }
             .animation(.default, value: copied)
         }
-        .task { await model.load() }
+        .task {
+            let current = model ?? store.commandBlocks(for: key)
+            model = current
+            await current.load()
+        }
         .presentationBackground(Theme.ground)
     }
 
-    private var list: some View {
+    private func list(_ blocks: [CommandBlock]) -> some View {
         List {
-            ForEach(model.blocks) { block in
+            ForEach(blocks) { block in
                 BlockRow(block: block, open: open.contains(block.id))
                     .contentShape(Rectangle())
                     .onTapGesture { toggle(block.id) }
@@ -150,8 +164,13 @@ struct CommandBlocksSheet: View {
 
     private func copy(_ text: String, _ said: String) {
         UIPasteboard.general.string = text
+        copyToken += 1
+        let token = copyToken
         copied = said
-        Task { try? await Task.sleep(for: .seconds(1.6)); if copied == said { copied = nil } }
+        Task {
+            try? await Task.sleep(for: .seconds(1.6))
+            if copyToken == token { copied = nil }
+        }
     }
 }
 

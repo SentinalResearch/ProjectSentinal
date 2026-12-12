@@ -39,7 +39,9 @@ struct RootView: View {
     private var tabs: some View {
         TabView(selection: $tab) {
             Tab("Overview", systemImage: "square.grid.2x2", value: .overview) {
-                NavigationStack(path: $overviewPath) { OverviewView().sessionDestinations() }
+                NavigationStack(path: $overviewPath) {
+                    OverviewView(openInbox: { tab = .inbox }).sessionDestinations()
+                }
             }
             Tab("Terminals", systemImage: "apple.terminal", value: .terminals) {
                 NavigationStack { TerminalsView().sessionDestinations() }
@@ -57,6 +59,8 @@ struct RootView: View {
         }
         .overlay(alignment: .top) { Banner(text: store.banner) }
         .sensoryFeedback(.success, trigger: store.feedbackTick)
+        .onChange(of: store.mode) { _, _ in overviewPath = NavigationPath() }
+        .onChange(of: store.credentials?.base) { _, _ in overviewPath = NavigationPath() }
     }
 }
 

@@ -33,7 +33,11 @@ public struct AuthFailure: Decodable, Sendable, Equatable {
     }
 
     var error: SentinalError {
-        code == "LOCKED" ? .locked(until: retryAt) : .wrongPassword(attemptsRemaining: attemptsRemaining)
+        switch code {
+        case "LOCKED": .locked(until: retryAt)
+        case "INVALID_PASSWORD", "": .wrongPassword(attemptsRemaining: attemptsRemaining)
+        default: .refused(message.isEmpty ? code : message)
+        }
     }
 }
 
@@ -55,15 +59,21 @@ public enum ControlAddress {
         guard parts.user == nil, parts.password == nil else {
             throw SentinalError.badControlURL(text, reason: "it must not carry a user name or password")
         }
+        let scheme = parts.scheme?.lowercased()
         let loopback = host == "localhost" || host == "127.0.0.1" || host == "::1"
         if loopback {
             guard allowLoopback else { throw SentinalError.badControlURL(text, reason: "this Mac's own address works only in a debug build") }
+            guard scheme == "http" || scheme == "https" else {
+                throw SentinalError.badControlURL(text, reason: "it must use http or https")
+            }
         } else {
-            guard parts.scheme == "https" else { throw SentinalError.badControlURL(text, reason: "it must use https") }
-            guard host.hasSuffix(".ts.net") || isTailscaleIPv4(host) else {
+            guard scheme == "https" else { throw SentinalError.badControlURL(text, reason: "it must use https") }
+            let isTailnetHost = host.hasSuffix(".ts.net") && host.count > ".ts.net".count && !host.hasPrefix(".")
+            guard isTailnetHost || isTailscaleIPv4(host) else {
                 throw SentinalError.badControlURL(text, reason: "it must be a *.ts.net name or a 100.64.0.0/10 address")
             }
         }
+        parts.scheme = scheme
         parts.path = ""; parts.query = nil; parts.fragment = nil
         guard let url = parts.url else { throw SentinalError.badControlURL(text, reason: "it is malformed") }
         return url
@@ -75,12 +85,34 @@ public enum ControlAddress {
     }
 }
 
+/// Refuses HTTP redirects so bearer tokens and requests never follow untrusted redirects.
+private final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    static let shared = NoRedirectDelegate()
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 /// HTTP and WebSocket calls to one control.
 public struct ControlClient: Sendable {
+    /// Ephemeral session: no cookies, no disk/memory cache, and no automatic HTTP redirects.
+    public static let defaultSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: config, delegate: NoRedirectDelegate.shared, delegateQueue: nil)
+    }()
+
     public let base: URL
     public let session: URLSession
 
-    public init(base: URL, session: URLSession = .shared) {
+    public init(base: URL, session: URLSession = ControlClient.defaultSession) {
         self.base = base
         self.session = session
     }
@@ -89,6 +121,7 @@ public struct ControlClient: Sendable {
     public func login(password: String) async throws -> AuthSession {
         var request = URLRequest(url: base.appending(path: "api/v1/auth/login"))
         request.httpMethod = "POST"
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(AuthLoginRequest(password: password))
         let (data, response) = try await send(request)
@@ -127,20 +160,37 @@ public struct ControlClient: Sendable {
 
     /// The Session socket for a Machine: the control's own, or a worker's through the control.
     public func sessionSocket(machineId: String, controlMachineId: String?, token: String) -> URLSessionWebSocketTask {
-        let path = machineId == controlMachineId ? "api/v1/ws" : "api/v1/machines/\(machineId)/ws"
-        var request = URLRequest(url: webSocketBase.appending(path: path))
+        let url = machineURL(base: webSocketBase, machineId: machineId, controlMachineId: controlMachineId)
+            .appending(component: "ws")
+        var request = URLRequest(url: url)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         return session.webSocketTask(with: request)
     }
 
+    /// Builds `/api/v1` for the control or `/api/v1/machines/<safe-segment>` for a worker without allowing traversal.
+    func machineURL(base root: URL, machineId: String, controlMachineId: String?) -> URL {
+        let v1 = root.appending(component: "api").appending(component: "v1")
+        if machineId == controlMachineId { return v1 }
+        let safeSegment = Self.safePathSegment(machineId)
+        return v1.appending(component: "machines").appending(component: safeSegment)
+    }
+
+    static func safePathSegment(_ raw: String) -> String {
+        guard !raw.isEmpty, raw != ".", raw != "..", !raw.contains("/"), !raw.contains("\\") else {
+            return "_"
+        }
+        return raw
+    }
+
     var webSocketBase: URL {
-        var parts = URLComponents(url: base, resolvingAgainstBaseURL: false)!
-        parts.scheme = parts.scheme == "https" ? "wss" : "ws"
-        return parts.url!
+        guard var parts = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return base }
+        parts.scheme = parts.scheme?.lowercased() == "https" ? "wss" : "ws"
+        return parts.url ?? base
     }
 
     func authorized(_ path: String, token: String) -> URLRequest {
         var request = URLRequest(url: base.appending(path: path))
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         return request
     }
@@ -151,8 +201,22 @@ public struct ControlClient: Sendable {
             guard let http = response as? HTTPURLResponse else { throw SentinalError.unreachable(base.host() ?? base.absoluteString) }
             return (data, http)
         } catch let error as URLError {
-            _ = error
+            if error.code == .cancelled { throw CancellationError() }
+            if Self.isTLSError(error.code) {
+                throw SentinalError.tlsFailed(base.host() ?? base.absoluteString)
+            }
             throw SentinalError.unreachable(base.host() ?? base.absoluteString)
+        }
+    }
+
+    private static func isTLSError(_ code: URLError.Code) -> Bool {
+        switch code {
+        case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
+             .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid, .clientCertificateRejected,
+             .clientCertificateRequired:
+            return true
+        default:
+            return false
         }
     }
 }
@@ -162,31 +226,14 @@ extension ControlClient {
     /// The text travels only in this reply to the owner; the control never stores it.
     public func prompt(machineId: String, controlMachineId: String?, sessionId: UInt64, eventId: UInt64,
                        token: String, timeout: Duration = .seconds(6)) async throws -> String? {
-        let socket = sessionSocket(machineId: machineId, controlMachineId: controlMachineId, token: token)
-        socket.resume()
-        defer { socket.cancel(with: .normalClosure, reason: nil) }
-        try await socket.send(.string(ClientRequest.getEvents(sessionId: sessionId, after: eventId - 1, limit: 1).envelope()))
-        return try await withThrowingTaskGroup(of: String?.self) { group in
-            group.addTask {
-                while true {
-                    guard case let .string(text) = try await socket.receive() else { continue }
-                    switch try DaemonMessage.decode(text) {
-                    case let .events(events):
-                        if let event = events.first(where: { $0.id == eventId }) { return event.prompt }
-                    case let .error(message):
-                        throw SentinalError.unreachable(message)
-                    default:
-                        continue
-                    }
-                }
+        let after = eventId > 0 ? eventId - 1 : 0
+        return try await requestOptional(.getEvents(sessionId: sessionId, after: after, limit: 1),
+                                         machineId: machineId, controlMachineId: controlMachineId,
+                                         token: token, timeout: timeout) { message in
+            if case let .events(events) = message, let event = events.first(where: { $0.id == eventId }) {
+                return event.prompt
             }
-            group.addTask {
-                try await Task.sleep(for: timeout)
-                return nil
-            }
-            let first = try await group.next() ?? nil
-            group.cancelAll()
-            return first
+            return nil
         }
     }
 
@@ -194,8 +241,43 @@ extension ControlClient {
     public func send(bytes: [UInt8], sessionId: UInt64, machineId: String, controlMachineId: String?, token: String) async throws {
         let socket = sessionSocket(machineId: machineId, controlMachineId: controlMachineId, token: token)
         socket.resume()
-        try await socket.send(.data(TerminalFrame.encode(sessionId: sessionId, bytes: bytes)))
-        socket.cancel(with: .normalClosure, reason: nil)
+        defer { socket.cancel(with: .normalClosure, reason: nil) }
+        do {
+            try await socket.send(.data(TerminalFrame.encode(sessionId: sessionId, bytes: bytes)))
+        } catch {
+            if socket.closeCode.rawValue == 4001 { throw SentinalError.signedOut }
+            throw error
+        }
+        // Briefly watch for an immediate daemon error or 4001 auth close before tearing down the socket.
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                while !Task.isCancelled {
+                    let frame: URLSessionWebSocketTask.Message
+                    do {
+                        frame = try await socket.receive()
+                    } catch {
+                        if socket.closeCode.rawValue == 4001 { throw SentinalError.signedOut }
+                        return
+                    }
+                    if case let .string(text) = frame,
+                       case let .error(reason) = try? DaemonMessage.decode(text) {
+                        throw SentinalError.refused(reason)
+                    }
+                }
+            }
+            group.addTask {
+                try await Task.sleep(for: .milliseconds(150))
+            }
+            do {
+                try await group.next()
+                socket.cancel(with: .normalClosure, reason: nil)
+                group.cancelAll()
+            } catch {
+                socket.cancel(with: .normalClosure, reason: nil)
+                group.cancelAll()
+                throw error
+            }
+        }
     }
 }
 
@@ -203,42 +285,26 @@ extension ControlClient {
     /// The Commands the daemon recorded for a Session, oldest first.
     public func history(machineId: String, controlMachineId: String?, sessionId: UInt64,
                         token: String, limit: UInt32 = 200, timeout: Duration = .seconds(8)) async throws -> [RecordedCommand] {
-        let socket = sessionSocket(machineId: machineId, controlMachineId: controlMachineId, token: token)
-        socket.resume()
-        defer { socket.cancel(with: .normalClosure, reason: nil) }
-        try await socket.send(.string(ClientRequest.getHistory(sessionId: sessionId, limit: limit).envelope()))
-        return try await withThrowingTaskGroup(of: [RecordedCommand]?.self) { group in
-            group.addTask {
-                while true {
-                    guard case let .string(text) = try await socket.receive() else { continue }
-                    switch try DaemonMessage.decode(text) {
-                    case let .history(commands):
-                        return commands.filter { $0.sessionId == sessionId }.sorted { $0.startedAt < $1.startedAt }
-                    case let .error(message):
-                        throw SentinalError.unreachable(message)
-                    default:
-                        continue
-                    }
-                }
+        try await request(.getHistory(sessionId: sessionId, limit: limit),
+                          machineId: machineId, controlMachineId: controlMachineId,
+                          token: token, timeout: timeout) { message in
+            if case let .history(commands) = message {
+                return commands.filter { $0.sessionId == sessionId }.sorted { $0.startedAt < $1.startedAt }
             }
-            group.addTask {
-                try await Task.sleep(for: timeout)
-                return nil
-            }
-            let first = try await group.next() ?? nil
-            group.cancelAll()
-            guard let first else { throw SentinalError.unreachable("the Machine did not answer in time") }
-            return first
+            return nil
         }
     }
 
     /// One page of a Session's saved output: the bytes, where the next page starts, and whether this is the end.
     public func output(machineId: String, controlMachineId: String?, sessionId: UInt64, offset: UInt64,
                        limit: Int = 1024 * 1024, token: String) async throws -> (bytes: Data, next: UInt64, complete: Bool) {
-        let prefix = machineId == controlMachineId ? "api/v1" : "api/v1/machines/\(machineId)"
-        var url = base.appending(path: "\(prefix)/sessions/\(sessionId)/output")
+        var url = machineURL(base: base, machineId: machineId, controlMachineId: controlMachineId)
+            .appending(component: "sessions")
+            .appending(component: String(sessionId))
+            .appending(component: "output")
         url.append(queryItems: [URLQueryItem(name: "offset", value: String(offset)), URLQueryItem(name: "limit", value: String(limit))])
         var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await send(request)
         switch response.statusCode {
@@ -247,38 +313,64 @@ extension ControlClient {
             let complete = response.value(forHTTPHeaderField: "x-sentinal-output-complete") == "true"
             return (data, next, complete)
         case 401: throw SentinalError.signedOut
-        default: throw SentinalError.http(response.statusCode, path: "/\(prefix)/sessions/\(sessionId)/output")
+        default: throw SentinalError.http(response.statusCode, path: url.path())
         }
     }
 }
 
 extension ControlClient {
-    /// Sends one request on a Machine's Session socket and waits for the first reply `pick` accepts.
-    func request<T: Sendable>(_ request: ClientRequest, machineId: String, controlMachineId: String?, token: String,
-                              timeout: Duration = .seconds(8),
-                              pick: @escaping @Sendable (DaemonMessage) -> T?) async throws -> T {
+    /// Sends one request on a Machine's Session socket and waits for the first reply `pick` accepts, or nil on timeout.
+    func requestOptional<T: Sendable>(_ request: ClientRequest, machineId: String, controlMachineId: String?, token: String,
+                                      timeout: Duration = .seconds(8),
+                                      pick: @escaping @Sendable (DaemonMessage) -> T?) async throws -> T? {
         let socket = sessionSocket(machineId: machineId, controlMachineId: controlMachineId, token: token)
         socket.resume()
         defer { socket.cancel(with: .normalClosure, reason: nil) }
         try await socket.send(.string(request.envelope()))
         return try await withThrowingTaskGroup(of: T?.self) { group in
             group.addTask {
-                while true {
-                    guard case let .string(text) = try await socket.receive() else { continue }
+                while !Task.isCancelled {
+                    let frame: URLSessionWebSocketTask.Message
+                    do {
+                        frame = try await socket.receive()
+                    } catch {
+                        if socket.closeCode.rawValue == 4001 { throw SentinalError.signedOut }
+                        throw error
+                    }
+                    guard case let .string(text) = frame else { continue }
                     let message = try DaemonMessage.decode(text)
                     if let value = pick(message) { return value }
                     if case let .error(reason) = message { throw SentinalError.refused(reason) }
                 }
+                return nil
             }
             group.addTask {
                 try await Task.sleep(for: timeout)
                 return nil
             }
-            let first = try await group.next() ?? nil
-            group.cancelAll()
-            guard let first else { throw SentinalError.unreachable("the Machine did not answer in time") }
-            return first
+            do {
+                let first = try await group.next() ?? nil
+                // Cancel the socket inside the group so a blocked `receive()` exits immediately instead of deadlocking.
+                socket.cancel(with: .normalClosure, reason: nil)
+                group.cancelAll()
+                return first
+            } catch {
+                socket.cancel(with: .normalClosure, reason: nil)
+                group.cancelAll()
+                throw error
+            }
         }
+    }
+
+    /// Sends one request on a Machine's Session socket and waits for the first reply `pick` accepts.
+    func request<T: Sendable>(_ request: ClientRequest, machineId: String, controlMachineId: String?, token: String,
+                              timeout: Duration = .seconds(8),
+                              pick: @escaping @Sendable (DaemonMessage) -> T?) async throws -> T {
+        guard let value = try await requestOptional(request, machineId: machineId, controlMachineId: controlMachineId,
+                                                    token: token, timeout: timeout, pick: pick) else {
+            throw SentinalError.unreachable("the Machine did not answer in time")
+        }
+        return value
     }
 
     /// Every Session on a Machine, asked of the Machine itself (for one the snapshot does not cover).
@@ -291,10 +383,12 @@ extension ControlClient {
 
     /// Starts a terminal (the owner's shell) on a Machine and returns it.
     public func createSession(machineId: String, controlMachineId: String?, token: String,
-                              cwd: String?, title: String?, cols: UInt16 = 80, rows: UInt16 = 24) async throws -> MachineSession {
+                              cwd: String?, title: String?, cols: UInt16 = 80, rows: UInt16 = 24,
+                              existingIds: Set<UInt64> = []) async throws -> MachineSession {
         try await request(.createSession(cwd: cwd, title: title, cols: cols, rows: rows),
                           machineId: machineId, controlMachineId: controlMachineId, token: token) { message in
             if case let .sessionUpdated(session) = message, session.origin == "UI", session.machineId == machineId,
+               !existingIds.contains(session.id),
                session.title == title || title == nil { return session }
             return nil
         }

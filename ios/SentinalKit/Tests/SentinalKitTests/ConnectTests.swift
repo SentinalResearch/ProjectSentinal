@@ -25,6 +25,8 @@ import Testing
         let failure = AuthFailure(code: "INVALID_PASSWORD", message: "", attemptsRemaining: 4, retryAt: nil)
         #expect(failure.error == .wrongPassword(attemptsRemaining: 4))
         #expect(failure.error.errorDescription == "Incorrect password. 4 attempts left before a lock.")
+        let other = AuthFailure(code: "SETUP_REQUIRED", message: "Finish setup on the host", attemptsRemaining: nil, retryAt: nil)
+        #expect(other.error == .refused("Finish setup on the host"))
     }
 }
 
@@ -135,6 +137,16 @@ import Testing
 
     @Test func loopbackOnlyWhenAllowed() throws {
         #expect(try ControlAddress.parse("http://127.0.0.1:7461", allowLoopback: true).absoluteString == "http://127.0.0.1:7461")
+        #expect(try ControlAddress.parse("HTTPS://mac-mini.tail1a2b.ts.net").absoluteString == "https://mac-mini.tail1a2b.ts.net")
+        #expect(throws: SentinalError.self) { try ControlAddress.parse("https://.ts.net") }
+        #expect(throws: SentinalError.self) { try ControlAddress.parse("ftp://localhost:7461", allowLoopback: true) }
+    }
+
+    @Test func machinePathSegmentBlocksTraversal() {
+        #expect(ControlClient.safePathSegment("..") == "_")
+        #expect(ControlClient.safePathSegment(".") == "_")
+        #expect(ControlClient.safePathSegment("../admin") == "_")
+        #expect(ControlClient.safePathSegment("mac-mini") == "mac-mini")
     }
 }
 
@@ -200,5 +212,46 @@ import Testing
         #expect(TerminalKey.control("c") == [0x03])
         #expect(TerminalKey.control("D") == [0x04])
         #expect(TerminalKey.control("1") == nil)
+    }
+
+    @Test func alternateScreenHandlesLongNumbersMultiParamsAndSanitizer() {
+        var tracker = AlternateScreenTracker()
+        // Long numeric parameter must not overflow Int.
+        let overflowChanged = tracker.feed(Array("\u{1b}[?999999999999999999999999999h".utf8))
+        #expect(!overflowChanged)
+        #expect(!tracker.active)
+        // Multi-parameter DECSET sequence.
+        let entered = tracker.feed(Array("\u{1b}[?25;1049h".utf8))
+        #expect(entered)
+        #expect(tracker.active)
+        let left = tracker.feed(Array("\u{1b}[?1049;25l".utf8))
+        #expect(left)
+        #expect(!tracker.active)
+        // Sanitizer strips ESC/OSC/C1 controls from untrusted error text.
+        #expect(TerminalText.sanitize("bad \u{1b}]52;c;YQ==\u{07}text\u{9b}31m") == "bad ]52;c;YQ==text31m")
+    }
+
+    @Test func scrollbackClearTrackerDetectsCsi3JAcrossFrames() {
+        var tracker = ScrollbackClearTracker()
+        let ed2 = tracker.feed(Array("\u{1b}[H\u{1b}[2J".utf8))
+        #expect(!ed2)
+        let privateEd3 = tracker.feed(Array("\u{1b}[?3J".utf8))
+        #expect(!privateEd3)
+        let part1 = tracker.feed(Array("ok\u{1b}[3".utf8))
+        #expect(!part1)
+        let part2 = tracker.feed(Array("J\u{1b}[H\u{1b}[2J".utf8))
+        #expect(part2)
+        let leadingZero = tracker.feed(Array("\u{1b}[03J".utf8))
+        #expect(leadingZero)
+        let longNumber = tracker.feed(Array("\u{1b}[3000000000000000000000J".utf8))
+        #expect(!longNumber)
+    }
+
+    @Test func openQuestionsIncludesEventIdZero() {
+        var snapshot = Demo.snapshot
+        snapshot.machines[1].events = [
+            ProjectedEventSummary(id: 0, sessionId: 7, at: 1, facts: .waiting),
+        ]
+        #expect(OpenQuestions.events(in: snapshot) == [SessionKey(machineId: "mac-mini", sessionId: 7): 0])
     }
 }

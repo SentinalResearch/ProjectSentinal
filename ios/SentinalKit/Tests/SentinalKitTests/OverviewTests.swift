@@ -79,5 +79,20 @@ import Testing
         ]
         #expect(OverviewModel.percent(session, events: events) == 75)
         #expect(OverviewModel.percent(session, events: []) == nil)
+
+        let withLaterCheckpoint = events + [
+            ProjectedEventSummary(id: 4, sessionId: 2, at: 40, facts: .checkpoint),
+        ]
+        #expect(OverviewModel.percent(session, events: withLaterCheckpoint) == 75)
+        #expect(OverviewModel.clampedPercent(.nan) == nil)
+        #expect(OverviewModel.clampedPercent(.infinity) == nil)
+        #expect(OverviewModel.clampedPercent(1e30) == 1000)
+    }
+
+    @Test func sortingHandlesInt64MinTimestampWithoutOverflow() {
+        var snapshot = Demo.snapshot
+        snapshot.machines[0].sessions[1].processStartedAt = Int64.min
+        let model = OverviewModel(snapshot: snapshot)
+        #expect(model.needs.contains { $0.startedAt == Int64.min })
     }
 }

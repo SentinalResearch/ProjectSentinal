@@ -187,10 +187,14 @@ public enum TerminalFrame {
 
 /// Follows whether a full-screen program (vim, htop, less) holds the screen,
 /// from the alternate-screen switches in the output (`ESC [ ? 1049|1047|47 h/l`).
-/// A switch split across two frames is still seen.
+/// Supports multi-parameter DECSET sequences (`ESC [ ? 25 ; 1049 h`) and
+/// switches split across frames, without overflowing on long digit runs.
 public struct AlternateScreenTracker: Sendable {
     public private(set) var active = false
     private var tail: [UInt8] = []
+
+    /// The longest incomplete DEC private mode prefix carried across chunks.
+    private static let maxTailLength = 64
 
     public init() {}
 
@@ -198,23 +202,124 @@ public struct AlternateScreenTracker: Sendable {
     public mutating func feed<C: Collection>(_ bytes: C) -> Bool where C.Element == UInt8 {
         let before = active
         let data = tail + Array(bytes)
+        tail = []
         var i = 0
-        while i + 3 < data.count {
-            if data[i] == 0x1b, data[i + 1] == 0x5b, data[i + 2] == 0x3f {   // ESC [ ?
-                var j = i + 3
-                var number = 0
-                while j < data.count, (0x30...0x39).contains(data[j]) { number = number * 10 + Int(data[j] - 0x30); j += 1 }
-                if j < data.count, [1049, 1047, 47].contains(number) {
-                    if data[j] == 0x68 { active = true } else if data[j] == 0x6c { active = false }
+        while i < data.count {
+            guard data[i] == 0x1b else { i += 1; continue }
+            if i + 1 == data.count {
+                tail = [0x1b]
+                break
+            }
+            guard data[i + 1] == 0x5b else { i += 1; continue }            // ESC [
+            if i + 2 == data.count {
+                tail = Array(data[i...])
+                break
+            }
+            guard data[i + 2] == 0x3f else { i += 2; continue }            // ESC [ ?
+            var j = i + 3
+            var number = 0
+            var hasDigits = false
+            var matched = false
+            var complete = false
+            while j < data.count {
+                let b = data[j]
+                if (0x30...0x39).contains(b) {
+                    hasDigits = true
+                    if number <= 1049 { number = number * 10 + Int(b - 0x30) }
+                    j += 1
+                } else if b == 0x3b {                                      // ';'
+                    if hasDigits, [1049, 1047, 47].contains(number) { matched = true }
+                    number = 0
+                    hasDigits = false
+                    j += 1
+                } else {
+                    if hasDigits, [1049, 1047, 47].contains(number) { matched = true }
+                    if matched {
+                        if b == 0x68 { active = true } else if b == 0x6c { active = false }
+                    }
+                    complete = true
+                    j += 1
+                    break
                 }
+            }
+            if complete {
                 i = j
             } else {
-                i += 1
+                if data.count - i <= Self.maxTailLength { tail = Array(data[i...]) }
+                break
             }
         }
-        tail = Array(data.suffix(8))
-        if tail.contains(0x1b) == false { tail = [] }
         return active != before
+    }
+}
+
+/// Detects CSI Erase Saved Lines (`ESC [ 3 J`) across frame boundaries so the
+/// terminal view can re-sync its scroll geometry after `clear` trims scrollback.
+public struct ScrollbackClearTracker: Sendable {
+    private var tail: [UInt8] = []
+    private static let maxTailLength = 32
+
+    public init() {}
+
+    /// Reads more output; returns true when at least one `ESC [ 3 J` sequence appeared.
+    public mutating func feed<C: Collection>(_ bytes: C) -> Bool where C.Element == UInt8 {
+        var cleared = false
+        let data = tail + Array(bytes)
+        tail = []
+        var i = 0
+        while i < data.count {
+            guard data[i] == 0x1b else { i += 1; continue }
+            if i + 1 == data.count {
+                tail = [0x1b]
+                break
+            }
+            guard data[i + 1] == 0x5b else { i += 1; continue }            // ESC [
+            var j = i + 2
+            var firstParam = 0
+            var hasDigits = false
+            var inFirstParam = true
+            var complete = false
+            while j < data.count {
+                let b = data[j]
+                if (0x30...0x39).contains(b) {
+                    if inFirstParam {
+                        hasDigits = true
+                        if firstParam <= 3 { firstParam = firstParam * 10 + Int(b - 0x30) }
+                    }
+                    j += 1
+                } else if b == 0x3b {                                      // ';'
+                    inFirstParam = false
+                    j += 1
+                } else if b == 0x1b {
+                    complete = true
+                    break
+                } else {
+                    if b == 0x4a, hasDigits, firstParam == 3 {             // 'J'
+                        cleared = true
+                    }
+                    complete = true
+                    j += 1
+                    break
+                }
+            }
+            if complete {
+                i = j
+            } else {
+                if data.count - i <= Self.maxTailLength { tail = Array(data[i...]) }
+                break
+            }
+        }
+        return cleared
+    }
+}
+
+/// Strips ASCII/C1 control characters from untrusted text before printing it into a terminal.
+public enum TerminalText {
+    public static func sanitize(_ text: String) -> String {
+        String(text.unicodeScalars.filter { scalar in
+            let v = scalar.value
+            return v >= 0x20 && v != 0x7f && !(0x80...0x9f).contains(v)
+        })
     }
 }
 
@@ -253,6 +358,8 @@ public enum SentinalError: Error, Equatable, LocalizedError {
     case locked(until: Timestamp?)
     case signedOut
     case unreachable(String)
+    /// TLS certificate or handshake validation failed.
+    case tlsFailed(String)
     /// The daemon refused a request and said why.
     case refused(String)
 
@@ -267,6 +374,7 @@ public enum SentinalError: Error, Equatable, LocalizedError {
             if let until { "Too many tries. Try again after \(Date(timeIntervalSince1970: TimeInterval(until) / 1000).formatted(date: .omitted, time: .shortened))." } else { "Too many tries. Try again later." }
         case .signedOut: "Your sign-in ended. Sign in again."
         case let .unreachable(host): "Can't reach \(host). Is Tailscale on?"
+        case let .tlsFailed(host): "Could not verify a secure HTTPS connection to \(host)."
         case let .refused(reason): "The Machine refused: \(reason)."
         }
     }

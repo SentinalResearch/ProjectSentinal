@@ -17,12 +17,15 @@ import SentinalKit
 struct TerminalScreen: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// Fewer keys: one slim row instead of chips plus keys. Kept between terminals.
+    @AppStorage("terminal.fewerKeys") private var fewerKeys = false
+    @State private var newTerminal: TerminalRoute?
+    @State private var starting = false
     let key: SessionKey
     @State private var session: TerminalSession?
 
-    /// The session is made before the screen opens, so the command field exists
-    /// on the first frame and the keyboard rises with the push.
-    init(key: SessionKey, session: TerminalSession) {
+    init(key: SessionKey, session: TerminalSession? = nil) {
         self.key = key
         _session = State(initialValue: session)
     }
@@ -36,13 +39,17 @@ struct TerminalScreen: View {
     @State private var finding = false
     @State private var query = ""
     @State private var matches = (index: 0, total: 0)
+    @State private var pendingLink: URL?
+    @State private var pendingPaste: String?
     @FocusState private var findFocused: Bool
 
     var body: some View {
         let row = store.row(key)
         VStack(spacing: 0) {
             if let session {
-                TerminalCanvas(session: session, fontSize: fontSize, keysFocus: keysFocus)
+                TerminalCanvas(session: session, fontSize: fontSize, keysFocus: keysFocus) { url in
+                    pendingLink = url
+                }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.terminal)
                     .overlay(alignment: .bottom) {
@@ -57,19 +64,32 @@ struct TerminalScreen: View {
                         }
                     }
                     .animation(.default, value: session.scrolledBack)
-                    .gesture(MagnifyGesture().onEnded { value in
+                    .simultaneousGesture(MagnifyGesture().onEnded { value in
                         fontSize = min(20, max(8, (fontSize * value.magnification).rounded()))
                     })
                     .accessibilityLabel("Terminal for \(row?.name ?? "Session")")
                 if case let .reconnecting(reason) = session.link { notice(reason, state: .stalled) }
                 if case let .unavailable(reason) = session.link { notice(reason, state: .failed) }
-                if finding { findBar(session) } else { controls(session: session, row: row) }
+                if finding {
+                    findBar(session)
+                } else if case let .ended(text) = session.link {
+                    endedBar(text, row: row)
+                } else {
+                    controls(session: session, row: row)
+                }
             }
         }
         .background(Theme.terminal)
         .navigationTitle(row?.name ?? "Terminal")
         .toolbarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+        // Landscape: every row counts. The bar goes; back and find move into the key row.
+        .toolbar(landscape ? .hidden : .visible, for: .navigationBar)
+        .statusBarHidden(landscape)
+        .navigationDestination(item: $newTerminal) { route in TerminalDestination(key: route.key) }
+        .onChange(of: session?.isEnded) { _, ended in
+            if ended == true { _ = session?.screen?.resignFirstResponder() }
+        }
         .toolbar {
             ToolbarItem(placement: .principal) { title(row) }
             ToolbarItem(placement: .topBarTrailing) {
@@ -80,7 +100,7 @@ struct TerminalScreen: View {
         .onChange(of: showingCtrl) { _, open in if open { session?.holdSize() } }
         .onChange(of: showingCommands) { _, open in if open { session?.holdSize() } }
         .sheet(isPresented: $showingCommands, onDismiss: afterSheet) {
-            CommandBlocksSheet(model: store.commandBlocks(for: key)) { command in
+            CommandBlocksSheet(key: key) { command in
                 line = command
                 session?.mode = .line
                 showingCommands = false
@@ -100,8 +120,38 @@ struct TerminalScreen: View {
             .presentationDetents([.height(330)])
             .presentationDragIndicator(.visible)
         }
+        .alert("Open link?", isPresented: Binding(
+            get: { pendingLink != nil },
+            set: { if !$0 { pendingLink = nil } }
+        ), presenting: pendingLink) { url in
+            Button("Open") {
+                UIApplication.shared.open(url)
+                pendingLink = nil
+            }
+            Button("Cancel", role: .cancel) { pendingLink = nil }
+        } message: { url in
+            Text(url.absoluteString)
+        }
+        .alert("Paste multiple lines?", isPresented: Binding(
+            get: { pendingPaste != nil },
+            set: { if !$0 { pendingPaste = nil } }
+        ), presenting: pendingPaste) { text in
+            Button("Paste") {
+                if let session { performPaste(text, into: session) }
+                pendingPaste = nil
+            }
+            Button("Cancel", role: .cancel) { pendingPaste = nil }
+        } message: { text in
+            let lines = text.components(separatedBy: .newlines).count
+            let preview = String(text.prefix(160))
+            Text("\(lines) lines will be sent to the terminal:\n\n\(preview)\(text.count > 160 ? "…" : "")")
+        }
         .onAppear {
-            if session == nil { session = store.terminalSession(for: key) }
+            if session == nil {
+                session = store.terminalSession(for: key)
+            } else {
+                session?.resumeIfNeeded()
+            }
             focusInput()
         }
         .task {
@@ -109,8 +159,16 @@ struct TerminalScreen: View {
             try? await Task.sleep(for: .milliseconds(350))
             if !keyboardUp && !finding { focusInput() }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
+        .task {
+            for await _ in NotificationCenter.default.notifications(named: UIResponder.keyboardWillShowNotification) {
+                keyboardUp = true
+            }
+        }
+        .task {
+            for await _ in NotificationCenter.default.notifications(named: UIResponder.keyboardWillHideNotification) {
+                keyboardUp = false
+            }
+        }
         .onDisappear { session?.stop() }
         .onChange(of: session?.mode) { _, mode in
             if mode == .keys { keysFocus += 1 } else { lineFocus += 1 }
@@ -134,12 +192,13 @@ struct TerminalScreen: View {
 
     private func subtitle(_ session: TerminalSession, _ row: SessionRow?) -> String {
         var parts = [row?.machineName ?? ""]
-        if session.cols > 0 { parts.append("\(session.cols)×\(session.rows)\(session.ownsSize ? "" : " · another screen sets the size")") }
+        if session.cols > 0 && !session.isEnded { parts.append("\(session.cols)×\(session.rows)\(session.ownsSize ? "" : " · another screen sets the size")") }
         switch session.link {
         case .connecting: parts.append("connecting")
         case .live: break
         case .reconnecting: parts.append("reconnecting")
         case .unavailable: parts.append("closed")
+        case .ended: parts.append("ended · read only")
         }
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
@@ -159,7 +218,11 @@ struct TerminalScreen: View {
         VStack(spacing: 8) {
             if let row, row.canAnswerYesNo, let prompt = row.prompt {
                 AnswerBar(prompt: prompt) { answer in
-                    session.send(bytes: Array(Answers.bytes(for: answer).utf8))
+                    if store.mode == .demo {
+                        store.answer(row.key, with: answer)
+                    } else {
+                        session.send(bytes: Array(Answers.bytes(for: answer).utf8))
+                    }
                 }
             }
             KeyRow(
@@ -167,14 +230,24 @@ struct TerminalScreen: View {
                 ctrl: { showingCtrl = true },
                 commands: { showingCommands = true },
                 paste: {
-                    if let text = UIPasteboard.general.string {
-                        if session.mode == .line { line += text } else { session.send(text: text) }
+                    guard let text = UIPasteboard.general.string, !text.isEmpty else { return }
+                    if session.mode == .line {
+                        line += text
+                    } else if text.contains("\n") || text.contains("\r") {
+                        pendingPaste = text
+                    } else {
+                        performPaste(text, into: session)
                     }
                 },
                 keyboardUp: keyboardUp,
                 toggleKeyboard: toggleKeyboard,
                 composing: session.mode == .line,
-                toggleCompose: { session.mode = session.mode == .line ? .keys : .line }
+                toggleCompose: { session.mode = session.mode == .line ? .keys : .line },
+                slim: fewerKeys || landscape,
+                landscape: landscape,
+                toggleSlim: landscape ? nil : { withAnimation(.snappy) { fewerKeys.toggle() } },
+                back: landscape ? { dismiss() } : nil,
+                find: landscape ? { startFind() } : nil
             )
             if session.mode == .line {
                 HStack(spacing: 10) {
@@ -195,9 +268,9 @@ struct TerminalScreen: View {
             }
         }
         .animation(.snappy, value: session.mode)
-        .padding(.horizontal, 10)
-        .padding(.top, 8)
-        .padding(.bottom, 6)
+        .padding(.horizontal, landscape ? 6 : 10)
+        .padding(.top, landscape ? 4 : 8)
+        .padding(.bottom, landscape ? 4 : 6)
         .fixedSize(horizontal: false, vertical: true)
         .background(Theme.terminal)
     }
@@ -261,8 +334,53 @@ struct TerminalScreen: View {
         line = ""
     }
 
+    private var landscape: Bool { verticalSizeClass == .compact }
+
+    /// An ended terminal: what it printed, read only, and a way to start a new one there.
+    private func endedBar(_ text: String, row: SessionRow?) -> some View {
+        HStack(spacing: 10) {
+            StateGlyph(state: row?.state ?? .completed, size: 16)
+            Text(text).font(.footnote).foregroundStyle(Theme.text2).lineLimit(2)
+            Spacer(minLength: 8)
+            if landscape {
+                Button { dismiss() } label: { Image(systemName: "chevron.left") }
+                    .accessibilityLabel("Back")
+            }
+            Button {
+                starting = true
+                Task {
+                    defer { starting = false }
+                    if let made = try? await store.createTerminal(on: key.machineId, cwd: nil, title: nil) {
+                        newTerminal = TerminalRoute(key: made)
+                    }
+                }
+            } label: {
+                Label(starting ? "Starting…" : "New terminal", systemImage: "plus")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 14).frame(height: 36)
+                    .foregroundStyle(.black).background(Theme.text1, in: Capsule())
+            }
+            .disabled(starting)
+            .accessibilityHint("Starts a new terminal on \(row?.machineName ?? "this Machine")")
+        }
+        .padding(.leading, 16).padding(.trailing, 10).padding(.vertical, 8)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(Theme.terminal)
+    }
+
     private func focusInput() {
+        guard session?.isEnded != true else { return }
         if session?.mode == .line { lineFocus += 1 } else { keysFocus += 1 }
+    }
+
+    /// Uses bracketed paste when the terminal has requested it.
+    private func performPaste(_ text: String, into session: TerminalSession) {
+        if let screen = session.screen {
+            screen.pasteText(text)
+        } else {
+            session.send(text: text)
+        }
     }
 
     /// Close the keyboard to see the whole screen; open it again into the same place.
@@ -285,8 +403,9 @@ struct TerminalCanvas: UIViewRepresentable {
     let fontSize: CGFloat
     /// Bumped to give the terminal the keyboard (Keys mode).
     let keysFocus: Int
+    let onOpenLink: (URL) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(session: session) }
+    func makeCoordinator() -> Coordinator { Coordinator(session: session, onOpenLink: onOpenLink) }
 
     func makeUIView(context: Context) -> TerminalView {
         let view = TerminalView(frame: .zero, font: UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular))
@@ -308,6 +427,7 @@ struct TerminalCanvas: UIViewRepresentable {
     }
 
     func updateUIView(_ view: TerminalView, context: Context) {
+        context.coordinator.onOpenLink = onOpenLink
         if view.font.pointSize != fontSize {
             view.font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         }
@@ -320,9 +440,19 @@ struct TerminalCanvas: UIViewRepresentable {
         }
     }
 
+    static func dismantleUIView(_ uiView: TerminalView, coordinator: Coordinator) {
+        coordinator.stopWatching()
+        if coordinator.session.screen === uiView {
+            coordinator.session.screen = nil
+            coordinator.session.output = nil
+            coordinator.session.resizeLocal = nil
+        }
+    }
+
     @MainActor
     final class Coordinator: NSObject, TerminalViewDelegate {
         let session: TerminalSession
+        var onOpenLink: (URL) -> Void
         weak var view: TerminalView?
         var focusTick = 0
         private var started = false
@@ -334,14 +464,25 @@ struct TerminalCanvas: UIViewRepresentable {
                 // UIKit reports scrolling on the main thread.
                 MainActor.assumeIsolated {
                     guard let self, let scroll = self.view else { return }
-                    let bottom = scroll.contentSize.height - scroll.bounds.height
-                    let back = bottom > 1 && scroll.contentOffset.y < bottom - 4
+                    let bottom = max(0, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+                    // Geometry only: SwiftTerm moves the offset while holding its terminal lock,
+                    // and `canScroll` takes that lock again (a non-recursive lock: a crash).
+                    let scrollable = scroll.contentSize.height > scroll.bounds.height + 1
+                    let back = scrollable && bottom > 1 && scroll.contentOffset.y < bottom - 4
                     self.session.scrolled(to: back ? 0 : 1)
                 }
             }
         }
 
-        init(session: TerminalSession) { self.session = session }
+        func stopWatching() {
+            offsetWatch?.invalidate()
+            offsetWatch = nil
+        }
+
+        init(session: TerminalSession, onOpenLink: @escaping (URL) -> Void) {
+            self.session = session
+            self.onOpenLink = onOpenLink
+        }
 
         func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
             guard newCols > 1, newRows > 1 else { return }
@@ -359,13 +500,19 @@ struct TerminalCanvas: UIViewRepresentable {
 
         func setTerminalTitle(source: TerminalView, title: String) {}
         func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
-        func scrolled(source: TerminalView, position: Double) { session.scrolled(to: position) }
+        func scrolled(source: TerminalView, position: Double) {
+            // Called under SwiftTerm's terminal lock: read nothing from the terminal here.
+            session.scrolled(to: position)
+        }
         func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) {
-            if let url = URL(string: request.link), url.scheme == "https" { UIApplication.shared.open(url) }
+            guard let url = URL(string: request.link),
+                  url.scheme?.lowercased() == "https",
+                  let host = url.host, !host.isEmpty else { return }
+            onOpenLink(url)
         }
         func bell(source: TerminalView) { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
         func clipboardCopy(source: TerminalView, content: Data) {
-            if let text = String(data: content, encoding: .utf8) { UIPasteboard.general.string = text }
+            // Untrusted terminal output (OSC 52) must not silently overwrite the clipboard.
         }
         func clipboardRead(source: TerminalView) -> Data? { nil }
         func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
@@ -392,7 +539,10 @@ struct AnswerBar: View {
     }
 }
 
-/// esc, ctrl, tab, the arrow stick, then the symbols a shell needs most; Paste on the left of the chips.
+/// esc, ctrl, tab, the arrow stick, then the symbols a shell needs most, under
+/// a row of chips (keyboard, compose, fewer keys, Commands, Paste, snippets).
+/// Slim: one row with only what a shell needs most; landscape is always slim and
+/// carries back and find, since the bar above is hidden there.
 struct KeyRow: View {
     let send: ([UInt8]) -> Void
     let ctrl: () -> Void
@@ -402,39 +552,70 @@ struct KeyRow: View {
     let toggleKeyboard: () -> Void
     let composing: Bool
     let toggleCompose: () -> Void
+    var slim = false
+    var landscape = false
+    var toggleSlim: (() -> Void)?
+    var back: (() -> Void)?
+    var find: (() -> Void)?
 
     var body: some View {
-        VStack(spacing: 6) {
-            ScrollView(.horizontal) {
-                HStack(spacing: 6) {
-                    icon(keyboardUp ? "keyboard.chevron.compact.down" : "keyboard", on: false,
-                         label: keyboardUp ? "Hide the keyboard" : "Show the keyboard", action: toggleKeyboard)
-                    icon("square.and.pencil", on: composing,
-                         label: composing ? "Type directly" : "Compose a command", action: toggleCompose)
-                    chip("Commands", systemImage: "list.bullet.rectangle", action: commands)
-                    chip("Paste", systemImage: "doc.on.clipboard", action: paste)
-                    ForEach(["&&", "| grep ", "2>&1", "~/", "../", "$("], id: \.self) { snippet in
-                        chip(snippet.trimmingCharacters(in: .whitespaces)) { send(Array(snippet.utf8)) }
+        if slim {
+            HStack(spacing: 6) {
+                if let back { icon("chevron.left", on: false, label: "Back", height: 36, action: back) }
+                icon(keyboardUp ? "keyboard.chevron.compact.down" : "keyboard", on: false,
+                     label: keyboardUp ? "Hide the keyboard" : "Show the keyboard", height: 36, action: toggleKeyboard)
+                icon("square.and.pencil", on: composing,
+                     label: composing ? "Type directly" : "Compose a command", height: 36, action: toggleCompose)
+                key("esc", height: 36) { send(TerminalKey.escape.bytes) }
+                key("ctrl", height: 36, action: ctrl)
+                key("tab", height: 36) { send(TerminalKey.tab.bytes) }
+                ArrowStick(send: send).frame(width: 64, height: 36)
+                if landscape {
+                    ForEach(["|", "~", "/", "-"], id: \.self) { symbol in
+                        key(symbol, height: 36) { send(Array(symbol.utf8)) }
+                    }
+                    icon("doc.on.clipboard", on: false, label: "Paste", height: 36, action: paste)
+                    icon("list.bullet.rectangle", on: false, label: "Commands", height: 36, action: commands)
+                }
+                if let find { icon("magnifyingglass", on: false, label: "Find in the scrollback", height: 36, action: find) }
+                if let toggleSlim { icon("chevron.up", on: false, label: "More keys", height: 36, action: toggleSlim) }
+            }
+            .transition(.opacity)
+        } else {
+            VStack(spacing: 6) {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        icon(keyboardUp ? "keyboard.chevron.compact.down" : "keyboard", on: false,
+                             label: keyboardUp ? "Hide the keyboard" : "Show the keyboard", action: toggleKeyboard)
+                        icon("square.and.pencil", on: composing,
+                             label: composing ? "Type directly" : "Compose a command", action: toggleCompose)
+                        if let toggleSlim { icon("chevron.down", on: false, label: "Fewer keys", action: toggleSlim) }
+                        chip("Commands", systemImage: "list.bullet.rectangle", action: commands)
+                        chip("Paste", systemImage: "doc.on.clipboard", action: paste)
+                        ForEach(["&&", "| grep ", "2>&1", "~/", "../", "$("], id: \.self) { snippet in
+                            chip(snippet.trimmingCharacters(in: .whitespaces)) { send(Array(snippet.utf8)) }
+                        }
                     }
                 }
+                .scrollIndicators(.hidden)
+                HStack(spacing: 6) {
+                    key("esc") { send(TerminalKey.escape.bytes) }
+                    key("ctrl", action: ctrl)
+                    key("tab") { send(TerminalKey.tab.bytes) }
+                    ArrowStick(send: send).frame(width: 74, height: 42)
+                    key("|") { send(Array("|".utf8)) }
+                    key("~") { send(Array("~".utf8)) }
+                    key("/") { send(Array("/".utf8)) }
+                    key("-") { send(Array("-".utf8)) }
+                }
             }
-            .scrollIndicators(.hidden)
-            HStack(spacing: 6) {
-                key("esc") { send(TerminalKey.escape.bytes) }
-                key("ctrl", action: ctrl)
-                key("tab") { send(TerminalKey.tab.bytes) }
-                ArrowStick(send: send).frame(width: 74, height: 42)
-                key("|") { send(Array("|".utf8)) }
-                key("~") { send(Array("~".utf8)) }
-                key("/") { send(Array("/".utf8)) }
-                key("-") { send(Array("-".utf8)) }
-            }
+            .transition(.opacity)
         }
     }
 
-    private func key(_ label: String, action: @escaping () -> Void) -> some View {
+    private func key(_ label: String, height: CGFloat = 42, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label).font(.mono(14, weight: .medium)).frame(maxWidth: .infinity, minHeight: 42)
+            Text(label).font(.mono(14, weight: .medium)).frame(maxWidth: .infinity, minHeight: height)
                 .foregroundStyle(Theme.text1)
                 .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
         }
@@ -443,11 +624,11 @@ struct KeyRow: View {
         .accessibilityLabel(label == "esc" ? "Escape" : label == "ctrl" ? "Control keys" : label == "tab" ? "Tab" : label)
     }
 
-    private func icon(_ name: String, on: Bool, label: String, action: @escaping () -> Void) -> some View {
+    private func icon(_ name: String, on: Bool, label: String, height: CGFloat = 32, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: name).font(.subheadline)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 40, height: 32)
+                .frame(width: 40, height: height)
                 .foregroundStyle(on ? Color.black : Theme.text1)
                 .background(on ? Theme.text1 : Color.white.opacity(0.08), in: Capsule())
         }

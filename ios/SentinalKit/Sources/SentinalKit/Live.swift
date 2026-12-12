@@ -113,7 +113,11 @@ public enum OpenQuestions {
             for event in machine.events where waiting.contains(event.sessionId) {
                 guard case .waiting = event.facts else { continue }
                 let key = SessionKey(machineId: machine.machineId, sessionId: event.sessionId)
-                if event.id > result[key] ?? 0 { result[key] = event.id }
+                if let existing = result[key] {
+                    if event.id > existing { result[key] = event.id }
+                } else {
+                    result[key] = event.id
+                }
             }
         }
         return result

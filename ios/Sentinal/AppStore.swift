@@ -32,25 +32,36 @@ final class AppStore {
 
     private var liveTask: Task<Void, Never>?
     private var directTask: Task<Void, Never>?
+    /// The control's unmerged projection snapshot, so direct session refreshes replace stale omitted rows cleanly.
+    private var baseSnapshot: ControlProjectionSnapshot
     /// Sessions asked of Machines the snapshot does not cover, by Machine.
     private var directSessions: [String: [ProjectedSession]] = [:]
     private var asked: [SessionKey: UInt64] = [:]
     private var promptEvents: [SessionKey: UInt64] = [:]
+    private var bannerToken = 0
 
     init() {
-        let arguments = ProcessInfo.processInfo.arguments
-        if arguments.contains("--demo") || UserDefaults.standard.bool(forKey: "useDemo") {
+        let empty = ControlProjectionSnapshot(viewRevision: 0, generatedAt: 0, machines: [])
+        #if DEBUG
+        let demoRequested = ProcessInfo.processInfo.arguments.contains("--demo") || UserDefaults.standard.bool(forKey: "useDemo")
+        #else
+        let demoRequested = UserDefaults.standard.bool(forKey: "useDemo")
+        #endif
+        if demoRequested {
             mode = .demo
+            baseSnapshot = Demo.snapshot
             snapshot = Demo.snapshot
             prompts = Demo.prompts
         } else if let saved = Keychain.load(), !saved.expired {
             mode = .live
             credentials = saved
-            snapshot = ControlProjectionSnapshot(viewRevision: 0, generatedAt: 0, machines: [])
+            baseSnapshot = empty
+            snapshot = empty
             startLive()
         } else {
             mode = .signedOut
-            snapshot = ControlProjectionSnapshot(viewRevision: 0, generatedAt: 0, machines: [])
+            baseSnapshot = empty
+            snapshot = empty
         }
     }
 
@@ -58,10 +69,14 @@ final class AppStore {
         OverviewModel(snapshot: snapshot, prompts: prompts, hidden: hidden)
     }
 
-    /// Every Session on every Machine, for the Terminals tab and search.
+    /// Every visible Session on every Machine, for the Terminals tab, Overview running list, and search.
     var allRows: [SessionRow] {
         snapshot.machines.flatMap { machine in
-            machine.sessions.map { OverviewModel.row($0, machine: machine, prompt: prompts[SessionKey(machineId: machine.machineId, sessionId: $0.id)]) }
+            machine.sessions.compactMap { session -> SessionRow? in
+                let key = SessionKey(machineId: machine.machineId, sessionId: session.id)
+                guard session.dismissedAt == nil, !hidden.contains(key) else { return nil }
+                return OverviewModel.row(session, machine: machine, prompt: prompts[key])
+            }
         }
     }
 
@@ -82,7 +97,12 @@ final class AppStore {
     /// A terminal for a Session: attached to its owning Machine when live, a local stand-in in demo.
     func terminalSession(for key: SessionKey) -> TerminalSession {
         guard mode == .live, let credentials else { return TerminalSession(key: key, route: nil) }
-        return TerminalSession(key: key, route: (ControlClient(base: credentials.base), credentials.token, snapshot.controlMachineId))
+        let session = TerminalSession(key: key, route: (ControlClient(base: credentials.base), credentials.token, snapshot.controlMachineId))
+        // A terminal the list already shows as ended opens on what it printed, read only.
+        if let state = row(key)?.state, ![.running, .waiting, .stalled, .idle, .created].contains(state) {
+            session.preferSaved = true
+        }
+        return session
     }
 
     // MARK: Sign-in
@@ -118,8 +138,10 @@ final class AppStore {
     func useDemo() {
         liveTask?.cancel()
         directTask?.cancel()
+        directSessions = [:]
         UserDefaults.standard.set(true, forKey: "useDemo")
         reset(to: .demo)
+        baseSnapshot = Demo.snapshot
         snapshot = Demo.snapshot
         prompts = Demo.prompts
     }
@@ -141,7 +163,9 @@ final class AppStore {
 
     private func reset(to mode: Mode) {
         self.mode = mode
-        snapshot = ControlProjectionSnapshot(viewRevision: 0, generatedAt: 0, machines: [])
+        let empty = ControlProjectionSnapshot(viewRevision: 0, generatedAt: 0, machines: [])
+        baseSnapshot = empty
+        snapshot = empty
         prompts = [:]; hidden = []; asked = [:]; promptEvents = [:]
         link = .connecting
     }
@@ -165,20 +189,38 @@ final class AppStore {
     /// An older worker (or a control with its read model off) uploads no projection, and a
     /// bounded snapshot may leave Sessions out: ask those Machines for their Sessions, as the PWA does.
     private func refreshDirect() async {
-        guard mode == .live, let credentials else { return }
-        let client = ControlClient(base: credentials.base)
-        let control = snapshot.controlMachineId
-        for machine in snapshot.machines where machine.needsDirectSessionList && machine.registryStatus == .online {
-            guard let list = try? await client.listSessions(machineId: machine.machineId, controlMachineId: control,
-                                                            token: credentials.token) else { continue }
-            directSessions[machine.machineId] = list.map(\.projected)
+        guard !Task.isCancelled, mode == .live, let credentials else { return }
+        if credentials.expired {
+            endSignIn("Your sign-in ended. Sign in again.")
+            return
         }
-        snapshot = withDirect(snapshot)
+        let client = ControlClient(base: credentials.base)
+        let control = baseSnapshot.controlMachineId
+        let machines = baseSnapshot.machines
+        let coveredIds = Set(machines.filter(\.needsDirectSessionList).map(\.machineId))
+        directSessions = directSessions.filter { coveredIds.contains($0.key) }
+        for machine in machines where machine.needsDirectSessionList && machine.registryStatus == .online {
+            guard !Task.isCancelled else { return }
+            do {
+                let list = try await client.listSessions(machineId: machine.machineId, controlMachineId: control,
+                                                         token: credentials.token)
+                guard !Task.isCancelled, mode == .live, self.credentials == credentials else { return }
+                directSessions[machine.machineId] = list.map(\.projected)
+            } catch SentinalError.signedOut {
+                guard mode == .live, self.credentials == credentials else { return }
+                endSignIn("Your sign-in ended. Sign in again.")
+                return
+            } catch {
+                continue
+            }
+        }
+        guard !Task.isCancelled, mode == .live, self.credentials == credentials else { return }
+        snapshot = withDirect(baseSnapshot)
         refreshPrompts()
     }
 
-    private func withDirect(_ snapshot: ControlProjectionSnapshot) -> ControlProjectionSnapshot {
-        var merged = snapshot
+    private func withDirect(_ source: ControlProjectionSnapshot) -> ControlProjectionSnapshot {
+        var merged = source
         for i in merged.machines.indices where merged.machines[i].needsDirectSessionList {
             guard let list = directSessions[merged.machines[i].machineId] else { continue }
             if !merged.machines[i].projectionAvailable {
@@ -212,11 +254,20 @@ final class AppStore {
             }
             return SessionKey(machineId: machineId, sessionId: id)
         }
-        let created = try await ControlClient(base: credentials.base).createSession(
-            machineId: machineId, controlMachineId: snapshot.controlMachineId, token: credentials.token, cwd: cwd, title: title)
-        if let m = snapshot.machines.firstIndex(where: { $0.machineId == machineId }),
-           !snapshot.machines[m].sessions.contains(where: { $0.id == created.id }) {
-            snapshot.machines[m].sessions.append(created.projected)
+        let existingIds = Set(snapshot.machines.first { $0.machineId == machineId }?.sessions.map(\.id) ?? [])
+        let created: MachineSession
+        do {
+            created = try await ControlClient(base: credentials.base).createSession(
+                machineId: machineId, controlMachineId: snapshot.controlMachineId, token: credentials.token,
+                cwd: cwd, title: title, existingIds: existingIds)
+        } catch SentinalError.signedOut {
+            endSignIn("Your sign-in ended. Sign in again.")
+            throw SentinalError.signedOut
+        }
+        if let m = baseSnapshot.machines.firstIndex(where: { $0.machineId == machineId }),
+           !baseSnapshot.machines[m].sessions.contains(where: { $0.id == created.id }) {
+            baseSnapshot.machines[m].sessions.append(created.projected)
+            snapshot = withDirect(baseSnapshot)
         }
         say("Started \(title ?? "a terminal") on \(snapshot.machines.first { $0.machineId == machineId }?.displayName ?? machineId)")
         return SessionKey(machineId: machineId, sessionId: created.id)
@@ -235,8 +286,11 @@ final class AppStore {
         Task { [weak self] in
             do {
                 try await client.kill(sessionId: key.sessionId, machineId: key.machineId, controlMachineId: control, token: credentials.token)
-                self?.update(key) { $0.state = .interrupted }
-                self?.say("Ended \(row.name)")
+                guard let self, self.mode == .live, self.credentials == credentials else { return }
+                self.update(key) { $0.state = .interrupted }
+                self.say("Ended \(row.name)")
+            } catch SentinalError.signedOut {
+                self?.endSignIn("Your sign-in ended. Sign in again.")
             } catch {
                 self?.say("Not ended: \((error as? LocalizedError)?.errorDescription ?? "the connection failed")")
             }
@@ -246,16 +300,23 @@ final class AppStore {
     private func runLive() async {
         var backoff: Double = 1
         while !Task.isCancelled, mode == .live, let credentials {
+            if credentials.expired {
+                endSignIn("Your sign-in ended. Sign in again.")
+                return
+            }
             let client = ControlClient(base: credentials.base)
             do {
-                if snapshot.viewRevision > 0 { link = .reconnecting("Loading") } else { link = .connecting }
-                snapshot = withDirect(try await client.snapshot(token: credentials.token))
+                if baseSnapshot.viewRevision > 0 { link = .reconnecting("Loading") } else { link = .connecting }
+                let loaded = try await client.snapshot(token: credentials.token)
+                guard !Task.isCancelled, mode == .live, self.credentials == credentials else { return }
+                baseSnapshot = loaded
+                snapshot = withDirect(baseSnapshot)
                 link = .live
-                backoff = 1
                 refreshPrompts()
-                let socket = client.liveSocket(after: snapshot.viewRevision, token: credentials.token)
+                let socket = client.liveSocket(after: baseSnapshot.viewRevision, token: credentials.token)
                 socket.resume()
                 defer { socket.cancel(with: .goingAway, reason: nil) }
+                var receivedDelta = false
                 while !Task.isCancelled {
                     let frame: URLSessionWebSocketTask.Message
                     do { frame = try await socket.receive() } catch {
@@ -264,8 +325,16 @@ final class AppStore {
                     }
                     guard case let .string(text) = frame,
                           let message = try? JSONDecoder().decode(ControlProjectionMessage.self, from: Data(text.utf8)),
-                          snapshot.apply(message) == .applied else { break }
+                          baseSnapshot.apply(message) == .applied else { break }
+                    receivedDelta = true
+                    backoff = 1
+                    snapshot = withDirect(baseSnapshot)
                     refreshPrompts()
+                }
+                if !Task.isCancelled, !receivedDelta {
+                    // Avoid a tight reload spin loop if the stream repeatedly sends SNAPSHOT_REQUIRED or bad frames.
+                    try? await Task.sleep(for: .seconds(backoff))
+                    backoff = min(backoff * 2, 30)
                 }
             } catch SentinalError.signedOut {
                 endSignIn("Your sign-in ended. Sign in again.")
@@ -287,16 +356,29 @@ final class AppStore {
             prompts[key] = nil   // that question is over
         }
         promptEvents = promptEvents.filter { open[$0.key] == $0.value }
+        asked = asked.filter { open[$0.key] == $0.value }
         let control = snapshot.controlMachineId
         for (key, eventId) in open where prompts[key] == nil && asked[key] != eventId {
             asked[key] = eventId
             let client = ControlClient(base: credentials.base)
             Task { [weak self] in
-                guard let text = try? await client.prompt(machineId: key.machineId, controlMachineId: control, sessionId: key.sessionId,
-                                                          eventId: eventId, token: credentials.token) else { return }
-                guard let self, OpenQuestions.events(in: self.snapshot)[key] == eventId else { return }
-                self.prompts[key] = text
-                self.promptEvents[key] = eventId
+                do {
+                    let text = try await client.prompt(machineId: key.machineId, controlMachineId: control, sessionId: key.sessionId,
+                                                       eventId: eventId, token: credentials.token)
+                    guard let self, self.mode == .live, self.credentials == credentials else { return }
+                    guard let text else {
+                        if self.asked[key] == eventId { self.asked[key] = nil }
+                        return
+                    }
+                    guard OpenQuestions.events(in: self.snapshot)[key] == eventId else { return }
+                    self.prompts[key] = text
+                    self.promptEvents[key] = eventId
+                } catch SentinalError.signedOut {
+                    self?.endSignIn("Your sign-in ended. Sign in again.")
+                } catch {
+                    // Allow retrying on the next snapshot/delta after a transient failure.
+                    if self?.asked[key] == eventId { self?.asked[key] = nil }
+                }
             }
         }
     }
@@ -311,8 +393,12 @@ final class AppStore {
             prompts[key] = nil
             say("Sent \(answer) to \(row.name)")
         case .live:
+            let previousPrompt = prompts[key]
             prompts[key] = nil
-            sendBytes(Array(Answers.bytes(for: answer).utf8), to: key, done: "Sent \(answer) to \(row.name)")
+            sendBytes(Array(Answers.bytes(for: answer).utf8), to: key, done: "Sent \(answer) to \(row.name)") { [weak self] in
+                guard let self, self.prompts[key] == nil else { return }
+                self.prompts[key] = previousPrompt
+            }
         case .signedOut:
             break
         }
@@ -338,7 +424,7 @@ final class AppStore {
         if let row = row(key) { say("Hid \(row.name)") }
     }
 
-    private func sendBytes(_ bytes: [UInt8], to key: SessionKey, done: String) {
+    private func sendBytes(_ bytes: [UInt8], to key: SessionKey, done: String, onFailure: (@MainActor () -> Void)? = nil) {
         guard let credentials else { return }
         let client = ControlClient(base: credentials.base)
         let control = snapshot.controlMachineId
@@ -347,22 +433,31 @@ final class AppStore {
                 try await client.send(bytes: bytes, sessionId: key.sessionId, machineId: key.machineId,
                                       controlMachineId: control, token: credentials.token)
                 self?.say(done)
+            } catch SentinalError.signedOut {
+                self?.endSignIn("Your sign-in ended. Sign in again.")
             } catch {
+                onFailure?()
                 self?.say("Not sent: \((error as? LocalizedError)?.errorDescription ?? "the connection failed")")
             }
         }
     }
 
     private func say(_ text: String) {
+        bannerToken += 1
+        let token = bannerToken
         banner = text
         feedbackTick += 1
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(2.4))
-            if self?.banner == text { self?.banner = nil }
+            if self?.bannerToken == token { self?.banner = nil }
         }
     }
 
     private func update(_ key: SessionKey, _ change: (inout ProjectedSession) -> Void) {
+        if let m = baseSnapshot.machines.firstIndex(where: { $0.machineId == key.machineId }),
+           let s = baseSnapshot.machines[m].sessions.firstIndex(where: { $0.id == key.sessionId }) {
+            change(&baseSnapshot.machines[m].sessions[s])
+        }
         guard let m = snapshot.machines.firstIndex(where: { $0.machineId == key.machineId }),
               let s = snapshot.machines[m].sessions.firstIndex(where: { $0.id == key.sessionId }) else { return }
         change(&snapshot.machines[m].sessions[s])

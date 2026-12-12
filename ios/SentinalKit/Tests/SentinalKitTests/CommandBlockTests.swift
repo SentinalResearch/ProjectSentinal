@@ -103,4 +103,47 @@ import Testing
         let finished = try JSONDecoder().decode(RecordedCommand.self, from: Data(contentsOf: Fixture.dir.appendingPathComponent("command_finished.json")))
         #expect(finished.exitCode == 1 && finished.text == "pytest tests/")
     }
+
+    @Test func forgedMarksAreCappedToPieceLimit() {
+        var parser = OutputMarkParser()
+        let forge = Array((cmd("x") + mark("133;C") + "ok" + mark("133;D;0")).utf8)
+        for _ in 0..<(OutputMarkParser.pieceLimit + 50) { parser.feed(forge) }
+        #expect(parser.pieces.count == OutputMarkParser.pieceLimit)
+    }
+
+    @Test func unterminatedLongOscDoesNotSkipSubsequentMarks() {
+        var parser = OutputMarkParser()
+        let junk = "\u{1b}]" + String(repeating: "A", count: 5000)
+        let combined = junk + cmd("ls") + mark("133;C") + "found.txt\r\n" + mark("133;D;0")
+        parser.feed(Array(combined.utf8))
+        #expect(parser.pieces.last?.text == "ls")
+        #expect(parser.pieces.last?.output == "found.txt")
+    }
+
+    @Test func plainTextPreservesUtf8AcrossCarriageReturnAndBackspace() {
+        let progress = Array("❯ loading…\r✓ done\r\n".utf8)
+        #expect(PlainText.from(progress) == "✓ doneing…")
+        let backspaced = Array("café\u{08}e".utf8)
+        #expect(PlainText.from(backspaced) == "cafe")
+        let charset = Array("\u{1b}(Bhello".utf8)
+        #expect(PlainText.from(charset) == "hello")
+    }
+
+    @Test func negativeDurationIsClampedToZero() {
+        let skewed = RecordedCommand(id: 9, sessionId: 1, text: "echo", cwd: "~", startedAt: 1000, finishedAt: 500, exitCode: 0)
+        let block = CommandBlock(command: skewed, output: nil, truncated: false)
+        #expect(block.durationMs == 0)
+        #expect(block.durationText == "0 ms")
+    }
+
+    @Test func truncatedHistoryMatchesNewestOutputPieces() {
+        var parser = OutputMarkParser()
+        let fullLog =
+            cmd("ls") + mark("133;C") + "old.txt\r\n" + mark("133;D;0") +
+            cmd("ls") + mark("133;C") + "new.txt\r\n" + mark("133;D;0")
+        parser.feed(Array(fullLog.utf8))
+        let recentOnly = [RecordedCommand(id: 201, sessionId: 7, text: "ls", cwd: "~", startedAt: 200, finishedAt: 210, exitCode: 0)]
+        let blocks = CommandBlock.build(history: recentOnly, pieces: parser.pieces)
+        #expect(blocks.first?.output == "new.txt")
+    }
 }

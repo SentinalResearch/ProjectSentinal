@@ -68,6 +68,14 @@ scrollback and screen, and live output. The screen is SwiftTerm on solid black.
   written in peace and sent once. Return sends and the keyboard stays.
 - **The keyboard button** closes the keyboard to see the whole screen and
   opens it again; a tap on the terminal opens it too.
+- **Fewer keys** (the chevron): one slim row with only keyboard, compose,
+  esc, ctrl, tab and the arrows, for more rows of terminal; remembered.
+- **Landscape**: the navigation bar goes and the key row is always one slim
+  row, carrying back, paste, commands and find.
+- **An ended terminal** (finished, or one its Machine no longer knows, as
+  after a daemon restart) opens read only on what it printed, from the saved
+  output log, with **New terminal** on the same Machine. A Machine's refusal
+  is shown as what it said, never as a network problem.
 - The key row works in both: esc, ctrl (a named grid; ^C on a job running
   30 s or more is hold-to-send), tab, an arrow stick you drag, `| ~ / -`, plus
   Paste and shell snippets.

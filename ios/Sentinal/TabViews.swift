@@ -28,7 +28,10 @@ struct PlainSessionRow: View {
 struct TerminalsView: View {
     @Environment(AppStore.self) private var store
     @State private var creating = false
+    @State private var pendingTerminal: SessionKey?
     @State private var openTerminal: TerminalRoute?
+    @State private var detailRoute: SessionKey?
+    @State private var machineRoute: MachineRoute?
     @State private var ending: SessionRow?
     @State private var query = ""
     @State private var machine: String?
@@ -39,7 +42,10 @@ struct TerminalsView: View {
         let rows = store.allRows
             .filter { machine == nil || $0.key.machineId == machine }
             .filter { matches($0) }
-            .sorted { (Self.order($0.state), -$0.startedAt) < (Self.order($1.state), -$1.startedAt) }
+            .sorted { a, b in
+                let oa = Self.order(a.state), ob = Self.order(b.state)
+                return oa != ob ? oa < ob : a.startedAt > b.startedAt
+            }
         let live = rows.filter { Self.live($0.state) }
         let finished = rows.filter { !Self.live($0.state) }
         List {
@@ -94,15 +100,22 @@ struct TerminalsView: View {
                     .accessibilityLabel("New terminal")
             }
         }
-        .sheet(isPresented: $creating) {
+        .sheet(isPresented: $creating, onDismiss: {
+            if let key = pendingTerminal {
+                pendingTerminal = nil
+                openTerminal = TerminalRoute(key: key)
+            }
+        }) {
             NewTerminalSheet(machineId: machine) { key in
+                pendingTerminal = key
                 creating = false
-                Task { try? await Task.sleep(for: .milliseconds(350)); openTerminal = TerminalRoute(key: key) }
             }
             .presentationDetents([.medium])
             .presentationDragIndicator(.visible)
         }
         .navigationDestination(item: $openTerminal) { route in TerminalDestination(key: route.key) }
+        .navigationDestination(item: $detailRoute) { key in SessionView(key: key) }
+        .navigationDestination(item: $machineRoute) { route in MachineView(id: route.id) }
         .confirmationDialog("End \(ending?.name ?? "this terminal")?", isPresented: Binding(get: { ending != nil }, set: { if !$0 { ending = nil } }),
                             titleVisibility: .visible) {
             Button("End terminal", role: .destructive) { if let ending { store.endTerminal(ending.key) } }
@@ -121,11 +134,11 @@ struct TerminalsView: View {
                 }
             }
             .swipeActions(edge: .leading) {
-                NavigationLink(value: row.key) { Label("Details", systemImage: "info.circle") }.tint(.gray)
+                Button("Details", systemImage: "info.circle") { detailRoute = row.key }.tint(.gray)
             }
             .contextMenu {
-                NavigationLink(value: row.key) { Label("Details", systemImage: "info.circle") }
-                NavigationLink(value: MachineRoute(id: row.key.machineId)) { Label(row.machineName, systemImage: "desktopcomputer") }
+                Button("Details", systemImage: "info.circle") { detailRoute = row.key }
+                Button(row.machineName, systemImage: "desktopcomputer") { machineRoute = MachineRoute(id: row.key.machineId) }
                 if row.canSendInput && Self.live(row.state) {
                     Button("End terminal…", systemImage: "xmark.circle", role: .destructive) { ending = row }
                 }
@@ -159,12 +172,11 @@ struct TerminalRoute: Hashable, Identifiable {
     var id: SessionKey { key }
 }
 
-/// Builds the terminal screen with its session, made before the push.
+/// Builds the terminal screen without reallocating its session on parent re-renders.
 struct TerminalDestination: View {
-    @Environment(AppStore.self) private var store
     let key: SessionKey
 
-    var body: some View { TerminalScreen(key: key, session: store.terminalSession(for: key)) }
+    var body: some View { TerminalScreen(key: key) }
 }
 
 /// CPU, memory, GPU and video memory as thin numbers, live from the Machine.
@@ -172,10 +184,11 @@ struct MetricsStrip: View {
     let sample: ProjectedMetrics
 
     var body: some View {
+        let cpuText = OverviewModel.clampedPercent(sample.cpuPercent).map(String.init) ?? "—"
         let cells: [(String, String, String)] = [
-            ("CPU", "\(Int(sample.cpuPercent.rounded()))", "%"),
+            ("CPU", cpuText, "%"),
             ("RAM", Self.gigabytes(sample.ramUsedBytes), sample.ramTotalBytes.map { "/ \(Self.gigabytes($0)) GB" } ?? "GB"),
-        ] + (sample.gpuPercent.map { [("GPU", "\(Int($0.rounded()))", "%")] } ?? [])
+        ] + (sample.gpuPercent.flatMap(OverviewModel.clampedPercent).map { [("GPU", "\($0)", "%")] } ?? [])
           + (sample.vramUsedBytes.map { [("VRAM", Self.gigabytes($0), sample.vramTotalBytes.map { "/ \(Self.gigabytes($0)) GB" } ?? "GB")] } ?? [])
         HStack(alignment: .top, spacing: 0) {
             ForEach(cells.filter { $0.1 != "—" }, id: \.0) { label, value, unit in
@@ -205,8 +218,9 @@ struct TerminalRow: View {
     var showMachine = true
 
     var body: some View {
-        // Finished or watch-only Sessions have no live terminal to type into: open their details.
-        if row.capture == .full && TerminalsView.live(row.state) {
+        // Full-capture terminals open their screen: live and typeable, or ended and read only
+        // (what it printed). Watch-only Sessions have no screen: open their details.
+        if row.capture == .full && (row.canSendInput || !TerminalsView.live(row.state)) {
             NavigationLink(value: TerminalRoute(key: row.key)) { label }
         } else {
             NavigationLink(value: row.key) { label }
@@ -255,6 +269,7 @@ struct NewTerminalSheet: View {
 
     var body: some View {
         let online = store.snapshot.machines.filter { $0.registryStatus == .online && $0.freshness != .offline }
+        let targetId = online.first(where: { $0.machineId == machineId })?.machineId ?? online.first?.machineId
         VStack(alignment: .leading, spacing: 20) {
             Text("New terminal").font(.heading(28)).tracking(-0.8)
             VStack(alignment: .leading, spacing: 0) {
@@ -262,7 +277,7 @@ struct NewTerminalSheet: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
                         ForEach(online) { machine in
-                            let selected = (machineId ?? online.first?.machineId) == machine.machineId
+                            let selected = targetId == machine.machineId
                             Button(machine.displayName) { machineId = machine.machineId }
                                 .font(.subheadline.weight(selected ? .semibold : .regular))
                                 .padding(.horizontal, 14).frame(height: 36)
@@ -284,8 +299,9 @@ struct NewTerminalSheet: View {
             }
             if let error { Text(error).font(.footnote).foregroundStyle(Theme.color(.failed)) }
             Button {
-                guard let target = machineId ?? online.first?.machineId else { return }
+                guard let target = targetId else { return }
                 working = true
+                error = nil
                 Task {
                     do {
                         let key = try await store.createTerminal(on: target, cwd: folder, title: title)
@@ -299,7 +315,7 @@ struct NewTerminalSheet: View {
                 if working { ProgressView().tint(.black) } else { Label("Start terminal", systemImage: "apple.terminal") }
             }
             .buttonStyle(PrimaryButtonStyle())
-            .disabled(working || online.isEmpty)
+            .disabled(working || targetId == nil)
             if online.isEmpty { Text("No Machine is online.").font(.footnote).foregroundStyle(Theme.text3) }
         }
         .padding(Theme.margin)
@@ -337,9 +353,9 @@ struct InboxView: View {
 struct SettingsView: View {
     @Environment(AppStore.self) private var store
     @State private var confirmingSignOut = false
-    @State private var notifications = true
-    @State private var liveActivities = true
-    @State private var lockScreenAnswers = false
+    @AppStorage("settings.notifications") private var notifications = true
+    @AppStorage("settings.liveActivities") private var liveActivities = true
+    @AppStorage("settings.lockScreenAnswers") private var lockScreenAnswers = false
 
     var body: some View {
         List {
@@ -419,7 +435,7 @@ struct SearchView: View {
     @State private var query = ""
 
     var body: some View {
-        let term = query.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: #"^go\s+"#, with: "", options: .regularExpression)
+        let term = query.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: #"^go\s+"#, with: "", options: [.regularExpression, .caseInsensitive])
         let rows = store.allRows.filter { term.isEmpty || $0.name.localizedCaseInsensitiveContains(term) || $0.machineName.localizedCaseInsensitiveContains(term) }
         List {
             Section {

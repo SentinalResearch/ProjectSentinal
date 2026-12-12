@@ -117,15 +117,21 @@ struct SessionView: View {
 
     private func actions(_ row: SessionRow) -> some View {
         HStack(spacing: 12) {
-            NavigationLink {
-                TerminalScreen(key: row.key, session: store.terminalSession(for: row.key))
-            } label: {
-                Label("Open terminal", systemImage: "apple.terminal")
+            NavigationLink(value: TerminalRoute(key: row.key)) {
+                Label(row.ended ? "What it printed" : "Open terminal", systemImage: "apple.terminal")
             }
             .buttonStyle(PrimaryButtonStyle())
-            .disabled(!row.canSendInput)
+            // An ended terminal opens read only on its saved output; a watch-only one has none.
+            .disabled(!(row.canSendInput || (row.ended && row.capture == .full)))
             if row.canSendInput && [.running, .waiting, .stalled, .idle].contains(row.state) {
-                Button { confirmingInterrupt = true } label: {
+                Button {
+                    let longRunning = (Date().timeIntervalSince1970 * 1000 - Double(row.startedAt)) >= 30_000
+                    if longRunning {
+                        confirmingInterrupt = true
+                    } else {
+                        store.interrupt(row.key)
+                    }
+                } label: {
                     Image(systemName: "stop.fill").font(.title3).foregroundStyle(Theme.destructive)
                         .frame(width: 56, height: 56)
                 }
@@ -143,6 +149,7 @@ struct InterruptSheet: View {
     let row: SessionRow
     let send: () -> Void
     @State private var progress: Double = 0
+    @State private var firedTick = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
@@ -163,18 +170,27 @@ struct InterruptSheet: View {
             .frame(height: 56)
             .contentShape(Capsule())
             .onLongPressGesture(minimumDuration: 0.6) {
+                firedTick += 1
                 send()
             } onPressingChanged: { pressing in
                 withAnimation(.linear(duration: pressing ? 0.6 : 0.2)) { progress = pressing ? 1 : 0 }
             }
-            .sensoryFeedback(.impact(weight: .heavy), trigger: progress == 1)
+            .sensoryFeedback(.impact(weight: .heavy), trigger: firedTick)
             .accessibilityElement()
             .accessibilityLabel("Send Ctrl-C to \(row.name)")
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction { send() }
+            .accessibilityAction {
+                firedTick += 1
+                send()
+            }
             Text("Under 30 s, ^C goes at once.").font(.footnote).foregroundStyle(Theme.text3).frame(maxWidth: .infinity)
         }
         .padding(Theme.margin)
         .padding(.top, 12)
     }
+}
+
+private extension SessionRow {
+    /// The terminal has ended: no live screen, only what it printed.
+    var ended: Bool { ![.running, .waiting, .stalled, .idle, .created].contains(state) }
 }
