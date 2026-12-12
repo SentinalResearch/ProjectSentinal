@@ -51,10 +51,15 @@ scrollback and screen, and live output. The screen is SwiftTerm on solid black.
   Paste and shell snippets.
 - A waiting `[y/N]` gets an answer bar above the keys.
 - Typing makes this the active screen, which sets the Session's size (T3).
-  Pinch changes the font size.
+  A new size is reported only once it has held still for 0.4 s, and never
+  while a sheet (the Ctrl grid) hides the keyboard, so a running program is
+  not resized back and forth. Pinch changes the font size.
+- Find (magnifier in the bar): matches highlighted, "3 of 41", next and
+  previous. Scrolling up shows **Back to live**.
 
-Not yet: command blocks (design §4.3 gap 7), find in scrollback, predictive
-echo for slow links.
+Not yet: command blocks (design §4.3 gap 7), predictive echo for slow links.
+Opening a terminal can still resize the Session once more than needed: the
+attach goes out before the keyboard has risen.
 
 ## Trying it against an isolated control
 

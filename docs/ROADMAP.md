@@ -400,7 +400,8 @@ needs each one. The PWA stays the supported phone client.
 - [ ] Terminal on SwiftTerm: Line and Keys modes, the shell key row, answer bar, find, ^C confirm
       Built and tried against an isolated control (2026-12-12): attach with history, Session size,
       Line and Keys (automatic for full-screen programs), key row and Ctrl grid with ^C hold, answer bar,
-      pinch to zoom. Still open: find in scrollback, a real-iPhone try
+      pinch to zoom; find in the scrollback with Back to live; size reports that settle and
+      hold while a sheet is open (2026-12-12). Still open: a real-iPhone try
 - [ ] Command blocks (fold, copy, run again) once output ranges are decided (design §4.3 gap 7)
 - [ ] Device credential paired by approval in the PWA (option B), listed and removable
 - [ ] Control APNs provider: key file, device tokens, queue, journal, no output in payloads

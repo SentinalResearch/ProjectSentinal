@@ -5,6 +5,8 @@
 
 import Foundation
 import Observation
+import UIKit
+import SwiftTerm
 import SentinalKit
 
 @MainActor
@@ -42,6 +44,13 @@ final class TerminalSession {
     private var tracker = AlternateScreenTracker()
     private var box = (cols: 80, rows: 24)
     private var active = false
+    private var sizes = SizeReporter()
+    private var settleTask: Task<Void, Never>?
+
+    /// The screen, for find and scrolling.
+    weak var screen: TerminalView?
+    /// The owner scrolled up into the scrollback.
+    private(set) var scrolledBack = false
 
     /// A live terminal on the owner's control, or a local demo when `route` is nil.
     init(key: SessionKey, route: (client: ControlClient, token: String, control: String?)?) {
@@ -67,15 +76,57 @@ final class TerminalSession {
         socket = nil
     }
 
-    /// The view measured a new box (rotation, keyboard, pinch).
+    /// The view measured a new box (rotation, keyboard, pinch). It is reported
+    /// once it holds still, so the keyboard sliding away for a moment resizes nothing.
     func boxChanged(cols: Int, rows: Int) {
         box = (cols, rows)
-        guard let socket else { return }
-        if sized {
-            send(.viewerState(sessionId: key.sessionId, cols: UInt16(cols), rows: UInt16(rows), active: active), on: socket)
-        } else if !firstFrame {
-            send(.resize(sessionId: key.sessionId, cols: UInt16(cols), rows: UInt16(rows)), on: socket)
+        guard sizes.propose(TerminalBox(cols: cols, rows: rows)) else { return }
+        settleTask?.cancel()
+        settleTask = Task { [weak self] in
+            try? await Task.sleep(for: SizeReporter.settle)
+            guard !Task.isCancelled, let self, let settled = self.sizes.settled() else { return }
+            self.report(settled)
         }
+    }
+
+    /// A sheet covers the keyboard: keep the Session's size until it closes.
+    func holdSize() { sizes.hold() }
+
+    func releaseSize() {
+        if let box = sizes.release() { report(box) }
+    }
+
+    private func report(_ box: TerminalBox) {
+        guard let socket, !firstFrame else { return }
+        if sized {
+            send(.viewerState(sessionId: key.sessionId, cols: UInt16(box.cols), rows: UInt16(box.rows), active: active), on: socket)
+        } else {
+            send(.resize(sessionId: key.sessionId, cols: UInt16(box.cols), rows: UInt16(box.rows)), on: socket)
+        }
+    }
+
+    // MARK: Find and scroll
+
+    /// Finds `term` in the scrollback, forward or back; returns "3 of 41" style counts.
+    func find(_ term: String, forward: Bool = true) -> (index: Int, total: Int) {
+        guard let screen, !term.isEmpty else { screen?.clearSearch(); return (0, 0) }
+        if forward { screen.findNext(term) } else { screen.findPrevious(term) }
+        return screen.searchMatchSummary(term)
+    }
+
+    func endFind() { screen?.clearSearch() }
+
+    func scrolled(to position: Double) {
+        let back = position < 0.999
+        if back != scrolledBack { scrolledBack = back }
+    }
+
+    func backToLive() {
+        if let screen {
+            let bottom = max(0, screen.contentSize.height - screen.bounds.height)
+            screen.setContentOffset(CGPoint(x: 0, y: bottom), animated: true)
+        }
+        scrolledBack = false
     }
 
     /// Typing or tapping makes this the screen in use: it takes the Session's size.
@@ -84,6 +135,7 @@ final class TerminalSession {
         active = true
         if let socket, sized {
             send(.viewerState(sessionId: key.sessionId, cols: UInt16(box.cols), rows: UInt16(box.rows), active: true), on: socket)
+            sizes.didReport(TerminalBox(cols: box.cols, rows: box.rows))
         }
     }
 
@@ -111,6 +163,7 @@ final class TerminalSession {
             firstFrame = true
             socket.resume()
             send(.attach(sessionId: key.sessionId, history: true, cols: UInt16(box.cols), rows: UInt16(box.rows), mode: .interactive), on: socket)
+            sizes.didReport(TerminalBox(cols: box.cols, rows: box.rows))
             do {
                 while !Task.isCancelled {
                     switch try await socket.receive() {
@@ -160,6 +213,7 @@ final class TerminalSession {
                 } else {
                     send(.resize(sessionId: key.sessionId, cols: UInt16(box.cols), rows: UInt16(box.rows)), on: socket)
                 }
+                sizes.didReport(TerminalBox(cols: box.cols, rows: box.rows))
             }
         }
         if tracker.feed(frame.bytes) {

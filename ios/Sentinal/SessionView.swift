@@ -102,7 +102,7 @@ struct SessionView: View {
     private func actions(_ row: SessionRow) -> some View {
         HStack(spacing: 12) {
             NavigationLink {
-                TerminalScreen(key: row.key)
+                TerminalScreen(key: row.key, session: store.terminalSession(for: row.key))
             } label: {
                 Label("Open terminal", systemImage: "apple.terminal")
             }

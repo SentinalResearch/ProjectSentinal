@@ -17,11 +17,22 @@ struct TerminalScreen: View {
     @Environment(\.dismiss) private var dismiss
     let key: SessionKey
     @State private var session: TerminalSession?
+
+    /// The session is made before the screen opens, so the command field exists
+    /// on the first frame and the keyboard rises with the push.
+    init(key: SessionKey, session: TerminalSession) {
+        self.key = key
+        _session = State(initialValue: session)
+    }
     @State private var line = ""
     @State private var fontSize: CGFloat = 12
     @State private var showingCtrl = false
     @FocusState private var lineFocused: Bool
     @State private var keysFocus = 0
+    @State private var finding = false
+    @State private var query = ""
+    @State private var matches = (index: 0, total: 0)
+    @FocusState private var findFocused: Bool
 
     var body: some View {
         let row = store.row(key)
@@ -30,13 +41,25 @@ struct TerminalScreen: View {
                 TerminalCanvas(session: session, fontSize: fontSize, keysFocus: keysFocus)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.terminal)
+                    .overlay(alignment: .bottom) {
+                        if session.scrolledBack && !finding {
+                            Button { session.backToLive() } label: {
+                                Label("Back to live", systemImage: "arrow.down").font(.subheadline.weight(.semibold))
+                                    .padding(.horizontal, 16).frame(height: 40)
+                                    .foregroundStyle(.black).background(Theme.text1, in: Capsule())
+                            }
+                            .padding(.bottom, 10)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
+                    }
+                    .animation(.default, value: session.scrolledBack)
                     .gesture(MagnifyGesture().onEnded { value in
                         fontSize = min(20, max(8, (fontSize * value.magnification).rounded()))
                     })
                     .accessibilityLabel("Terminal for \(row?.name ?? "Session")")
                 if case let .reconnecting(reason) = session.link { notice(reason, state: .stalled) }
                 if case let .unavailable(reason) = session.link { notice(reason, state: .failed) }
-                controls(session: session, row: row)
+                if finding { findBar(session) } else { controls(session: session, row: row) }
             }
         }
         .background(Theme.terminal)
@@ -45,9 +68,14 @@ struct TerminalScreen: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .principal) { title(row) }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { startFind() } label: { Image(systemName: "magnifyingglass") }
+                    .accessibilityLabel("Find in the scrollback")
+            }
             ToolbarItem(placement: .topBarTrailing) { modeToggle }
         }
-        .sheet(isPresented: $showingCtrl) {
+        .onChange(of: showingCtrl) { _, open in if open { session?.holdSize() } }
+        .sheet(isPresented: $showingCtrl, onDismiss: afterSheet) {
             CtrlGrid(longRunning: (row.map { Date().timeIntervalSince1970 * 1000 - Double($0.startedAt) } ?? 0) >= 30_000) { bytes in
                 session?.send(bytes: bytes)
                 showingCtrl = false
@@ -58,6 +86,13 @@ struct TerminalScreen: View {
         .onAppear {
             if session == nil { session = store.terminalSession(for: key) }
             lineFocused = true
+        }
+        .task {
+            // A focus asked for during the push can be dropped: ask again once on screen.
+            for _ in 0..<3 where !lineFocused && session?.mode == .line && !finding {
+                try? await Task.sleep(for: .milliseconds(120))
+                lineFocused = true
+            }
         }
         .onDisappear { session?.stop() }
         .onChange(of: session?.mode) { _, mode in
@@ -159,6 +194,60 @@ struct TerminalScreen: View {
         .background(Theme.terminal)
     }
 
+    /// The keyboard comes back first; only then is the size released, so closing
+    /// a sheet does not resize the Session to the keyboard-less box for a moment.
+    private func afterSheet() {
+        if session?.mode == .line { lineFocused = true } else { keysFocus += 1 }
+        Task {
+            try? await Task.sleep(for: SizeReporter.settle + .milliseconds(200))
+            session?.releaseSize()
+        }
+    }
+
+    // MARK: Find
+
+    private func startFind() {
+        finding = true
+        lineFocused = false
+        findFocused = true
+        if !query.isEmpty { matches = session?.find(query) ?? (0, 0) }
+    }
+
+    private func endFind() {
+        finding = false
+        session?.endFind()
+        if session?.mode == .line { lineFocused = true } else { keysFocus += 1 }
+    }
+
+    private func findBar(_ session: TerminalSession) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.text3)
+            TextField("", text: $query, prompt: Text("Find in the scrollback").foregroundStyle(Theme.text3))
+                .font(.mono(15))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($findFocused)
+                .onSubmit { matches = session.find(query) }
+                .onChange(of: query) { _, text in matches = session.find(text) }
+                .accessibilityLabel("Find")
+            Text(query.isEmpty ? "" : matches.total == 0 ? "none" : "\(matches.index) of \(matches.total)")
+                .font(.footnote.monospacedDigit()).foregroundStyle(Theme.text3)
+                .accessibilityLabel(matches.total == 0 ? "No matches" : "Match \(matches.index) of \(matches.total)")
+            Button { matches = session.find(query, forward: false) } label: { Image(systemName: "chevron.up") }
+                .frame(width: 36, height: 36).accessibilityLabel("Previous match")
+            Button { matches = session.find(query) } label: { Image(systemName: "chevron.down") }
+                .frame(width: 36, height: 36).accessibilityLabel("Next match")
+            Button("Done", action: endFind).font(.subheadline.weight(.semibold))
+        }
+        .foregroundStyle(Theme.text1)
+        .padding(.leading, 16).padding(.trailing, 12)
+        .frame(height: 52)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(Theme.terminal)
+    }
+
     private func sendLine() {
         session?.send(text: line + "\r")
         line = ""
@@ -187,7 +276,11 @@ struct TerminalCanvas: UIViewRepresentable {
         view.caretColor = UIColor(red: 0.549, green: 0.620, blue: 1, alpha: 1)
         view.keyboardAppearance = .dark
         view.optionAsMetaKey = true
+        view.searchMatchBackgroundColor = UIColor(red: 1, green: 0.816, blue: 0, alpha: 0.45)
+        view.searchMatchForegroundColor = nil
         context.coordinator.view = view
+        context.coordinator.watchScrolling(view)
+        session.screen = view
         session.output = { [weak view] bytes in view?.feed(byteArray: bytes) }
         session.resizeLocal = { [weak view] cols, rows in view?.resize(cols: cols, rows: rows) }
         return view
@@ -212,6 +305,20 @@ struct TerminalCanvas: UIViewRepresentable {
         weak var view: TerminalView?
         var focusTick = 0
         private var started = false
+        private var offsetWatch: NSKeyValueObservation?
+
+        /// Touch scrolling moves the scroll view, not the terminal's own position: watch the offset.
+        func watchScrolling(_ view: TerminalView) {
+            offsetWatch = view.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
+                // UIKit reports scrolling on the main thread.
+                MainActor.assumeIsolated {
+                    guard let self, let scroll = self.view else { return }
+                    let bottom = scroll.contentSize.height - scroll.bounds.height
+                    let back = bottom > 1 && scroll.contentOffset.y < bottom - 4
+                    self.session.scrolled(to: back ? 0 : 1)
+                }
+            }
+        }
 
         init(session: TerminalSession) { self.session = session }
 
@@ -231,7 +338,7 @@ struct TerminalCanvas: UIViewRepresentable {
 
         func setTerminalTitle(source: TerminalView, title: String) {}
         func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
-        func scrolled(source: TerminalView, position: Double) {}
+        func scrolled(source: TerminalView, position: Double) { session.scrolled(to: position) }
         func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) {
             if let url = URL(string: request.link), url.scheme == "https" { UIApplication.shared.open(url) }
         }
