@@ -35,6 +35,19 @@ On first run the app asks for the control's Tailnet address
 "Look around with demo data" uses the same Machines and Sessions as the PWA's
 mock adapter; there answers and ^C change only the demo.
 
+## Terminals and Machines
+
+The **Terminals** tab lists every Session on every Machine (watch-only and
+finished ones too, dimmed), grouped by Machine with its live CPU, RAM, GPU and
+VRAM from the control's metrics. Tap opens the terminal itself; swipe or
+long-press for Details and **End terminal…** (`KILL`, after a confirmation).
+**+** starts a terminal (`CREATE_SESSION`, origin `UI`, the owner's shell) on
+a chosen Machine, in an optional folder and with an optional name, and opens it.
+
+A Machine whose worker uploads no projection (an older one), or whose
+Sessions the bounded snapshot left out, is asked directly with
+`LIST_SESSIONS` every 10 s, as the PWA does. Settings → Machines says which.
+
 ## The terminal
 
 Open terminal attaches to the Session on its owning Machine, as the PWA does:

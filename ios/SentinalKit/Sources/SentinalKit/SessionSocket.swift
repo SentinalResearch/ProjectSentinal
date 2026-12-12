@@ -22,9 +22,15 @@ public enum ClientRequest: Encodable, Sendable, Equatable {
     case detach(sessionId: UInt64)
     /// The Commands the daemon recorded for a Session (trusted: nonce-checked marks only).
     case getHistory(sessionId: UInt64, limit: UInt32)
+    /// Every Session on the Machine this socket reaches.
+    case listSessions
+    /// A new terminal started from the app (`origin` UI, the owner's shell, no command).
+    case createSession(cwd: String?, title: String?, cols: UInt16, rows: UInt16)
+    /// Ends a Session's process; the daemon audit-logs it and the Session finishes.
+    case kill(sessionId: UInt64)
 
     enum CodingKeys: String, CodingKey {
-        case type, after, limit, history, cols, rows, mode, active
+        case type, after, limit, history, cols, rows, mode, active, shell, cwd, origin, title, command
         case sessionId = "session_id"
     }
 
@@ -61,6 +67,20 @@ public enum ClientRequest: Encodable, Sendable, Equatable {
             try c.encode("GET_HISTORY", forKey: .type)
             try c.encode(sessionId, forKey: .sessionId)
             try c.encode(limit, forKey: .limit)
+        case .listSessions:
+            try c.encode("LIST_SESSIONS", forKey: .type)
+        case let .createSession(cwd, title, cols, rows):
+            try c.encode("CREATE_SESSION", forKey: .type)
+            try c.encodeNil(forKey: .shell)
+            if let cwd { try c.encode(cwd, forKey: .cwd) } else { try c.encodeNil(forKey: .cwd) }
+            try c.encode(cols, forKey: .cols)
+            try c.encode(rows, forKey: .rows)
+            try c.encode("UI", forKey: .origin)
+            if let title { try c.encode(title, forKey: .title) } else { try c.encodeNil(forKey: .title) }
+            try c.encodeNil(forKey: .command)
+        case let .kill(sessionId):
+            try c.encode("KILL", forKey: .type)
+            try c.encode(sessionId, forKey: .sessionId)
         }
     }
 
@@ -100,6 +120,8 @@ public struct WatcherEvent: Decodable, Sendable, Equatable {
 public enum DaemonMessage: Sendable, Equatable {
     case events([WatcherEvent])
     case history([RecordedCommand])
+    case sessions([MachineSession])
+    case sessionUpdated(MachineSession)
     /// The Session's size, set by its latest active viewer; `owner` says whether that is this viewer.
     case sessionSize(sessionId: UInt64, cols: UInt16, rows: UInt16, owner: Bool)
     case error(String)
@@ -112,6 +134,8 @@ public enum DaemonMessage: Sendable, Equatable {
             let type: String
             let events: [WatcherEvent]?
             let commands: [RecordedCommand]?
+            let sessions: [MachineSession]?
+            let session: MachineSession?
             let message: String?
             let session_id: UInt64?
             let cols: UInt16?
@@ -126,6 +150,10 @@ public enum DaemonMessage: Sendable, Equatable {
         switch payload.type {
         case "EVENTS": return .events(payload.events ?? [])
         case "HISTORY": return .history(payload.commands ?? [])
+        case "SESSIONS": return .sessions(payload.sessions ?? [])
+        case "SESSION_UPDATED":
+            guard let session = payload.session else { return .other(payload.type) }
+            return .sessionUpdated(session)
         case "SESSION_SIZE":
             guard let id = payload.session_id, let cols = payload.cols, let rows = payload.rows else { return .other(payload.type) }
             return .sessionSize(sessionId: id, cols: cols, rows: rows, owner: payload.owner ?? false)
@@ -225,6 +253,8 @@ public enum SentinalError: Error, Equatable, LocalizedError {
     case locked(until: Timestamp?)
     case signedOut
     case unreachable(String)
+    /// The daemon refused a request and said why.
+    case refused(String)
 
     public var errorDescription: String? {
         switch self {
@@ -237,6 +267,7 @@ public enum SentinalError: Error, Equatable, LocalizedError {
             if let until { "Too many tries. Try again after \(Date(timeIntervalSince1970: TimeInterval(until) / 1000).formatted(date: .omitted, time: .shortened))." } else { "Too many tries. Try again later." }
         case .signedOut: "Your sign-in ended. Sign in again."
         case let .unreachable(host): "Can't reach \(host). Is Tailscale on?"
+        case let .refused(reason): "The Machine refused: \(reason)."
         }
     }
 }

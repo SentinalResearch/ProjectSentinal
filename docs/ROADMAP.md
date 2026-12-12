@@ -397,6 +397,7 @@ needs each one. The PWA stays the supported phone client.
 - [x] App shell, Overview and Session on demo data, wire types tested against the protocol fixtures (`ios/`, `just ios-check`)
 - [x] App shell: control URL, owner sign-in (option A), Keychain, connection states
 - [x] Dashboard from the control snapshot and live stream; WAITING card answers (prompt text from the owning Machine; tried against an isolated control)
+- [x] Terminals tab: every Session per Machine with live metrics, one tap into the terminal, New terminal and End terminal…; Machines without a projection asked directly (2026-12-12)
 - [ ] Terminal on SwiftTerm: Line and Keys modes, the shell key row, answer bar, find, ^C confirm
       Built and tried against an isolated control (2026-12-12): attach with history, Session size,
       Line and Keys (automatic for full-screen programs), key row and Ctrl grid with ^C hold, answer bar,

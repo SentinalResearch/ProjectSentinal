@@ -8,6 +8,7 @@ struct SessionView: View {
     @Environment(AppStore.self) private var store
     let key: SessionKey
     @State private var confirmingInterrupt = false
+    @State private var confirmingEnd = false
 
     var body: some View {
         if let row = store.row(key) {
@@ -25,6 +26,21 @@ struct SessionView: View {
             .navigationTitle(row.name)
             .toolbarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom) { actions(row) }
+            .toolbar {
+                if row.canSendInput && [.running, .waiting, .stalled, .idle, .created].contains(row.state) {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button("End terminal…", systemImage: "xmark.circle", role: .destructive) { confirmingEnd = true }
+                        } label: { Image(systemName: "ellipsis") }
+                        .accessibilityLabel("More")
+                    }
+                }
+            }
+            .confirmationDialog("End \(row.name)?", isPresented: $confirmingEnd, titleVisibility: .visible) {
+                Button("End terminal", role: .destructive) { store.endTerminal(row.key) }
+            } message: {
+                Text("Ends the shell and everything running in it on \(row.machineName). This cannot be undone.")
+            }
             .sheet(isPresented: $confirmingInterrupt) {
                 InterruptSheet(row: row) {
                     confirmingInterrupt = false

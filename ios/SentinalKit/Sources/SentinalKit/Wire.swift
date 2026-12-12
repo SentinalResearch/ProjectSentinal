@@ -293,15 +293,23 @@ public struct ProjectedMetrics: Codable, Hashable, Sendable {
     public var sessionId: UInt64?
     public var at: Timestamp
     public var cpuPercent: Double
+    public var ramUsedBytes: UInt64?
+    public var ramTotalBytes: UInt64?
     public var gpuPercent: Double?
+    public var vramUsedBytes: UInt64?
+    public var vramTotalBytes: UInt64?
 
     enum CodingKeys: String, CodingKey {
         case scope, at
         case sessionId = "session_id", cpuPercent = "cpu_percent", gpuPercent = "gpu_percent"
+        case ramUsedBytes = "ram_used_bytes", ramTotalBytes = "ram_total_bytes"
+        case vramUsedBytes = "vram_used_bytes", vramTotalBytes = "vram_total_bytes"
     }
 
-    public init(scope: String = "MACHINE", sessionId: UInt64? = nil, at: Timestamp, cpuPercent: Double, gpuPercent: Double? = nil) {
+    public init(scope: String = "MACHINE", sessionId: UInt64? = nil, at: Timestamp, cpuPercent: Double, gpuPercent: Double? = nil,
+                ramUsedBytes: UInt64? = nil, ramTotalBytes: UInt64? = nil, vramUsedBytes: UInt64? = nil, vramTotalBytes: UInt64? = nil) {
         self.scope = scope; self.sessionId = sessionId; self.at = at; self.cpuPercent = cpuPercent; self.gpuPercent = gpuPercent
+        self.ramUsedBytes = ramUsedBytes; self.ramTotalBytes = ramTotalBytes; self.vramUsedBytes = vramUsedBytes; self.vramTotalBytes = vramTotalBytes
     }
 }
 
@@ -315,19 +323,43 @@ public struct ControlProjectedMachine: Codable, Hashable, Sendable, Identifiable
     public var sessions: [ProjectedSession]
     public var events: [ProjectedEventSummary]
     public var metrics: [ProjectedMetrics]
+    /// False for a Machine whose worker does not upload a projection (an older one, or the read
+    /// model is off): its Sessions must be asked for directly (LIST_SESSIONS), as the PWA does.
+    public var projectionAvailable: Bool
+    /// Sessions the bounded snapshot left out.
+    public var omittedSessions: UInt32
 
     public var id: String { machineId }
+
+    /// The Session list here is not the whole story: ask the Machine itself.
+    public var needsDirectSessionList: Bool { !projectionAvailable || omittedSessions > 0 }
 
     enum CodingKeys: String, CodingKey {
         case sessions, events, metrics, freshness
         case machineId = "machine_id", displayName = "display_name"
         case registryStatus = "registry_status", lastSeen = "last_seen"
+        case projectionAvailable = "projection_available", omittedSessions = "omitted_sessions"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        machineId = try c.decode(String.self, forKey: .machineId)
+        displayName = try c.decode(String.self, forKey: .displayName)
+        registryStatus = try c.decode(RegistryStatus.self, forKey: .registryStatus)
+        freshness = try c.decode(ProjectionFreshness.self, forKey: .freshness)
+        lastSeen = try c.decodeIfPresent(Timestamp.self, forKey: .lastSeen)
+        sessions = try c.decode([ProjectedSession].self, forKey: .sessions)
+        events = try c.decode([ProjectedEventSummary].self, forKey: .events)
+        metrics = try c.decode([ProjectedMetrics].self, forKey: .metrics)
+        projectionAvailable = try c.decodeIfPresent(Bool.self, forKey: .projectionAvailable) ?? true
+        omittedSessions = try c.decodeIfPresent(UInt32.self, forKey: .omittedSessions) ?? 0
     }
 
     public init(machineId: String, displayName: String, registryStatus: RegistryStatus, freshness: ProjectionFreshness,
                 lastSeen: Timestamp?, sessions: [ProjectedSession], events: [ProjectedEventSummary], metrics: [ProjectedMetrics]) {
         self.machineId = machineId; self.displayName = displayName; self.registryStatus = registryStatus
         self.freshness = freshness; self.lastSeen = lastSeen; self.sessions = sessions; self.events = events; self.metrics = metrics
+        self.projectionAvailable = true; self.omittedSessions = 0
     }
 }
 
@@ -351,5 +383,35 @@ public struct ControlProjectionSnapshot: Codable, Hashable, Sendable {
                 machines: [ControlProjectedMachine], truncated: Bool = false) {
         self.schemaVersion = schemaVersion; self.controlMachineId = controlMachineId; self.viewRevision = viewRevision; self.generatedAt = generatedAt
         self.machines = machines; self.truncated = truncated
+    }
+}
+
+/// A Session as its owning Machine reports it (`LIST_SESSIONS`, `SESSION_UPDATED`).
+public struct MachineSession: Decodable, Sendable, Equatable {
+    public let id: UInt64
+    public let machineId: String
+    public let title: String?
+    public let cwd: String?
+    public let state: SessionState
+    public let origin: String
+    public let capture: CaptureLevel
+    public let exitCode: Int32?
+    public let processStartedAt: Timestamp?
+    public let createdAt: Timestamp
+    public let updatedAt: Timestamp
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, cwd, state, origin, capture
+        case machineId = "machine_id", exitCode = "exit_code", processStartedAt = "process_started_at"
+        case createdAt = "created_at", updatedAt = "updated_at"
+    }
+
+    /// The same Session in the shape the dashboard uses; capabilities follow its capture level.
+    public var projected: ProjectedSession {
+        var session = ProjectedSession(id: id, title: title, state: state, capture: capture, createdAt: createdAt,
+                                       updatedAt: updatedAt, exitCode: exitCode)
+        session.origin = origin
+        session.processStartedAt = processStartedAt
+        return session
     }
 }

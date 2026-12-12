@@ -175,7 +175,7 @@ extension ControlClient {
                         if let event = events.first(where: { $0.id == eventId }) { return event.prompt }
                     case let .error(message):
                         throw SentinalError.unreachable(message)
-                    case .other, .sessionSize, .history:
+                    default:
                         continue
                     }
                 }
@@ -248,6 +248,63 @@ extension ControlClient {
             return (data, next, complete)
         case 401: throw SentinalError.signedOut
         default: throw SentinalError.http(response.statusCode, path: "/\(prefix)/sessions/\(sessionId)/output")
+        }
+    }
+}
+
+extension ControlClient {
+    /// Sends one request on a Machine's Session socket and waits for the first reply `pick` accepts.
+    func request<T: Sendable>(_ request: ClientRequest, machineId: String, controlMachineId: String?, token: String,
+                              timeout: Duration = .seconds(8),
+                              pick: @escaping @Sendable (DaemonMessage) -> T?) async throws -> T {
+        let socket = sessionSocket(machineId: machineId, controlMachineId: controlMachineId, token: token)
+        socket.resume()
+        defer { socket.cancel(with: .normalClosure, reason: nil) }
+        try await socket.send(.string(request.envelope()))
+        return try await withThrowingTaskGroup(of: T?.self) { group in
+            group.addTask {
+                while true {
+                    guard case let .string(text) = try await socket.receive() else { continue }
+                    let message = try DaemonMessage.decode(text)
+                    if let value = pick(message) { return value }
+                    if case let .error(reason) = message { throw SentinalError.refused(reason) }
+                }
+            }
+            group.addTask {
+                try await Task.sleep(for: timeout)
+                return nil
+            }
+            let first = try await group.next() ?? nil
+            group.cancelAll()
+            guard let first else { throw SentinalError.unreachable("the Machine did not answer in time") }
+            return first
+        }
+    }
+
+    /// Every Session on a Machine, asked of the Machine itself (for one the snapshot does not cover).
+    public func listSessions(machineId: String, controlMachineId: String?, token: String) async throws -> [MachineSession] {
+        try await request(.listSessions, machineId: machineId, controlMachineId: controlMachineId, token: token) { message in
+            if case let .sessions(sessions) = message { return sessions.filter { $0.machineId == machineId } }
+            return nil
+        }
+    }
+
+    /// Starts a terminal (the owner's shell) on a Machine and returns it.
+    public func createSession(machineId: String, controlMachineId: String?, token: String,
+                              cwd: String?, title: String?, cols: UInt16 = 80, rows: UInt16 = 24) async throws -> MachineSession {
+        try await request(.createSession(cwd: cwd, title: title, cols: cols, rows: rows),
+                          machineId: machineId, controlMachineId: controlMachineId, token: token) { message in
+            if case let .sessionUpdated(session) = message, session.origin == "UI", session.machineId == machineId,
+               session.title == title || title == nil { return session }
+            return nil
+        }
+    }
+
+    /// Ends a Session's process.
+    public func kill(sessionId: UInt64, machineId: String, controlMachineId: String?, token: String) async throws {
+        _ = try await request(.kill(sessionId: sessionId), machineId: machineId, controlMachineId: controlMachineId, token: token) { message in
+            if case let .sessionUpdated(session) = message, session.id == sessionId { return true }
+            return nil
         }
     }
 }

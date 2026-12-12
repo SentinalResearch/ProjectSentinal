@@ -78,6 +78,7 @@ extension View {
     /// Every list pushes the same Session screen.
     func sessionDestinations() -> some View {
         navigationDestination(for: SessionKey.self) { SessionView(key: $0) }
+            .navigationDestination(for: TerminalRoute.self) { TerminalDestination(key: $0.key) }
     }
 }
 

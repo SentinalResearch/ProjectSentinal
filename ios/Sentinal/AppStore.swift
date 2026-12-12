@@ -32,6 +32,9 @@ final class AppStore {
     private(set) var feedbackTick = 0
 
     private var liveTask: Task<Void, Never>?
+    private var directTask: Task<Void, Never>?
+    /// Sessions asked of Machines the snapshot does not cover, by Machine.
+    private var directSessions: [String: [ProjectedSession]] = [:]
     private var asked: [SessionKey: UInt64] = [:]
     private var promptEvents: [SessionKey: UInt64] = [:]
 
@@ -115,6 +118,7 @@ final class AppStore {
 
     func useDemo() {
         liveTask?.cancel()
+        directTask?.cancel()
         UserDefaults.standard.set(true, forKey: "useDemo")
         reset(to: .demo)
         snapshot = Demo.snapshot
@@ -128,6 +132,8 @@ final class AppStore {
 
     private func endSignIn(_ reason: String? = nil) {
         liveTask?.cancel()
+        directTask?.cancel()
+        directSessions = [:]
         Keychain.delete()
         credentials = nil
         reset(to: .signedOut)
@@ -146,6 +152,96 @@ final class AppStore {
     private func startLive() {
         liveTask?.cancel()
         liveTask = Task { [weak self] in await self?.runLive() }
+        directTask?.cancel()
+        directTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refreshDirect()
+                try? await Task.sleep(for: .seconds(10))
+            }
+        }
+    }
+
+    // MARK: Machines the snapshot does not cover
+
+    /// An older worker (or a control with its read model off) uploads no projection, and a
+    /// bounded snapshot may leave Sessions out: ask those Machines for their Sessions, as the PWA does.
+    private func refreshDirect() async {
+        guard mode == .live, let credentials else { return }
+        let client = ControlClient(base: credentials.base)
+        let control = snapshot.controlMachineId
+        for machine in snapshot.machines where machine.needsDirectSessionList && machine.registryStatus == .online {
+            guard let list = try? await client.listSessions(machineId: machine.machineId, controlMachineId: control,
+                                                            token: credentials.token) else { continue }
+            directSessions[machine.machineId] = list.map(\.projected)
+        }
+        snapshot = withDirect(snapshot)
+        refreshPrompts()
+    }
+
+    private func withDirect(_ snapshot: ControlProjectionSnapshot) -> ControlProjectionSnapshot {
+        var merged = snapshot
+        for i in merged.machines.indices where merged.machines[i].needsDirectSessionList {
+            guard let list = directSessions[merged.machines[i].machineId] else { continue }
+            if !merged.machines[i].projectionAvailable {
+                merged.machines[i].sessions = list
+            } else {
+                let known = Set(merged.machines[i].sessions.map(\.id))
+                merged.machines[i].sessions += list.filter { !known.contains($0.id) }
+            }
+        }
+        return merged
+    }
+
+    /// The latest whole-Machine metrics sample, if the Machine reports one.
+    func load(of machineId: String) -> ProjectedMetrics? {
+        snapshot.machines.first { $0.machineId == machineId }?.metrics
+            .filter { $0.scope == "MACHINE" }.max { $0.at < $1.at }
+    }
+
+    // MARK: Terminals
+
+    /// Starts a terminal on a Machine and returns its key, so the caller can open it.
+    func createTerminal(on machineId: String, cwd: String?, title: String?) async throws -> SessionKey {
+        let cwd = cwd?.trimmingCharacters(in: .whitespaces).nilIfEmpty
+        let title = title?.trimmingCharacters(in: .whitespaces).nilIfEmpty
+        guard mode == .live, let credentials else {
+            // Demo: a local stand-in that runs nothing.
+            let id = (snapshot.machines.flatMap(\.sessions).map(\.id).max() ?? 0) + 1
+            if let m = snapshot.machines.firstIndex(where: { $0.machineId == machineId }) {
+                snapshot.machines[m].sessions.append(ProjectedSession(id: id, title: title ?? "zsh", state: .idle,
+                                                                      createdAt: Demo.now, updatedAt: Demo.now))
+            }
+            return SessionKey(machineId: machineId, sessionId: id)
+        }
+        let created = try await ControlClient(base: credentials.base).createSession(
+            machineId: machineId, controlMachineId: snapshot.controlMachineId, token: credentials.token, cwd: cwd, title: title)
+        if let m = snapshot.machines.firstIndex(where: { $0.machineId == machineId }),
+           !snapshot.machines[m].sessions.contains(where: { $0.id == created.id }) {
+            snapshot.machines[m].sessions.append(created.projected)
+        }
+        say("Started \(title ?? "a terminal") on \(snapshot.machines.first { $0.machineId == machineId }?.displayName ?? machineId)")
+        return SessionKey(machineId: machineId, sessionId: created.id)
+    }
+
+    /// Ends a terminal's process. The daemon records it; the Session then shows as finished.
+    func endTerminal(_ key: SessionKey) {
+        guard let row = row(key) else { return }
+        guard mode == .live, let credentials else {
+            update(key) { $0.state = .interrupted }
+            say("Ended \(row.name)")
+            return
+        }
+        let client = ControlClient(base: credentials.base)
+        let control = snapshot.controlMachineId
+        Task { [weak self] in
+            do {
+                try await client.kill(sessionId: key.sessionId, machineId: key.machineId, controlMachineId: control, token: credentials.token)
+                self?.update(key) { $0.state = .interrupted }
+                self?.say("Ended \(row.name)")
+            } catch {
+                self?.say("Not ended: \((error as? LocalizedError)?.errorDescription ?? "the connection failed")")
+            }
+        }
     }
 
     private func runLive() async {
@@ -154,7 +250,7 @@ final class AppStore {
             let client = ControlClient(base: credentials.base)
             do {
                 if snapshot.viewRevision > 0 { link = .reconnecting("Loading") } else { link = .connecting }
-                snapshot = try await client.snapshot(token: credentials.token)
+                snapshot = withDirect(try await client.snapshot(token: credentials.token))
                 link = .live
                 backoff = 1
                 refreshPrompts()
@@ -272,4 +368,8 @@ final class AppStore {
               let s = snapshot.machines[m].sessions.firstIndex(where: { $0.id == key.sessionId }) else { return }
         change(&snapshot.machines[m].sessions[s])
     }
+}
+
+extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
