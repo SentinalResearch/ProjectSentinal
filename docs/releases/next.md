@@ -22,6 +22,11 @@
   whether it answers, listens on its address, reaches the control, and
   whether it has been exiting, with the error and how often. It is also
   `sentinal diagnostics`.
+- **The iPhone and Mac apps stay signed in.** An app now signs in as a named
+  device. Its sign-in lasts 30 days from its last use, instead of a browser's
+  24 hours, so the app asks for the password only when it has gone unused
+  for a month. Settings → Account lists each signed-in app and can sign one
+  out; *Sign out everywhere* and a new password sign apps out too.
 - **Settings → Set up a Machine** walks through adding a computer: what it
   needs, the install command for your own control (ready to copy), connecting
   with `sentinal setup`, checking with `sentinal doctor`, the macOS
@@ -29,6 +34,9 @@
 
 ## For developers
 
+- Protocol: `AuthLoginRequest.device_name` (optional), `DeviceSignIn`,
+  `DeviceSignIns`, and the `INVALID_DEVICE_NAME` failure code. Routes:
+  `GET /api/v1/auth/devices` and `POST /api/v1/auth/devices/{id}/revoke`.
 - `daemon::listen` waits for the configured address; `missing_address`
   starts a real `sentinald` on an address no Machine has.
 - `cli/tests/local_screen_integration.rs` adds bash Tab completion and

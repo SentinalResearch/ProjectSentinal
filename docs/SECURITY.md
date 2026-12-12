@@ -24,7 +24,14 @@ checkbox are complete. The live remediation status is in `AUDIT_TRACKER.md`.
   at once and report success only once a restart cannot bring them back; a
   failed one can be retried. A password change ends them even if the file
   cannot be written: the file belongs to one password. Password attempts are
-  rate-limited per client key. Direct mode uses the peer IP. Tailscale Serve
+  rate-limited per client key.
+  An app (the iPhone or Mac app) signs in with the same password and a
+  device name (`device_name` on `POST /api/v1/auth/login`). Its sign-in is
+  kept the same way but lasts 30 days from its last use: using it renews it,
+  written at most once a day. Settings → Account lists each app by name and
+  signs one out (`GET /api/v1/auth/devices`,
+  `POST /api/v1/auth/devices/{id}/revoke`, owner sign-in only, never the
+  Machine token). Sign out everywhere and a password change end apps too. Direct mode uses the peer IP. Tailscale Serve
   mode currently accepts `Tailscale-User-Login` from a loopback proxy; a
   second global limiter is still required because another local process can
   spoof that header and vary the key.

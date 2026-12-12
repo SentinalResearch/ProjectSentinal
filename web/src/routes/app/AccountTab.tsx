@@ -4,6 +4,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useAuth } from "../../context/AuthContext";
 import { dataAdapter } from "../../data";
 import { config } from "../../data/config";
+import { SignedInApps } from "./SignedInApps";
 import styles from "./SettingsPage.module.css";
 
 /**
@@ -40,7 +41,7 @@ export function AccountTab() {
       setCurrent("");
       setNext("");
       setConfirm("");
-      setMessage({ text: "Password updated. Other browsers will be signed out.", ok: true });
+      setMessage({ text: "Password updated. Other browsers and apps will be signed out.", ok: true });
     } catch (err) {
       setMessage({ text: err instanceof Error ? err.message : "Could not update password.", ok: false });
     }
@@ -51,7 +52,7 @@ export function AccountTab() {
       <header className={styles.tabHeader}>
         <div className={styles.tabHeaderText}>
           <h2 className={styles.tabTitle}>Account</h2>
-          <span className={styles.tabSubtitle}>One admin account. Signed-in browsers are listed below.</span>
+          <span className={styles.tabSubtitle}>One admin account. Signed-in browsers and apps are listed below.</span>
         </div>
       </header>
 
@@ -116,8 +117,8 @@ export function AccountTab() {
         </div>
         <div className={styles.browserRow}>
           <div className={styles.browserCol}>
-            <span className={styles.machineName}>Every browser and terminal</span>
-            <span className={styles.machineOs}>Sign-ins last 24 hours and stay through restarts</span>
+            <span className={styles.machineName}>Every browser, app and terminal</span>
+            <span className={styles.machineOs}>Browser sign-ins last 24 hours and stay through restarts</span>
           </div>
           <button
             type="button"
@@ -137,11 +138,13 @@ export function AccountTab() {
         )}
       </div>
 
+      <SignedInApps />
+
       <ConfirmDialog
         open={confirmingEverywhere}
         overline="Sign out everywhere"
         question="Sign out every browser and terminal?"
-        consequence="Every browser and terminal signed in to this control will need the password again, this one included."
+        consequence="Every browser, app and terminal signed in to this control will need the password again, this one included."
         confirmLabel="Sign out everywhere"
         focusCancel
         onConfirm={() => {
