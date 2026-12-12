@@ -11,4 +11,5 @@ export type AuthFailureCode =
   | "ALREADY_CONFIGURED"
   | "INVALID_PASSWORD"
   | "INVALID_SESSION"
+  | "INVALID_DEVICE_NAME"
   | "INTERNAL";

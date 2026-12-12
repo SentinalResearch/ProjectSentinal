@@ -1,0 +1,11 @@
+{
+  "devices": [
+    {
+      "id": "3f9a1c2b7d4e5f60",
+      "name": "Owner's iPhone",
+      "created_at": 1790000000000,
+      "last_active_at": 1792592000000,
+      "expires_at": 1795184000000
+    }
+  ]
+}

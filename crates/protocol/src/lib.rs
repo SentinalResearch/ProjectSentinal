@@ -70,7 +70,7 @@ pub use agent_state::{
 };
 pub use auth::{
     AuthChangePasswordRequest, AuthFailure, AuthFailureCode, AuthLoginRequest, AuthSession,
-    AuthSessionInfo, AuthSetupRequest, AuthStatus,
+    AuthSessionInfo, AuthSetupRequest, AuthStatus, DeviceSignIn, DeviceSignIns,
 };
 pub use command::{Command, CommandClass, CommandStatus};
 pub use command_line::{render_command_line, ShellDialect, MAX_RENDERED_COMMAND_BYTES};
