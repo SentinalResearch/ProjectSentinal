@@ -1,5 +1,6 @@
 //! `sentinald`: the Sentinal daemon. `sentinald keeper` is the process that
 //! holds one terminal across daemon restarts (T5); the daemon starts it.
+//! `sentinald --version` prints the version and starts nothing.
 
 fn main() {
     let mode: Vec<String> = std::env::args().skip(1).take(2).collect();
@@ -20,6 +21,10 @@ fn main() {
             }
         },
         ["keeper", ..] => std::process::exit(daemon::keeper::process::main()),
+        ["--version" | "-V" | "version", ..] => {
+            println!("sentinald {}", daemon::DAEMON_VERSION);
+            std::process::exit(0);
+        }
         _ => {}
     }
     let runtime = match tokio::runtime::Runtime::new() {
