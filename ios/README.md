@@ -35,14 +35,21 @@ On first run the app asks for the control's Tailnet address
 "Look around with demo data" uses the same Machines and Sessions as the PWA's
 mock adapter; there answers and ^C change only the demo.
 
-## Terminals and Machines
+## Overview, Terminals and Machines
 
-The **Terminals** tab lists every Session on every Machine (watch-only and
-finished ones too, dimmed), grouped by Machine with its live CPU, RAM, GPU and
-VRAM from the control's metrics. Tap opens the terminal itself; swipe or
-long-press for Details and **End terminal…** (`KILL`, after a confirmation).
-**+** starts a terminal (`CREATE_SESSION`, origin `UI`, the owner's shell) on
-a chosen Machine, in an optional folder and with an optional name, and opens it.
+Each screen has one job, so the app stays short with many Machines:
+
+- **Overview**: what needs you and what is running. The count, **Needs you**,
+  **Running** as one list across all Machines (the first 5, then Show all),
+  and **Machines** as one line each (status, CPU · GPU · RAM, how many run).
+- **Terminals**: find a terminal. One flat list of every Session, searchable
+  by name, Machine or command, narrowed to one Machine from the filter menu;
+  finished ones fold into "Finished (N)". Tap opens the terminal (watch-only
+  and finished ones open their details); swipe or long-press for Details and
+  **End terminal…** (`KILL`, after a confirmation). **+** starts a terminal
+  (`CREATE_SESSION`, origin `UI`, the owner's shell) on a chosen Machine.
+- **Machine page** (tap a Machine): its live CPU, RAM, GPU and VRAM, **New
+  terminal here**, and its terminals.
 
 A Machine whose worker uploads no projection (an older one), or whose
 Sessions the bounded snapshot left out, is asked directly with

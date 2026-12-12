@@ -25,7 +25,7 @@ enum AppTab: Hashable {
 struct RootView: View {
     @Environment(AppStore.self) private var store
     @State private var tab: AppTab = .overview
-    @State private var overviewPath: [SessionKey] = RootView.launchPath()
+    @State private var overviewPath = NavigationPath(RootView.launchPath())
 
     var body: some View {
         if store.mode == .signedOut {
@@ -79,6 +79,7 @@ extension View {
     func sessionDestinations() -> some View {
         navigationDestination(for: SessionKey.self) { SessionView(key: $0) }
             .navigationDestination(for: TerminalRoute.self) { TerminalDestination(key: $0.key) }
+            .navigationDestination(for: MachineRoute.self) { MachineView(id: $0.id) }
     }
 }
 

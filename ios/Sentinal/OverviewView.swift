@@ -1,5 +1,7 @@
-// Overview: the big thin count, the Machines filter, then ruled lists:
-// Needs you (y / n in place, swipe to hide) and one section per Machine.
+// Overview: one job, "what needs me and what is running", however many Machines.
+// The thin count; Needs you (y / n in place, swipe to hide); Running as one flat
+// list across Machines (the first few, then Show all); Machines as one line each.
+// Every terminal lives in the Terminals tab; each Machine has its own page.
 
 import SwiftUI
 import SentinalKit
@@ -8,20 +10,12 @@ struct OverviewView: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        @Bindable var store = store
         let model = store.overview
         List {
             Hero(model: model)
                 .listRowInsets(EdgeInsets(top: 8, leading: Theme.margin, bottom: 24, trailing: Theme.margin))
                 .listRowSeparator(.hidden)
                 .listRowBackground(Theme.ground)
-            MachinePicker(selection: $store.machineFilter, machines: model.machines,
-                          needs: Dictionary(grouping: store.allRows.filter { [.failed, .waiting, .stalled].contains($0.state) && !store.hidden.contains($0.key) },
-                                            by: \.key.machineId).mapValues(\.count))
-                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 32, trailing: 0))
-                .listRowSeparator(.hidden)
-                .listRowBackground(Theme.ground)
-
             if !model.needs.isEmpty {
                 Section {
                     ForEach(model.needs) { row in
@@ -42,20 +36,34 @@ struct OverviewView: View {
                 }
             }
 
-            ForEach(model.lanes) { lane in
+            let running = store.allRows.filter { $0.state == .running || $0.state == .created }
+                .sorted { ($0.percent == nil ? 1 : 0, -$0.startedAt) < ($1.percent == nil ? 1 : 0, -$1.startedAt) }
+            if !running.isEmpty {
                 Section {
-                    if lane.rows.isEmpty {
-                        Text(lane.online ? "Nothing running." : "Offline. Last-known Sessions show here when it returns.")
-                            .font(.subheadline).foregroundStyle(Theme.text3)
-                            .ruled()
+                    ForEach(running.prefix(Self.runningShown)) { row in
+                        RunningRow(row: row).ruled().contextMenu { RowMenu(row: row) }
                     }
-                    ForEach(lane.rows) { row in
-                        LaneRow(row: row).ruled().contextMenu { RowMenu(row: row) }
+                    if running.count > Self.runningShown {
+                        NavigationLink { TerminalsView() } label: {
+                            Text("Show all \(running.count) running").font(.subheadline.weight(.medium)).foregroundStyle(Theme.accentText)
+                        }
+                        .ruled()
                     }
                 } header: {
-                    SectionHead(title: lane.name, value: lane.load).sectionHeadInsets()
-                        .opacity(lane.online ? 1 : 0.5)
+                    SectionHead(title: "Running", value: "\(running.count)").sectionHeadInsets()
                 }
+            }
+
+            Section {
+                ForEach(Self.ordered(store.snapshot.machines)) { machine in
+                    MachineLine(machine: machine, online: Self.online(machine), load: store.load(of: machine.machineId),
+                                running: store.allRows.filter { $0.key.machineId == machine.machineId && $0.state == .running }.count)
+                        .ruled()
+                }
+            } header: {
+                SectionHead(title: "Machines",
+                            value: "\(store.snapshot.machines.filter(Self.online).count) of \(store.snapshot.machines.count) online")
+                    .sectionHeadInsets()
             }
             Color.clear.frame(height: 40).listRowSeparator(.hidden).listRowBackground(Theme.ground)
         }
@@ -74,7 +82,93 @@ struct OverviewView: View {
         }
         .animation(.default, value: model.needs.map(\.key))
     }
+
+    /// Running terminals shown before "Show all".
+    static let runningShown = 5
+
+    static func online(_ machine: ControlProjectedMachine) -> Bool {
+        machine.registryStatus == .online && machine.freshness != .offline
+    }
+
+    /// Online first, then by name.
+    static func ordered(_ machines: [ControlProjectedMachine]) -> [ControlProjectedMachine] {
+        machines.sorted { (online($0) ? 0 : 1, $0.displayName.lowercased()) < (online($1) ? 0 : 1, $1.displayName.lowercased()) }
+    }
 }
+
+/// A running terminal anywhere: progress (or its state), name, and its Machine.
+private struct RunningRow: View {
+    let row: SessionRow
+
+    var body: some View {
+        // Watch-only Sessions have no terminal to type into: open their details.
+        if row.capture == .full {
+            NavigationLink(value: TerminalRoute(key: row.key)) { label }
+        } else {
+            NavigationLink(value: row.key) { label }
+        }
+    }
+
+    private var label: some View {
+        HStack(spacing: 14) {
+            Group {
+                if let percent = row.percent {
+                    Text("\(Text("\(percent)").font(.thin(22)))\(Text(" %").font(.caption2))")
+                } else {
+                    StateGlyph(state: row.state, size: 18)
+                }
+            }
+            .frame(width: 46, alignment: .leading)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(row.name).font(.body.weight(.medium)).lineLimit(1)
+                Text(row.machineName).font(.footnote).foregroundStyle(Theme.text3).lineLimit(1)
+                if let percent = row.percent { ProgressBar(value: Double(percent) / 100).padding(.top, 4) }
+            }
+        }
+        .frame(minHeight: 58)
+    }
+}
+
+/// A Machine in one line: status, name, load, and how many terminals run there.
+struct MachineLine: View {
+    let machine: ControlProjectedMachine
+    let online: Bool
+    let load: ProjectedMetrics?
+    let running: Int
+
+    var body: some View {
+        NavigationLink(value: MachineRoute(id: machine.machineId)) {
+            HStack(spacing: 12) {
+                Circle().fill(online ? Theme.color(.running) : Color.clear)
+                    .strokeBorder(online ? Color.clear : Theme.text3, lineWidth: 1.2).frame(width: 8, height: 8)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(machine.displayName).font(.body.weight(.medium)).lineLimit(1)
+                    Text(detail).font(.footnote.monospacedDigit()).foregroundStyle(Theme.text3).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if online && running > 0 {
+                    Text("\(running)").font(.thin(22)).monospacedDigit()
+                        .accessibilityLabel("\(running) running")
+                }
+            }
+            .frame(minHeight: 56)
+            .opacity(online ? 1 : 0.55)
+        }
+    }
+
+    private var detail: String {
+        guard online else { return "offline" }
+        guard let load else { return "online" }
+        var parts = ["CPU \(Int(load.cpuPercent.rounded())) %"]
+        if let gpu = load.gpuPercent { parts.append("GPU \(Int(gpu.rounded())) %") }
+        if let used = load.ramUsedBytes { parts.append("RAM \(MetricsStrip.gigabytes(used)) GB") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// A Machine's own page.
+struct MachineRoute: Hashable { let id: String }
+
 
 /// "5 need you." over the date and the summary.
 private struct Hero: View {
@@ -142,65 +236,6 @@ private struct LinkLine: View {
     }
 }
 
-/// All, then every Machine as a chip in one sideways-scrolling row, so any
-/// number of Machines fits. Online first; a dot says online, a number says
-/// how many need you there.
-private struct MachinePicker: View {
-    @Binding var selection: String?
-    let machines: [(id: String, name: String, online: Bool)]
-    let needs: [String: Int]
-
-    var body: some View {
-        let ordered = machines.sorted { ($0.online ? 0 : 1, $0.name.lowercased()) < ($1.online ? 0 : 1, $1.name.lowercased()) }
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    chip(id: nil, name: "All", online: nil, count: needs.values.reduce(0, +))
-                    ForEach(ordered, id: \.id) { machine in
-                        chip(id: machine.id, name: machine.name, online: machine.online, count: needs[machine.id] ?? 0)
-                    }
-                }
-                .padding(.horizontal, Theme.margin)
-            }
-            .scrollIndicators(.hidden)
-            .onChange(of: selection) { _, id in withAnimation { proxy.scrollTo(id ?? "all", anchor: .center) } }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Machines")
-    }
-
-    private func chip(id: String?, name: String, online: Bool?, count: Int) -> some View {
-        let selected = selection == id
-        return Button {
-            selection = id
-        } label: {
-            HStack(spacing: 7) {
-                if let online {
-                    Circle()
-                        .fill(online ? Theme.color(.running) : Color.clear)
-                        .strokeBorder(online ? Color.clear : Theme.text3, lineWidth: 1.2)
-                        .frame(width: 7, height: 7)
-                }
-                Text(name).lineLimit(1)
-                if count > 0 {
-                    Text("\(count)").font(.caption.weight(.bold)).monospacedDigit()
-                        .foregroundStyle(selected ? Color.black.opacity(0.6) : Theme.text3)
-                }
-            }
-            .font(.subheadline.weight(selected ? .semibold : .regular))
-            .padding(.horizontal, 14)
-            .frame(height: 36)
-            .foregroundStyle(selected ? Color.black : (online == false ? Theme.text3 : Theme.text1))
-            .background(selected ? Theme.text1 : Color.clear, in: Capsule())
-            .overlay(Capsule().strokeBorder(selected ? Color.clear : Theme.outline, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .id(id ?? "all")
-        .accessibilityLabel("\(name)\(online == false ? ", offline" : "")\(count > 0 ? ", \(count) need you" : "")")
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
 private struct NeedsRow: View {
     @Environment(AppStore.self) private var store
     let row: SessionRow
@@ -240,37 +275,6 @@ private struct NeedsRow: View {
             Text("\(row.machineName) · exit \(code)").font(.footnote).foregroundStyle(Theme.text3)
         } else {
             Text("\(row.machineName) · \(Theme.word(row.state).lowercased())").font(.footnote).foregroundStyle(Theme.text3)
-        }
-    }
-}
-
-private struct LaneRow: View {
-    let row: SessionRow
-
-    var body: some View {
-        NavigationLink(value: row.key) {
-            if let percent = row.percent {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(row.name).font(.body.weight(.medium))
-                        Spacer()
-                        Text("\(Text("\(percent)").font(.thin(28)))\(Text(" %").font(.caption))")
-                    }
-                    ProgressBar(value: Double(percent) / 100)
-                }
-                .frame(minHeight: 72)
-            } else {
-                HStack(spacing: 16) {
-                    StateGlyph(state: row.state, size: 20)
-                    Text(row.name).font(.body.weight(.medium))
-                    Spacer()
-                    if let command = row.command {
-                        Text(command).font(.mono(11)).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.middle)
-                            .frame(maxWidth: 150, alignment: .trailing)
-                    }
-                }
-                .frame(minHeight: 60)
-            }
         }
     }
 }

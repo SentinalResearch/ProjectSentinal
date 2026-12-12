@@ -22,69 +22,80 @@ struct PlainSessionRow: View {
     }
 }
 
-/// Every terminal on every Machine, grouped by Machine with its live load.
-/// Tap opens the terminal itself; swipe for details or End terminal….
+/// Every terminal in one flat list: search by name, Machine or command; narrow
+/// to one Machine from the menu; finished ones folded away. Tap opens the
+/// terminal; swipe or long-press for Details and End terminal….
 struct TerminalsView: View {
     @Environment(AppStore.self) private var store
     @State private var creating = false
-    @State private var creatingOn: String?
     @State private var openTerminal: TerminalRoute?
     @State private var ending: SessionRow?
+    @State private var query = ""
+    @State private var machine: String?
+    @State private var showFinished = false
 
     var body: some View {
-        let machines = store.snapshot.machines.sorted { (online($0) ? 0 : 1, $0.displayName.lowercased()) < (online($1) ? 0 : 1, $1.displayName.lowercased()) }
+        let machines = OverviewView.ordered(store.snapshot.machines)
+        let rows = store.allRows
+            .filter { machine == nil || $0.key.machineId == machine }
+            .filter { matches($0) }
+            .sorted { (Self.order($0.state), -$0.startedAt) < (Self.order($1.state), -$1.startedAt) }
+        let live = rows.filter { Self.live($0.state) }
+        let finished = rows.filter { !Self.live($0.state) }
         List {
-            ForEach(machines) { machine in
-                let rows = store.allRows.filter { $0.key.machineId == machine.machineId }
-                    .sorted { (Self.order($0.state), -$0.startedAt) < (Self.order($1.state), -$1.startedAt) }
+            Section {
+                if live.isEmpty {
+                    Text(query.isEmpty ? "No terminals running. Tap + to start one." : "No running terminal matches.")
+                        .font(.subheadline).foregroundStyle(Theme.text3).ruled()
+                }
+                ForEach(live) { row in item(row) }
+            } header: {
+                SectionHead(title: machine.flatMap { id in machines.first { $0.machineId == id }?.displayName } ?? "All Machines",
+                            value: "\(live.count)").sectionHeadInsets()
+            }
+            if !finished.isEmpty {
                 Section {
-                    if online(machine), let load = store.load(of: machine.machineId) {
-                        MetricsStrip(sample: load).listRowInsets(EdgeInsets(top: 4, leading: Theme.margin, bottom: 12, trailing: Theme.margin))
-                            .listRowBackground(Theme.ground).listRowSeparator(.hidden)
+                    FinishedToggle(count: finished.count, open: $showFinished).ruled()
+                    if showFinished || !query.isEmpty {
+                        ForEach(finished) { row in item(row) }
                     }
-                    if rows.isEmpty {
-                        Text(online(machine) ? "No terminals. Tap + to start one." : "Offline. Its terminals show here when it is back.")
-                            .font(.subheadline).foregroundStyle(Theme.text3).ruled()
-                    }
-                    ForEach(rows) { row in
-                        TerminalRow(row: row)
-                            .ruled()
-                            .swipeActions(edge: .trailing) {
-                                if row.canSendInput && Self.live(row.state) {
-                                    Button("End…", systemImage: "xmark.circle", role: .destructive) { ending = row }
-                                        .tint(Theme.destructive)
-                                }
-                            }
-                            .swipeActions(edge: .leading) {
-                                NavigationLink(value: row.key) { Label("Details", systemImage: "info.circle") }.tint(.gray)
-                            }
-                            .contextMenu {
-                                NavigationLink(value: row.key) { Label("Details", systemImage: "info.circle") }
-                                if row.canSendInput && Self.live(row.state) {
-                                    Button("End terminal…", systemImage: "xmark.circle", role: .destructive) { ending = row }
-                                }
-                            }
-                    }
-                } header: {
-                    MachineHead(machine: machine, online: online(machine)) { creatingOn = machine.machineId; creating = true }
-                        .sectionHeadInsets()
                 }
             }
             Color.clear.frame(height: 40).listRowBackground(Theme.ground).listRowSeparator(.hidden)
         }
         .listStyle(.plain)
-        .listSectionSpacing(28)
+        .listSectionSpacing(24)
         .scrollContentBackground(.hidden)
         .background(Theme.ground)
         .navigationTitle("Terminals")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Name, Machine or command")
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { creatingOn = nil; creating = true } label: { Image(systemName: "plus") }
+                Menu {
+                    Picker("Machine", selection: $machine) {
+                        Text("All Machines").tag(String?.none)
+                        ForEach(machines) { m in
+                            Text(OverviewView.online(m) ? m.displayName : "\(m.displayName) (offline)").tag(Optional(m.machineId))
+                        }
+                    }
+                    if let machine {
+                        Divider()
+                        NavigationLink(value: MachineRoute(id: machine)) { Label("Machine details", systemImage: "desktopcomputer") }
+                    }
+                } label: {
+                    Image(systemName: machine == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                }
+                .accessibilityLabel("Filter by Machine")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { creating = true } label: { Image(systemName: "plus") }
                     .accessibilityLabel("New terminal")
             }
         }
         .sheet(isPresented: $creating) {
-            NewTerminalSheet(machineId: creatingOn) { key in
+            NewTerminalSheet(machineId: machine) { key in
                 creating = false
                 Task { try? await Task.sleep(for: .milliseconds(350)); openTerminal = TerminalRoute(key: key) }
             }
@@ -100,11 +111,34 @@ struct TerminalsView: View {
         }
     }
 
-    private func online(_ machine: ControlProjectedMachine) -> Bool {
-        machine.registryStatus == .online && machine.freshness != .offline
+    private func item(_ row: SessionRow) -> some View {
+        TerminalRow(row: row, showMachine: machine == nil)
+            .ruled()
+            .swipeActions(edge: .trailing) {
+                if row.canSendInput && Self.live(row.state) {
+                    Button("End…", systemImage: "xmark.circle", role: .destructive) { ending = row }
+                        .tint(Theme.destructive)
+                }
+            }
+            .swipeActions(edge: .leading) {
+                NavigationLink(value: row.key) { Label("Details", systemImage: "info.circle") }.tint(.gray)
+            }
+            .contextMenu {
+                NavigationLink(value: row.key) { Label("Details", systemImage: "info.circle") }
+                NavigationLink(value: MachineRoute(id: row.key.machineId)) { Label(row.machineName, systemImage: "desktopcomputer") }
+                if row.canSendInput && Self.live(row.state) {
+                    Button("End terminal…", systemImage: "xmark.circle", role: .destructive) { ending = row }
+                }
+            }
     }
 
-    /// Live terminals first (what needs you, then running, then idle), finished ones last.
+    private func matches(_ row: SessionRow) -> Bool {
+        let term = query.trimmingCharacters(in: .whitespaces)
+        guard !term.isEmpty else { return true }
+        return [row.name, row.machineName, row.command ?? ""].contains { $0.localizedCaseInsensitiveContains(term) }
+    }
+
+    /// What needs you first, then running, then idle; finished last.
     static func order(_ state: SessionState) -> Int {
         switch state {
         case .waiting, .failed, .stalled: 0
@@ -131,34 +165,6 @@ struct TerminalDestination: View {
     let key: SessionKey
 
     var body: some View { TerminalScreen(key: key, session: store.terminalSession(for: key)) }
-}
-
-/// A Machine's section head: name, online dot, and a + for a new terminal there.
-private struct MachineHead: View {
-    let machine: ControlProjectedMachine
-    let online: Bool
-    let add: () -> Void
-
-    var body: some View {
-        VStack(spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Circle().fill(online ? Theme.color(.running) : Color.clear)
-                    .strokeBorder(online ? Color.clear : Theme.text3, lineWidth: 1.2).frame(width: 7, height: 7)
-                Text(machine.displayName.uppercased()).font(.overline).tracking(0.9).foregroundStyle(Theme.text1)
-                Spacer()
-                if online {
-                    Button(action: add) { Image(systemName: "plus").font(.footnote.weight(.semibold)) }
-                        .buttonStyle(.plain).foregroundStyle(Theme.text2)
-                        .accessibilityLabel("New terminal on \(machine.displayName)")
-                } else {
-                    Text("offline").font(.footnote).foregroundStyle(Theme.text3)
-                }
-            }
-            Rectangle().fill(Theme.text1).frame(height: 1.5)
-        }
-        .opacity(online ? 1 : 0.6)
-        .accessibilityElement(children: .contain)
-    }
 }
 
 /// CPU, memory, GPU and video memory as thin numbers, live from the Machine.
@@ -193,36 +199,37 @@ struct MetricsStrip: View {
     }
 }
 
-/// One terminal: state, name, where it runs; tap opens it.
-private struct TerminalRow: View {
+/// One terminal: state, name, and where it runs; tap opens it.
+struct TerminalRow: View {
     let row: SessionRow
+    var showMachine = true
 
     var body: some View {
-        let opens = row.capture == .full && TerminalsView.live(row.state)
-        NavigationLink(value: TerminalRoute(key: row.key)) {
-            HStack(spacing: 14) {
-                StateGlyph(state: row.state, size: 20)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(row.name).font(.body.weight(.medium)).lineLimit(1)
-                    Text(meta).font(.footnote).foregroundStyle(Theme.text3).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                if opens {
-                    Image(systemName: "apple.terminal").font(.footnote).foregroundStyle(Theme.text3)
-                }
-            }
-            .frame(minHeight: 60)
-            .opacity(TerminalsView.live(row.state) ? 1 : 0.55)
-        }
-        .disabled(!opens)
-        .overlay {
-            // Finished or watch-only Sessions have no live terminal: open their details instead.
-            if !opens { NavigationLink(value: row.key) { Color.clear }.opacity(0.02) }
+        // Finished or watch-only Sessions have no live terminal to type into: open their details.
+        if row.capture == .full && TerminalsView.live(row.state) {
+            NavigationLink(value: TerminalRoute(key: row.key)) { label }
+        } else {
+            NavigationLink(value: row.key) { label }
         }
     }
 
+    private var label: some View {
+        HStack(spacing: 14) {
+            StateGlyph(state: row.state, size: 20)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(row.name).font(.body.weight(.medium)).lineLimit(1)
+                Text(meta).font(.footnote).foregroundStyle(Theme.text3).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 58)
+        .opacity(TerminalsView.live(row.state) ? 1 : 0.55)
+    }
+
     private var meta: String {
-        var parts = [Theme.word(row.state)]
+        var parts: [String] = []
+        if showMachine { parts.append(row.machineName) }
+        parts.append(Theme.word(row.state).lowercased())
         if let command = row.command { parts.append(command) }
         if row.capture != .full { parts.append("watch only") }
         if let code = row.exitCode, !TerminalsView.live(row.state) { parts.append("exit \(code)") }

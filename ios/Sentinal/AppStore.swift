@@ -25,7 +25,6 @@ final class AppStore {
     private(set) var prompts: [SessionKey: String] = [:]
     private(set) var hidden: Set<SessionKey> = []
     private(set) var credentials: Credentials?
-    var machineFilter: String?
     /// A one-line confirmation such as "Sent y to npm install".
     private(set) var banner: String?
     /// Counts answers and interrupts, so the view can play a haptic.
@@ -56,7 +55,7 @@ final class AppStore {
     }
 
     var overview: OverviewModel {
-        OverviewModel(snapshot: snapshot, prompts: prompts, hidden: hidden, machineFilter: machineFilter)
+        OverviewModel(snapshot: snapshot, prompts: prompts, hidden: hidden)
     }
 
     /// Every Session on every Machine, for the Terminals tab and search.
@@ -143,7 +142,7 @@ final class AppStore {
     private func reset(to mode: Mode) {
         self.mode = mode
         snapshot = ControlProjectionSnapshot(viewRevision: 0, generatedAt: 0, machines: [])
-        prompts = [:]; hidden = []; asked = [:]; promptEvents = [:]; machineFilter = nil
+        prompts = [:]; hidden = []; asked = [:]; promptEvents = [:]
         link = .connecting
     }
 
