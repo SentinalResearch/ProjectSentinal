@@ -22,6 +22,10 @@
   whether it answers, listens on its address, reaches the control, and
   whether it has been exiting, with the error and how often. It is also
   `sentinal diagnostics`.
+- **Settings → Set up a Machine** walks through adding a computer: what it
+  needs, the install command for your own control (ready to copy), connecting
+  with `sentinal setup`, checking with `sentinal doctor`, the macOS
+  permission step, and updating. On a phone it is in Settings too.
 
 ## For developers
 
