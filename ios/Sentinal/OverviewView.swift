@@ -373,7 +373,7 @@ struct KeyPill: ButtonStyle {
         configuration.label
             .font(.mono(14, weight: filled ? .bold : .medium))
             .frame(width: 46, height: 38)
-            .foregroundStyle(filled ? Color.black : Theme.text1)
+            .foregroundStyle(filled ? Theme.inverse : Theme.text1)
             .background(filled ? Theme.text1 : Color.clear, in: Capsule())
             .overlay(Capsule().strokeBorder(filled ? Color.clear : Theme.outline, lineWidth: 1))
             .opacity(configuration.isPressed ? 0.7 : 1)
@@ -431,7 +431,7 @@ private struct MachineSelector: View {
             HStack(spacing: 7) {
                 if id != nil {
                     Circle().fill(online ? Theme.color(.running) : Color.clear)
-                        .strokeBorder(online ? Color.clear : (chosen ? Color.black.opacity(0.5) : Theme.text3), lineWidth: 1.2)
+                        .strokeBorder(online ? Color.clear : (chosen ? Theme.inverse.opacity(0.5) : Theme.text3), lineWidth: 1.2)
                         .frame(width: 7, height: 7)
                 }
                 Text(name).font(.subheadline.weight(.medium)).lineLimit(1)
@@ -442,7 +442,7 @@ private struct MachineSelector: View {
                         .foregroundStyle(chosen ? Theme.accent : Theme.accentText)
                 }
             }
-            .foregroundStyle(chosen ? Color.black : (online ? Theme.text1 : Theme.text3))
+            .foregroundStyle(chosen ? Theme.inverse : (online ? Theme.text1 : Theme.text3))
             .padding(.horizontal, 14)
             .frame(height: 38)
             .background {

@@ -2,6 +2,20 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- sentinal://session/<machine>/<id> opens a terminal's page (the Live Activity's rows). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.sentinalresearch.Sentinal</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>sentinal</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<!-- The control is HTTPS on *.ts.net. Plain HTTP is allowed only for local
 	     addresses, so a debug build can talk to an isolated daemon on this Mac. -->
 	<key>NSAppTransportSecurity</key>

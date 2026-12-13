@@ -100,6 +100,14 @@ final class AppStore {
         return CommandBlocksModel(key: key, route: (ControlClient(base: credentials.base), credentials.token, snapshot.controlMachineId))
     }
 
+    /// Lines the Session's Machine suggests for what is typed; nil in demo, offline, or on a refusal.
+    func completions(for key: SessionKey, prefix: String, includeFailed: Bool) async -> [Completion]? {
+        guard mode == .live, let credentials, prefix.utf8.count <= 1_024 else { return nil }
+        return try? await ControlClient(base: credentials.base).complete(
+            prefix, sessionId: key.sessionId, includeFailed: includeFailed, machineId: key.machineId,
+            controlMachineId: snapshot.controlMachineId, token: credentials.token)
+    }
+
     /// A terminal for a Session: attached to its owning Machine when live, a local stand-in in demo.
     func terminalSession(for key: SessionKey) -> TerminalSession {
         guard mode == .live, let credentials else { return TerminalSession(key: key, route: nil) }

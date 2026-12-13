@@ -409,6 +409,9 @@ needs each one. The PWA stays the supported phone client.
 - [x] Settings lists the signed-in apps (`GET /api/v1/auth/devices`), marks this iPhone, and signs any of them out (`…/revoke`)
 - [x] History tab: newest Commands on every Machine (`GET_HISTORY` with no Session), and `SEARCH` over terminals, Commands, Events and allowed output, with All / Failed / Running; a Machine that does not answer is named, not fatal; Recipes left to the web app (2026-12-13)
 - [x] Hiding a finished terminal hides it on its Machine (`DISMISS_SESSION`), and Terminals → Hidden restores it (`RESTORE_SESSION`); deleting stays in the web app
+- [x] Compose-line suggestions from the Machine's own history (`COMPLETE`, 5.A): up to three over the terminal, a tap fills the line and never sends; failed ones only when asked (Settings → Terminal)
+- [x] Light appearance (System / Light / Dark in Settings) from the web app's light tokens; the terminal stays dark in both
+- [x] Settings in groups: account, This iPhone (Appearance, Terminal, Notifications), Control (Machines, Signed-in apps), About
 - [x] Terminal rows and the Session page show what an AI agent reports (step N of M, task, blocked detail, time left) or what Sentinal detected; Terminals filters to AI agents only
 - [ ] Device credential paired by approval in the PWA (option B), listed and removable
 - [x] Control APNs provider: key file, device tokens, queue, journal, no output in payloads (dev 6ac3eaa)
@@ -417,6 +420,10 @@ needs each one. The PWA stays the supported phone client.
 - [ ] Actionable WAITING notification with Face ID and a stale-safe answer (app side built: y / n actions with `.authenticationRequired`, answering the pushed `event_id`; needs a simulator and real-iPhone check)
 - [ ] Notification service extension that shows the question's text, read over the Tailnet
 - [ ] Live Activities for WAITING and running cards (`docs/TASKS.md` F11)
+      Built without push (2026-12-13): one activity for the control on the lock screen and in the
+      Dynamic Island (counts, the first three terminals by name and Machine, running timers, never
+      output or the question), started and updated by the app, stale after 15 minutes away; a row
+      opens its terminal (`sentinal://session/<machine>/<id>`). Still open: APNs updates from the control
 - [ ] TestFlight build and real-iPhone acceptance recorded
 
 **Demo:** with the phone locked, a `[y/N]` question on a worker shows as a

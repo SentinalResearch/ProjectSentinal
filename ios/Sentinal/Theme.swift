@@ -1,5 +1,5 @@
 // Sentinal's look on iOS: minimal and Swiss (docs/NATIVE_APP_DESIGN.md §6).
-// Monochrome; colour only for a state's glyph, red for ^C and blue for "you.".
+// Monochrome, light or dark; colour only for a state's glyph, red for ^C and blue for "you.".
 // One 24 pt margin; a heavy rule opens a section, hairlines split rows.
 
 import SwiftUI
@@ -7,29 +7,44 @@ import SentinalKit
 
 enum Theme {
     static let margin: CGFloat = 24
-    static let ground = Color(red: 0.039, green: 0.039, blue: 0.039)          // #0a0a0a
-    static let terminal = Color(red: 0.047, green: 0.047, blue: 0.047)        // #0c0c0c, never glass
-    static let text1 = Color(red: 0.949, green: 0.949, blue: 0.941)           // #f2f2f0
-    static let text2 = Color(red: 0.651, green: 0.651, blue: 0.635)           // #a6a6a2
-    static let text3 = Color(red: 0.541, green: 0.541, blue: 0.525)           // #8a8a86
-    static let hairline = Color(red: 0.149, green: 0.149, blue: 0.149)        // #262626
-    static let outline = Color(white: 0.23)
+    // Dark values first, light second: the web app's tokens (web/src/styles/tokens.css).
+    static let ground = dynamic(0x0A0A0A, 0xF7F6F2)
+    /// The terminal is #0c0c0c in both appearances, so program colours stay true; never glass.
+    static let terminal = Color(red: 0.047, green: 0.047, blue: 0.047)
+    static let text1 = dynamic(0xF2F2F0, 0x0A0A0A)
+    static let text2 = dynamic(0xA6A6A2, 0x4A4A46)
+    static let text3 = dynamic(0x8A8A86, 0x5E5E5A)
+    static let hairline = dynamic(0x262626, 0xD9D8D2)
+    static let outline = dynamic(0x3B3B3B, 0xB5B4AE)
     /// A card one step above the ground.
-    static let raised = Color(white: 0.085)
-    static let accent = Color(red: 0.239, green: 0.353, blue: 0.996)          // #3d5afe
-    static let accentText = Color(red: 0.549, green: 0.620, blue: 1.0)        // #8c9eff
-    static let destructive = Color(red: 1.0, green: 0.231, blue: 0.188)       // #ff3b30
+    static let raised = dynamic(0x161616, 0xEFEEE9)
+    static let accent = dynamic(0x3D5AFE, 0x2A44E0)
+    static let accentText = dynamic(0x8C9EFF, 0x2A44E0)
+    static let destructive = dynamic(0xFF3B30, 0xC4210F)
+    /// Text and glyphs on a `text1` fill: black on the light capsule, white on the dark one.
+    static let inverse = dynamic(0x000000, 0xFFFFFF)
+
+    /// A quiet fill for chips and keys: white over dark, ink over light.
+    static func wash(_ opacity: Double) -> Color {
+        Color(UIColor { traits in
+            traits.userInterfaceStyle == .light ? UIColor(white: 0.04, alpha: opacity * 0.75) : UIColor(white: 1, alpha: opacity)
+        })
+    }
+
+    static func dynamic(_ dark: UInt32, _ light: UInt32) -> Color {
+        Color(UIColor { traits in UIColor(rgb: traits.userInterfaceStyle == .light ? light : dark) })
+    }
 
     static func color(_ state: SessionState) -> Color {
         switch state {
-        case .waiting: Color(red: 1.0, green: 0.816, blue: 0.0)
-        case .failed: Color(red: 1.0, green: 0.231, blue: 0.184)
-        case .stalled: Color(red: 1.0, green: 0.541, blue: 0.0)
-        case .running: Color(red: 0.161, green: 0.827, blue: 0.373)
-        case .completed: Color(red: 0.212, green: 0.773, blue: 0.910)
-        case .interrupted: Color(red: 1.0, green: 0.361, blue: 0.659)
-        case .created: Color(red: 0.725, green: 0.659, blue: 1.0)
-        default: Color(red: 0.612, green: 0.612, blue: 0.596)
+        case .waiting: dynamic(0xFFD000, 0x7D5B00)
+        case .failed: dynamic(0xFF3B2F, 0xC4210F)
+        case .stalled: dynamic(0xFF8A00, 0x9A4B00)
+        case .running: dynamic(0x29D35F, 0x0A7030)
+        case .completed: dynamic(0x36C5E8, 0x0A6680)
+        case .interrupted: dynamic(0xFF5CA8, 0xB01F6A)
+        case .created: dynamic(0xB9A8FF, 0x5B45C9)
+        default: dynamic(0x9C9C98, 0x5E5E5A)
         }
     }
 
@@ -46,6 +61,26 @@ enum Theme {
         case .interrupted: "Interrupted"
         case .disconnected: "Disconnected"
         case .unknown(let raw): raw.capitalized
+        }
+    }
+}
+
+extension UIColor {
+    convenience init(rgb: UInt32) {
+        self.init(red: CGFloat((rgb >> 16) & 0xFF) / 255, green: CGFloat((rgb >> 8) & 0xFF) / 255,
+                  blue: CGFloat(rgb & 0xFF) / 255, alpha: 1)
+    }
+}
+
+/// The owner's choice in Settings → Appearance; System follows iOS.
+enum Appearance: String, CaseIterable {
+    case system = "System", light = "Light", dark = "Dark"
+
+    var scheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
         }
     }
 }
@@ -144,7 +179,7 @@ struct PrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.headline)
             .frame(maxWidth: .infinity, minHeight: 56)
-            .foregroundStyle(Color.black)
+            .foregroundStyle(Theme.inverse)
             .background(Theme.text1.opacity(configuration.isPressed ? 0.8 : 1), in: Capsule())
     }
 }
@@ -156,7 +191,7 @@ struct OutlineButtonStyle: ButtonStyle {
             .font(.headline)
             .frame(maxWidth: .infinity, minHeight: 56)
             .foregroundStyle(Theme.text1)
-            .background(Color.white.opacity(configuration.isPressed ? 0.08 : 0), in: Capsule())
+            .background(Theme.wash(configuration.isPressed ? 0.08 : 0), in: Capsule())
             .overlay(Capsule().strokeBorder(Theme.outline, lineWidth: 1))
     }
 }

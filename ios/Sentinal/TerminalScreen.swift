@@ -41,6 +41,10 @@ struct TerminalScreen: View {
     @State private var matches = (index: 0, total: 0)
     @State private var pendingLink: URL?
     @State private var pendingPaste: String?
+    @State private var suggestions: [Completion] = []
+    @State private var completionCache = CompletionCache()
+    @AppStorage("settings.autocomplete") private var autocomplete = true
+    @AppStorage("settings.completeFailed") private var completeFailed = false
     @FocusState private var findFocused: Bool
 
     var body: some View {
@@ -57,7 +61,7 @@ struct TerminalScreen: View {
                             Button { session.backToLive() } label: {
                                 Label("Back to live", systemImage: "arrow.down").font(.subheadline.weight(.semibold))
                                     .padding(.horizontal, 16).frame(height: 40)
-                                    .foregroundStyle(.black).background(Theme.text1, in: Capsule())
+                                    .foregroundStyle(Theme.inverse).background(Theme.text1, in: Capsule())
                             }
                             .padding(.bottom, 10)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -80,6 +84,9 @@ struct TerminalScreen: View {
             }
         }
         .background(Theme.terminal)
+        // The terminal is dark in both appearances, and so is everything around it.
+        .environment(\.colorScheme, .dark)
+        .toolbarColorScheme(.dark, for: .navigationBar)
         .navigationTitle(row?.name ?? "Terminal")
         .toolbarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
@@ -256,7 +263,7 @@ struct TerminalScreen: View {
                         .frame(height: 36)
                         .accessibilityLabel("Command")
                     Button(action: sendLine) {
-                        Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(.black)
+                        Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(Theme.inverse)
                             .frame(width: 36, height: 36).background(Theme.text1, in: Circle())
                     }
                     .accessibilityLabel("Send the line and Enter")
@@ -265,9 +272,23 @@ struct TerminalScreen: View {
                 .frame(height: 52)
                 .glassEffect(.regular, in: .capsule)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
+                .task(id: line) { await suggest(line) }
             }
         }
         .animation(.snappy, value: session.mode)
+        // Over the terminal's last row, not above the controls: showing it must not resize the Session.
+        .overlay(alignment: .top) {
+            if session.mode == .line && !suggestions.isEmpty {
+                SuggestionStrip(suggestions: suggestions, typed: line) { text in
+                    line = text
+                    lineFocus += 1
+                }
+                .frame(height: 32)
+                .offset(y: -(32 + (landscape ? 8 : 12)))
+                .transition(.opacity)
+            }
+        }
+        .animation(.snappy, value: suggestions)
         .padding(.horizontal, landscape ? 6 : 10)
         .padding(.top, landscape ? 4 : 8)
         .padding(.bottom, landscape ? 4 : 6)
@@ -332,6 +353,29 @@ struct TerminalScreen: View {
     private func sendLine() {
         session?.send(text: line + "\r")
         line = ""
+        suggestions = []
+        completionCache = CompletionCache()             // what was just run counts from now on
+    }
+
+    /// Asks the Machine for lines that start with what is typed; a longer prefix of the last answer is filtered here.
+    private func suggest(_ typed: String) async {
+        guard autocomplete, store.mode == .live, !typed.trimmingCharacters(in: .whitespaces).isEmpty else {
+            suggestions = []
+            return
+        }
+        if let cached = completionCache.answer(for: typed) {
+            suggestions = CompletionCache.suggestions(cached, typed: typed)
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(150))
+        guard !Task.isCancelled else { return }
+        guard let list = await store.completions(for: key, prefix: typed, includeFailed: completeFailed) else {
+            suggestions = []
+            return
+        }
+        guard !Task.isCancelled else { return }
+        completionCache.store(list, for: typed)
+        suggestions = CompletionCache.suggestions(list, typed: typed)
     }
 
     private var landscape: Bool { verticalSizeClass == .compact }
@@ -358,7 +402,7 @@ struct TerminalScreen: View {
                 Label(starting ? "Starting…" : "New terminal", systemImage: "plus")
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 14).frame(height: 36)
-                    .foregroundStyle(.black).background(Theme.text1, in: Capsule())
+                    .foregroundStyle(Theme.inverse).background(Theme.text1, in: Capsule())
             }
             .disabled(starting)
             .accessibilityHint("Starts a new terminal on \(row?.machineName ?? "this Machine")")
@@ -391,6 +435,37 @@ struct TerminalScreen: View {
         } else {
             focusInput()
         }
+    }
+}
+
+/// Up to three lines the Machine suggests, above the compose line. A tap fills the field; it never sends.
+struct SuggestionStrip: View {
+    let suggestions: [Completion]
+    let typed: String
+    let pick: (String) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(suggestions) { item in
+                    Button { pick(item.text) } label: {
+                        HStack(spacing: 0) {
+                            Text(typed).foregroundStyle(Theme.text3)
+                            Text(String(item.text.dropFirst(typed.count))).foregroundStyle(item.failedLast ? Theme.color(.failed) : Theme.text1)
+                        }
+                        .font(.mono(13))
+                        .lineLimit(1)
+                        .padding(.horizontal, 12).frame(height: 32)
+                        .background(Theme.wash(0.14), in: Capsule())
+                        .background(Theme.terminal, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Use \(item.text)")
+                    .accessibilityHint(item.failedLast ? "It failed the last time it ran" : "Puts it in the command field")
+                }
+            }
+        }
+        .scrollClipDisabled()
     }
 }
 
@@ -617,7 +692,7 @@ struct KeyRow: View {
         Button(action: action) {
             Text(label).font(.mono(14, weight: .medium)).frame(maxWidth: .infinity, minHeight: height)
                 .foregroundStyle(Theme.text1)
-                .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+                .background(Theme.wash(0.1), in: RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
         .buttonRepeatBehavior(.enabled)
@@ -629,8 +704,8 @@ struct KeyRow: View {
             Image(systemName: name).font(.subheadline)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 40, height: height)
-                .foregroundStyle(on ? Color.black : Theme.text1)
-                .background(on ? Theme.text1 : Color.white.opacity(0.08), in: Capsule())
+                .foregroundStyle(on ? Theme.inverse : Theme.text1)
+                .background(on ? Theme.text1 : Theme.wash(0.08), in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -644,7 +719,7 @@ struct KeyRow: View {
             }
             .padding(.horizontal, 13).frame(height: 32)
             .foregroundStyle(Theme.text1)
-            .background(Color.white.opacity(0.08), in: Capsule())
+            .background(Theme.wash(0.08), in: Capsule())
         }
         .buttonStyle(.plain)
     }
@@ -659,7 +734,7 @@ struct ArrowStick: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: 12)
-            .fill(Color.white.opacity(0.1))
+            .fill(Theme.wash(0.1))
             .overlay {
                 ZStack {
                     Image(systemName: "arrow.up.and.down.and.arrow.left.and.right").font(.system(size: 15, weight: .medium))
@@ -741,7 +816,7 @@ private struct CtrlKeyFace: View {
             Text(name).font(.system(size: 10)).foregroundStyle(Theme.text3).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, minHeight: 54)
-        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .background(Theme.wash(0.08), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 

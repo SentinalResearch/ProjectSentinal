@@ -304,7 +304,7 @@ struct NewTerminalSheet: View {
                             Button(machine.displayName) { machineId = machine.machineId }
                                 .font(.subheadline.weight(selected ? .semibold : .regular))
                                 .padding(.horizontal, 14).frame(height: 36)
-                                .foregroundStyle(selected ? Color.black : Theme.text1)
+                                .foregroundStyle(selected ? Theme.inverse : Theme.text1)
                                 .background(selected ? Theme.text1 : Color.clear, in: Capsule())
                                 .overlay(Capsule().strokeBorder(selected ? Color.clear : Theme.outline, lineWidth: 1))
                                 .buttonStyle(.plain)
@@ -335,7 +335,7 @@ struct NewTerminalSheet: View {
                     working = false
                 }
             } label: {
-                if working { ProgressView().tint(.black) } else { Label("Start terminal", systemImage: "apple.terminal") }
+                if working { ProgressView().tint(Theme.inverse) } else { Label("Start terminal", systemImage: "apple.terminal") }
             }
             .buttonStyle(PrimaryButtonStyle())
             .disabled(working || targetId == nil)
@@ -370,146 +370,6 @@ struct InboxView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.ground)
         .navigationTitle("Inbox")
-    }
-}
-
-struct SettingsView: View {
-    @Environment(AppStore.self) private var store
-    @Environment(PushNotifications.self) private var push
-    @State private var confirmingSignOut = false
-    @State private var leaving: DeviceSignIn?
-    @AppStorage("settings.notifications") private var notifications = true
-    @AppStorage("settings.liveActivities") private var liveActivities = true
-    @AppStorage("settings.lockScreenAnswers") private var lockScreenAnswers = false
-
-    var body: some View {
-        List {
-            Section {
-                Toggle("Notifications", isOn: $notifications).ruled()
-                    .onChange(of: notifications) { _, _ in push.sync() }
-                if store.mode == .live && notifications {
-                    LabeledContent("Status", value: pushStatus).ruled()
-                }
-                Toggle("Answer from the lock screen", isOn: $lockScreenAnswers).ruled()
-                    .onChange(of: lockScreenAnswers) { _, _ in push.installCategories() }
-                Toggle("Live Activities", isOn: $liveActivities).ruled()
-            } header: {
-                SectionHead(title: "This iPhone").sectionHeadInsets()
-            } footer: {
-                Text("Notifications come from your control through Apple. They name the Machine, the terminal and what happened, never its output. A lock-screen answer needs Face ID, answers only the question it was asked for, and goes in the audit log. Live Activities come with a later control update.")
-                    .font(.footnote).foregroundStyle(Theme.text3).padding(.horizontal, Theme.margin).padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.ground)
-                    .listRowInsets(EdgeInsets())
-            }
-            if store.mode == .live {
-                Section {
-                    ForEach(store.snapshot.machines) { machine in
-                        LabeledContent(machine.displayName, value: coverage(machine)).ruled()
-                    }
-                } header: {
-                    SectionHead(title: "Machines").sectionHeadInsets()
-                } footer: {
-                    Text("How each Machine's terminals reach this iPhone. \"Asked directly\" means its worker sends no summary to the control, so the app asks the Machine itself every 10 s.")
-                        .font(.footnote).foregroundStyle(Theme.text3).padding(.horizontal, Theme.margin).padding(.vertical, 8)
-                        .frame(maxWidth: .infinity, alignment: .leading).background(Theme.ground).listRowInsets(EdgeInsets())
-                }
-            }
-            Section {
-                if store.mode == .live, let credentials = store.credentials {
-                    LabeledContent("Control", value: store.controlHost).ruled()
-                    LabeledContent("Signed in until", value: Date(timeIntervalSince1970: TimeInterval(credentials.expiresAt) / 1000)
-                        .formatted(date: .abbreviated, time: .shortened)).ruled()
-                    Button("Sign out…", role: .destructive) { confirmingSignOut = true }.ruled()
-                } else {
-                    LabeledContent("Data", value: "Demo").ruled()
-                    Button("Connect to your control") { store.leaveDemo() }.ruled()
-                }
-            } header: {
-                SectionHead(title: "Account").sectionHeadInsets()
-            }
-            .confirmationDialog("Sign out of \(store.controlHost)?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
-                Button("Sign out", role: .destructive) { store.signOut() }
-            } message: {
-                Text("This iPhone will need the owner password again.")
-            }
-            if store.mode == .live, let devices = store.devices {
-                Section {
-                    ForEach(devices) { device in
-                        HStack(alignment: .firstTextBaseline) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 8) {
-                                    Text(device.name)
-                                    if device.id == store.credentials?.deviceId {
-                                        Text("This iPhone").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
-                                    }
-                                }
-                                Text("Last used \(Self.day(device.lastActiveAt)) · until \(Self.day(device.expiresAt))")
-                                    .font(.footnote).foregroundStyle(Theme.text3)
-                            }
-                            Spacer()
-                            Button("Sign out", role: .destructive) { leaving = device }
-                                .buttonStyle(.borderless).font(.subheadline)
-                        }
-                        .ruled()
-                    }
-                } header: {
-                    SectionHead(title: "Signed-in apps", value: "\(devices.count)").sectionHeadInsets()
-                } footer: {
-                    Text("Apps signed in to this control. Each stays signed in 30 days from its last use. Browsers aren't listed here.")
-                        .font(.footnote).foregroundStyle(Theme.text3).padding(.horizontal, Theme.margin).padding(.vertical, 8)
-                        .frame(maxWidth: .infinity, alignment: .leading).background(Theme.ground).listRowInsets(EdgeInsets())
-                }
-                .confirmationDialog("Sign out \(leaving?.name ?? "")?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
-                                    titleVisibility: .visible, presenting: leaving) { device in
-                    Button("Sign out", role: .destructive) { Task { await store.signOutDevice(device) } }
-                } message: { device in
-                    Text(device.id == store.credentials?.deviceId
-                         ? "This iPhone will need the owner password again."
-                         : "That app will need the owner password again.")
-                }
-            }
-            Section {
-                LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—").ruled()
-            } header: {
-                SectionHead(title: "About").sectionHeadInsets()
-            }
-        }
-        .listStyle(.plain)
-        .listSectionSpacing(32)
-        .tint(Theme.accent)
-        .scrollContentBackground(.hidden)
-        .background(Theme.ground)
-        .navigationTitle("Settings")
-        .task { await store.loadDevices() }
-        .refreshable { await store.loadDevices() }
-    }
-}
-
-extension SettingsView {
-    static func day(_ ms: Int64) -> String {
-        Date(timeIntervalSince1970: TimeInterval(ms) / 1000).formatted(date: .abbreviated, time: .omitted)
-    }
-
-    var pushStatus: String {
-        switch push.status {
-        case .off: "Off"
-        case .asking: "Connecting…"
-        case .on: "On"
-        case .denied: "Allow them in iOS Settings"
-        case .notSetUp: "Your control has no Apple push key"
-        case let .failed(reason): reason
-        }
-    }
-
-    /// "3 terminals · live", "5 terminals · asked directly", "offline".
-    func coverage(_ machine: ControlProjectedMachine) -> String {
-        let count = machine.sessions.count
-        let terminals = "\(count) terminal\(count == 1 ? "" : "s")"
-        if machine.registryStatus != .online { return "\(terminals) · \(machine.registryStatus.wire.lowercased())" }
-        if !machine.projectionAvailable { return "\(terminals) · asked directly" }
-        if machine.omittedSessions > 0 { return "\(terminals) · \(machine.omittedSessions) more asked directly" }
-        return "\(terminals) · \(machine.freshness.wire.lowercased())"
     }
 }
 

@@ -44,7 +44,7 @@ struct ConnectView: View {
 
                 VStack(spacing: 16) {
                     Button(action: signIn) {
-                        if working { ProgressView().tint(.black) } else { Text("Sign in") }
+                        if working { ProgressView().tint(Theme.inverse) } else { Text("Sign in") }
                     }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(working || address.isEmpty || password.isEmpty)

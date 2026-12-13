@@ -82,6 +82,8 @@ struct MachineView: View {
         } else {
             ContentUnavailableView("Machine not found", systemImage: "desktopcomputer",
                                    description: Text("It may have been removed from this control."))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.ground)
         }
     }
 }

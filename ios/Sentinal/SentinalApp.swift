@@ -12,7 +12,6 @@ struct SentinalApp: App {
             RootView()
                 .environment(delegate.store)
                 .environment(delegate.push)
-                .preferredColorScheme(.dark)
                 .tint(Theme.text1)
         }
     }
@@ -29,13 +28,40 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab: AppTab = .overview
     @State private var overviewPath = NavigationPath(RootView.launchPath())
+    @AppStorage("settings.appearance") private var appearance: Appearance = .system
 
     var body: some View {
-        if store.mode == .signedOut {
-            ConnectView()
-                .overlay(alignment: .top) { Banner(text: store.banner) }
-        } else {
-            tabs
+        Group {
+            if store.mode == .signedOut {
+                ConnectView()
+                    .overlay(alignment: .top) { Banner(text: store.banner) }
+            } else {
+                tabs
+            }
+        }
+        .onChange(of: appearance, initial: true) { _, choice in Self.apply(choice) }
+        .onChange(of: liveSummary, initial: true) { _, summary in LiveActivities.shared.show(summary, control: store.controlHost) }
+        .onChange(of: scenePhase) { _, phase in if phase == .background { LiveActivities.shared.refreshStaleDate() } }
+        // `sentinal://session/<machine>/<id>`, from the Live Activity: opens that terminal's page, nothing more.
+        .onOpenURL { url in
+            if let key = LiveSummary.session(from: url), store.mode != .signedOut { store.openRequest = key }
+        }
+    }
+
+    /// What the Live Activity shows; only for a real control, never the demo.
+    private var liveSummary: LiveSummary? {
+        store.mode == .live ? LiveSummary(overview: store.overview) : nil
+    }
+
+    /// Set on the windows, not with `preferredColorScheme`, so going back to System follows iOS again.
+    static func apply(_ choice: Appearance) {
+        let style: UIUserInterfaceStyle = switch choice {
+        case .system: .unspecified
+        case .light: .light
+        case .dark: .dark
+        }
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows { window.overrideUserInterfaceStyle = style }
         }
     }
 

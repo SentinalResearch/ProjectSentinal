@@ -39,10 +39,13 @@ public enum ClientRequest: Encodable, Sendable, Equatable {
     case dismiss(sessionId: UInt64)
     /// Show a hidden Session again (RESTORE_SESSION).
     case restore(sessionId: UInt64)
+    /// Command lines that start with `prefix`, ranked by the Machine (COMPLETE, 5.A).
+    case complete(sessionId: UInt64, prefix: String, includeFailed: Bool, limit: UInt32)
 
     enum CodingKeys: String, CodingKey {
         case type, after, limit, history, cols, rows, mode, active, shell, cwd, origin, title, command, text, submit
-        case query, scopes, filters
+        case query, scopes, filters, prefix
+        case includeFailed = "include_failed"
         case sessionId = "session_id", eventId = "event_id"
     }
 
@@ -124,6 +127,13 @@ public enum ClientRequest: Encodable, Sendable, Equatable {
         case let .restore(sessionId):
             try c.encode("RESTORE_SESSION", forKey: .type)
             try c.encode(sessionId, forKey: .sessionId)
+        case let .complete(sessionId, prefix, includeFailed, limit):
+            try c.encode("COMPLETE", forKey: .type)
+            try c.encode(sessionId, forKey: .sessionId)
+            try c.encode(prefix, forKey: .prefix)
+            try c.encodeNil(forKey: .cwd)
+            if includeFailed { try c.encode(true, forKey: .includeFailed) }
+            try c.encode(limit, forKey: .limit)
         }
     }
 
@@ -164,6 +174,7 @@ public enum DaemonMessage: Sendable, Equatable {
     case events([WatcherEvent])
     case history([RecordedCommand])
     case searchResults([SearchHit])
+    case completions([Completion])
     case sessions([MachineSession])
     case sessionUpdated(MachineSession)
     /// The Session's size, set by its latest active viewer; `owner` says whether that is this viewer.
@@ -180,6 +191,7 @@ public enum DaemonMessage: Sendable, Equatable {
             let events: [WatcherEvent]?
             let commands: [RecordedCommand]?
             let hits: [SearchHit]?
+            let completions: [Completion]?
             let sessions: [MachineSession]?
             let session: MachineSession?
             let message: String?
@@ -198,6 +210,7 @@ public enum DaemonMessage: Sendable, Equatable {
         case "EVENTS": return .events(payload.events ?? [])
         case "HISTORY": return .history(payload.commands ?? [])
         case "SEARCH_RESULTS": return .searchResults(payload.hits ?? [])
+        case "COMPLETIONS": return .completions(payload.completions ?? [])
         case "SESSIONS": return .sessions(payload.sessions ?? [])
         case "SESSION_UPDATED":
             guard let session = payload.session else { return .other(payload.type) }

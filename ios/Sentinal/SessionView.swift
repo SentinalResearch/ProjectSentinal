@@ -52,6 +52,8 @@ struct SessionView: View {
         } else {
             ContentUnavailableView("This Session is gone", systemImage: "questionmark.circle",
                                    description: Text("It may have been hidden or removed on its Machine."))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.ground)
         }
     }
 
