@@ -64,6 +64,11 @@ struct SessionView: View {
                 Text(Theme.word(row.state)).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text2)
             }
             .accessibilityElement(children: .combine)
+            if let agent = row.agent {
+                Label(agent, systemImage: "sparkles")
+                    .font(.subheadline)
+                    .foregroundStyle(row.agentNeedsYou ? Theme.color(.waiting) : Theme.accentText)
+            }
         }
     }
 

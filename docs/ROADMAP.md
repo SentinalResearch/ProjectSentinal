@@ -407,6 +407,9 @@ needs each one. The PWA stays the supported phone client.
 - [x] Ended terminals replay at the sizes they were drawn at: the daemon saves each size change beside the output log and sends it as `X-Sentinal-Output-Sizes`; an additive header, approved by the owner (2026-12-13)
 - [x] The app signs in as a named device (`device_name`, from dev's device sign-ins) and keeps its saved expiry in step with the control's, so it stays signed in 30 days from its last use; a control from before device sign-ins still gives 24 hours
 - [x] Settings lists the signed-in apps (`GET /api/v1/auth/devices`), marks this iPhone, and signs any of them out (`…/revoke`)
+- [x] History tab: newest Commands on every Machine (`GET_HISTORY` with no Session), and `SEARCH` over terminals, Commands, Events and allowed output, with All / Failed / Running; a Machine that does not answer is named, not fatal; Recipes left to the web app (2026-12-13)
+- [x] Hiding a finished terminal hides it on its Machine (`DISMISS_SESSION`), and Terminals → Hidden restores it (`RESTORE_SESSION`); deleting stays in the web app
+- [x] Terminal rows and the Session page show what an AI agent reports (step N of M, task, blocked detail, time left) or what Sentinal detected; Terminals filters to AI agents only
 - [ ] Device credential paired by approval in the PWA (option B), listed and removable
 - [x] Control APNs provider: key file, device tokens, queue, journal, no output in payloads (dev 6ac3eaa)
 - [x] The app answers `[y/N]` with `ANSWER_PROMPT` `text` and the question's `event_id` (a newer question refuses it, nothing typed) and reads the question with one HTTP request; older Machines keep the typed answer and the socket read

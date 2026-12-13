@@ -1,5 +1,4 @@
-// Terminals, Inbox, Settings and Search for this slice: plain ruled lists on the
-// same rows. Search is where the prompt grammar (go, run, find, y / n) will live.
+// Terminals, Inbox, Settings and History: plain ruled lists on the same rows.
 
 import SwiftUI
 import SentinalKit
@@ -36,11 +35,13 @@ struct TerminalsView: View {
     @State private var query = ""
     @State private var machine: String?
     @State private var showFinished = false
+    @State private var agentsOnly = false
 
     var body: some View {
         let machines = OverviewView.ordered(store.snapshot.machines)
         let rows = store.allRows
             .filter { machine == nil || $0.key.machineId == machine }
+            .filter { !agentsOnly || $0.agent != nil }
             .filter { matches($0) }
             .sorted { a, b in
                 let oa = Self.order(a.state), ob = Self.order(b.state)
@@ -51,12 +52,14 @@ struct TerminalsView: View {
         List {
             Section {
                 if live.isEmpty {
-                    Text(query.isEmpty ? "No terminals running. Tap + to start one." : "No running terminal matches.")
+                    Text(query.isEmpty && !agentsOnly ? "No terminals running. Tap + to start one."
+                         : agentsOnly && query.isEmpty ? "No AI agent is running." : "No running terminal matches.")
                         .font(.subheadline).foregroundStyle(Theme.text3).ruled()
                 }
                 ForEach(live) { row in item(row) }
             } header: {
-                SectionHead(title: machine.flatMap { id in machines.first { $0.machineId == id }?.displayName } ?? "All Machines",
+                SectionHead(title: (machine.flatMap { id in machines.first { $0.machineId == id }?.displayName } ?? "All Machines")
+                                + (agentsOnly ? " · Agents" : ""),
                             value: "\(live.count)").sectionHeadInsets()
             }
             if !finished.isEmpty {
@@ -65,6 +68,15 @@ struct TerminalsView: View {
                     if showFinished || !query.isEmpty {
                         ForEach(finished) { row in item(row) }
                     }
+                }
+            }
+            let hiddenCount = store.hiddenRows.count
+            if hiddenCount > 0 && query.isEmpty {
+                Section {
+                    NavigationLink(value: HiddenRoute()) {
+                        Text("Hidden · \(hiddenCount)").font(.subheadline).foregroundStyle(Theme.text3)
+                    }
+                    .ruled()
                 }
             }
             Color.clear.frame(height: 40).listRowBackground(Theme.ground).listRowSeparator(.hidden)
@@ -86,14 +98,15 @@ struct TerminalsView: View {
                             Text(OverviewView.online(m) ? m.displayName : "\(m.displayName) (offline)").tag(Optional(m.machineId))
                         }
                     }
+                    Toggle("AI agents only", systemImage: "sparkles", isOn: $agentsOnly)
                     if let machine {
                         Divider()
                         NavigationLink(value: MachineRoute(id: machine)) { Label("Machine details", systemImage: "desktopcomputer") }
                     }
                 } label: {
-                    Image(systemName: machine == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                    Image(systemName: machine == nil && !agentsOnly ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                 }
-                .accessibilityLabel("Filter by Machine")
+                .accessibilityLabel("Filter")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { creating = true } label: { Image(systemName: "plus") }
@@ -116,6 +129,7 @@ struct TerminalsView: View {
         .navigationDestination(item: $openTerminal) { route in TerminalDestination(key: route.key) }
         .navigationDestination(item: $detailRoute) { key in SessionView(key: key) }
         .navigationDestination(item: $machineRoute) { route in MachineView(id: route.id) }
+        .navigationDestination(for: HiddenRoute.self) { _ in HiddenView() }
         .confirmationDialog("End \(ending?.name ?? "this terminal")?", isPresented: Binding(get: { ending != nil }, set: { if !$0 { ending = nil } }),
                             titleVisibility: .visible) {
             Button("End terminal", role: .destructive) { if let ending { store.endTerminal(ending.key) } }
@@ -133,6 +147,11 @@ struct TerminalsView: View {
                         .tint(Theme.destructive)
                 }
             }
+            .swipeActions(edge: .trailing) {
+                if !Self.live(row.state) {
+                    Button("Hide", systemImage: "eye.slash") { store.hide(row.key) }.tint(.gray)
+                }
+            }
             .swipeActions(edge: .leading) {
                 Button("Details", systemImage: "info.circle") { detailRoute = row.key }.tint(.gray)
             }
@@ -148,7 +167,7 @@ struct TerminalsView: View {
     private func matches(_ row: SessionRow) -> Bool {
         let term = query.trimmingCharacters(in: .whitespaces)
         guard !term.isEmpty else { return true }
-        return [row.name, row.machineName, row.command ?? ""].contains { $0.localizedCaseInsensitiveContains(term) }
+        return [row.name, row.machineName, row.command ?? "", row.agent ?? ""].contains { $0.localizedCaseInsensitiveContains(term) }
     }
 
     /// What needs you first, then running, then idle; finished last.
@@ -233,6 +252,10 @@ struct TerminalRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(row.name).font(.body.weight(.medium)).lineLimit(1)
                 Text(meta).font(.footnote).foregroundStyle(Theme.text3).lineLimit(1)
+                if let agent = row.agent {
+                    Text(agent).font(.footnote)
+                        .foregroundStyle(row.agentNeedsYou ? Theme.color(.waiting) : Theme.accentText).lineLimit(2)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -490,26 +513,188 @@ extension SettingsView {
     }
 }
 
+/// History and search: every command Sentinal saw, on every Machine. Before anything is
+/// typed it lists the newest commands; typing searches terminals, commands, events and the
+/// saved output a terminal allows. All / Failed / Running is the one filter a phone needs.
 struct SearchView: View {
     @Environment(AppStore.self) private var store
     @State private var query = ""
+    @State private var filter: HistoryFilter = .all
+    @State private var results: HistoryResults?
+    /// What `results` answered, so the heading never names a search the list does not show yet.
+    @State private var shownTerm = ""
+    @State private var loading = false
 
     var body: some View {
-        let term = query.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: #"^go\s+"#, with: "", options: [.regularExpression, .caseInsensitive])
-        let rows = store.allRows.filter { term.isEmpty || $0.name.localizedCaseInsensitiveContains(term) || $0.machineName.localizedCaseInsensitiveContains(term) }
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let items = results?.items ?? []
         List {
             Section {
-                ForEach(rows) { PlainSessionRow(row: $0).ruled() }
+                Picker("Show", selection: $filter) {
+                    ForEach(HistoryFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Theme.ground)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 4, leading: Theme.margin, bottom: 8, trailing: Theme.margin))
+            }
+            Section {
+                if results != nil && items.isEmpty && !loading {
+                    Text(emptyText(shownTerm)).font(.subheadline).foregroundStyle(Theme.text3).ruled()
+                }
+                ForEach(items) { HistoryRow(item: $0).ruled() }
+                if let unavailable = results?.unavailable, !unavailable.isEmpty {
+                    Text("Not searched: \(unavailable.joined(separator: ", ")) (offline or not answering).")
+                        .font(.footnote).foregroundStyle(Theme.text3)
+                        .listRowBackground(Theme.ground).listRowSeparator(.hidden)
+                }
             } header: {
-                SectionHead(title: term.isEmpty ? "Go to" : "Matches", value: "\(rows.count)").sectionHeadInsets()
+                SectionHead(title: shownTerm.isEmpty ? "Recent commands" : "Results",
+                            value: loading && results == nil ? "" : "\(items.count)").sectionHeadInsets()
+            }
+            Color.clear.frame(height: 40).listRowBackground(Theme.ground).listRowSeparator(.hidden)
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Theme.ground)
+        .overlay { if loading && results == nil { ProgressView() } }
+        .navigationTitle("History")
+        .searchable(text: $query, prompt: "Commands, terminals, output")
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .refreshable { await load(term, debounce: false) }
+        .task(id: "\(term)\u{1f}\(filter.rawValue)\u{1f}\(store.credentials?.base.absoluteString ?? "")") {
+            await load(term, debounce: !term.isEmpty)
+        }
+    }
+
+    private func load(_ term: String, debounce: Bool) async {
+        if debounce {
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+        }
+        loading = true
+        let found = await store.history(query: term, filter: filter)
+        guard !Task.isCancelled else { return }
+        results = found
+        shownTerm = term
+        loading = false
+    }
+
+    private func emptyText(_ term: String) -> String {
+        switch (term.isEmpty, filter) {
+        case (true, .all): "No commands yet. Commands appear here once a terminal runs them."
+        case (true, .failed): "No failed commands lately."
+        case (true, .running): "Nothing running right now."
+        case (false, _): "Nothing matches “\(term)”."
+        }
+    }
+}
+
+/// One History line: how it ended, the command (or terminal, event, output line), and where and when.
+struct HistoryRow: View {
+    @Environment(AppStore.self) private var store
+    let item: HistoryItem
+
+    var body: some View {
+        let row = store.row(item.key)
+        Group {
+            if let row {
+                if row.capture == .full && (row.canSendInput || !TerminalsView.live(row.state)) {
+                    NavigationLink(value: TerminalRoute(key: row.key)) { label(row) }
+                } else {
+                    NavigationLink(value: row.key) { label(row) }
+                }
+            } else {
+                label(nil)
+            }
+        }
+        .contextMenu {
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = item.title }
+            if let row {
+                NavigationLink(value: row.key) { Label("Details", systemImage: "info.circle") }
+            }
+        }
+    }
+
+    private func label(_ row: SessionRow?) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            glyph(row).frame(width: 20, height: 20).padding(.top, 1)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.title)
+                    .font(item.kind == .command || item.kind == .output ? Font.mono(15) : .body.weight(.medium))
+                    .lineLimit(2)
+                Text(meta(row)).font(.footnote).foregroundStyle(Theme.text3).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 52)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func glyph(_ row: SessionRow?) -> some View {
+        switch (item.kind, item.result) {
+        case (.command, .ok): StateGlyph(state: .completed, size: 18)
+        case (.command, .failed): StateGlyph(state: .failed, size: 18)
+        case (.command, .running): StateGlyph(state: .running, size: 18)
+        case (.terminal, _): StateGlyph(state: row?.state ?? .completed, size: 18)
+        case (.event, _): Image(systemName: "bell").foregroundStyle(Theme.text2)
+        case (.output, _): Image(systemName: "text.alignleft").foregroundStyle(Theme.text2)
+        default: Image(systemName: "chevron.right.2").foregroundStyle(Theme.text3)
+        }
+    }
+
+    private func meta(_ row: SessionRow?) -> String {
+        var parts: [String] = []
+        if case let .failed(code) = item.result { parts.append("exit \(code)") }
+        if let at = item.at { parts.append(Self.ago(at)) }
+        if let row { parts.append(item.kind == .terminal ? row.machineName : "\(row.name) · \(row.machineName)") }
+        else if let machine = store.snapshot.machines.first(where: { $0.machineId == item.machineId }) { parts.append(machine.displayName) }
+        let context = item.context
+        if !context.isEmpty && item.kind != .terminal { parts.append(context) }
+        return parts.joined(separator: " · ")
+    }
+
+    static func ago(_ ms: Timestamp) -> String {
+        let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
+        if Date().timeIntervalSince(date) < 60 { return "just now" }
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .abbreviated
+        return f.localizedString(for: date, relativeTo: Date())
+    }
+}
+
+/// The terminals list's way to the hidden ones.
+struct HiddenRoute: Hashable {}
+
+/// Terminals hidden on their Machines: still searchable in History; Restore shows one again.
+/// Deleting them for good is left to the web app.
+struct HiddenView: View {
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        let rows = store.hiddenRows
+        List {
+            Section {
+                if rows.isEmpty {
+                    Text("Nothing hidden.").font(.subheadline).foregroundStyle(Theme.text3).ruled()
+                }
+                ForEach(rows) { row in
+                    TerminalRow(row: row)
+                        .ruled()
+                        .swipeActions { Button("Restore", systemImage: "eye") { store.restore(row.key) }.tint(Theme.accent) }
+                        .contextMenu { Button("Restore", systemImage: "eye") { store.restore(row.key) } }
+                }
+                Text("Hidden terminals stay on their Machines and in History. Swipe one to restore it.")
+                    .font(.footnote).foregroundStyle(Theme.text3)
+                    .listRowBackground(Theme.ground).listRowSeparator(.hidden)
+            } header: {
+                SectionHead(title: "On every Machine", value: "\(rows.count)").sectionHeadInsets()
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Theme.ground)
-        .navigationTitle("Search")
-        .searchable(text: $query, prompt: "go, run, find, y / n")
-        .textInputAutocapitalization(.never)
-        .autocorrectionDisabled()
+        .navigationTitle("Hidden")
     }
 }

@@ -198,12 +198,17 @@ public struct ProjectedSession: Codable, Hashable, Sendable, Identifiable {
     public var group: String?
     public var currentCommandLabel: String?
     public var processStartedAt: Timestamp?
+    /// The AI coding agent Sentinal recognised here (6.1): closed codes and numbers only.
+    public var codingAgent: CodingAgentSummary?
+    /// What an agent running here last reported about itself (6.4, 6.5).
+    public var agentState: AgentReportedState?
 
     enum CodingKeys: String, CodingKey {
         case id, title, state, origin, capture, capabilities, health, group
         case continuedFrom = "continued_from", createdAt = "created_at", updatedAt = "updated_at"
         case finishedAt = "finished_at", exitCode = "exit_code", dismissedAt = "dismissed_at"
         case currentCommandLabel = "current_command_label", processStartedAt = "process_started_at"
+        case codingAgent = "coding_agent", agentState = "agent_state"
     }
 
     public init(id: UInt64, title: String?, state: SessionState, capture: CaptureLevel = .full,
@@ -214,6 +219,49 @@ public struct ProjectedSession: Codable, Hashable, Sendable, Identifiable {
         self.health = health; self.createdAt = createdAt; self.updatedAt = updatedAt; self.finishedAt = nil
         self.exitCode = exitCode; self.dismissedAt = nil; self.group = nil
         self.currentCommandLabel = currentCommandLabel; self.processStartedAt = createdAt
+        self.codingAgent = nil; self.agentState = nil
+    }
+}
+
+/// What Sentinal knows about the agent in a Session (`CodingAgentSummary`).
+public struct CodingAgentSummary: Codable, Hashable, Sendable {
+    /// CLAUDE, CODEX, AIDER, GEMINI, VIBE, ANTIGRAVITY; kept as sent so a new one still shows.
+    public var agent: String
+    /// Working on a turn now.
+    public var working: Bool
+    public var toolUses: UInt32
+    public var tokens: UInt64?
+    public var costUsd: Double?
+
+    enum CodingKeys: String, CodingKey { case agent, working, tokens; case toolUses = "tool_uses", costUsd = "cost_usd" }
+
+    public init(agent: String, working: Bool, toolUses: UInt32 = 0, tokens: UInt64? = nil, costUsd: Double? = nil) {
+        self.agent = agent; self.working = working; self.toolUses = toolUses; self.tokens = tokens; self.costUsd = costUsd
+    }
+}
+
+/// The latest state an agent reported for its own Session (`AgentReportedState`).
+public struct AgentReportedState: Codable, Hashable, Sendable {
+    /// WORKING, BLOCKED, WAITING or DONE.
+    public var status: String
+    public var detail: String?
+    public var task: String?
+    public var step: UInt32?
+    public var steps: UInt32?
+    public var etaSecs: UInt64?
+    public var taskStartedAt: Timestamp?
+    public var estimatedLeftSecs: UInt64?
+    public var reportedAt: Timestamp
+
+    enum CodingKeys: String, CodingKey {
+        case status, detail, task, step, steps
+        case etaSecs = "eta_secs", taskStartedAt = "task_started_at", estimatedLeftSecs = "estimated_left_secs", reportedAt = "reported_at"
+    }
+
+    public init(status: String, detail: String? = nil, task: String? = nil, step: UInt32? = nil, steps: UInt32? = nil,
+                estimatedLeftSecs: UInt64? = nil, reportedAt: Timestamp) {
+        self.status = status; self.detail = detail; self.task = task; self.step = step; self.steps = steps
+        self.etaSecs = nil; self.taskStartedAt = nil; self.estimatedLeftSecs = estimatedLeftSecs; self.reportedAt = reportedAt
     }
 }
 
@@ -399,11 +447,15 @@ public struct MachineSession: Decodable, Sendable, Equatable {
     public let processStartedAt: Timestamp?
     public let createdAt: Timestamp
     public let updatedAt: Timestamp
+    public var dismissedAt: Timestamp? = nil
+    public var codingAgent: CodingAgentSummary? = nil
+    public var agentState: AgentReportedState? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, title, cwd, state, origin, capture
         case machineId = "machine_id", exitCode = "exit_code", processStartedAt = "process_started_at"
-        case createdAt = "created_at", updatedAt = "updated_at"
+        case createdAt = "created_at", updatedAt = "updated_at", dismissedAt = "dismissed_at"
+        case codingAgent = "coding_agent", agentState = "agent_state"
     }
 
     /// The same Session in the shape the dashboard uses; capabilities follow its capture level.
@@ -412,6 +464,9 @@ public struct MachineSession: Decodable, Sendable, Equatable {
                                        updatedAt: updatedAt, exitCode: exitCode)
         session.origin = origin
         session.processStartedAt = processStartedAt
+        session.dismissedAt = dismissedAt
+        session.codingAgent = codingAgent
+        session.agentState = agentState
         return session
     }
 }

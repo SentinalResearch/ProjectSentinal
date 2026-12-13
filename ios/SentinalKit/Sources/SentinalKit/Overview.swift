@@ -32,6 +32,10 @@ public struct SessionRow: Hashable, Sendable, Identifiable {
     public let exitCode: Int32?
     public let startedAt: Timestamp
     public let command: String?
+    /// One line about the AI agent running here ("Claude · step 3 of 8 · migrate tests"), when there is one.
+    public var agent: String? = nil
+    /// The agent says it is blocked, or waits on the owner.
+    public var agentNeedsYou = false
 
     public var id: SessionKey { key }
 
@@ -156,7 +160,8 @@ public struct OverviewModel: Sendable {
                    machineName: machine.displayName, state: session.state, capture: session.capture,
                    canSendInput: session.capabilities.canSendInput, prompt: prompt,
                    percent: percent(session, events: machine.events), exitCode: session.exitCode,
-                   startedAt: session.processStartedAt ?? session.createdAt, command: session.currentCommandLabel)
+                   startedAt: session.processStartedAt ?? session.createdAt, command: session.currentCommandLabel,
+                   agent: AgentLine.text(session), agentNeedsYou: AgentLine.needsYou(session))
     }
 
     static func load(_ machine: ControlProjectedMachine, online: Bool) -> String {
@@ -165,5 +170,51 @@ public struct OverviewModel: Sendable {
         if let gpu = sample.gpuPercent, let rounded = clampedPercent(gpu) { return "GPU \(rounded) %" }
         if let cpu = clampedPercent(sample.cpuPercent) { return "CPU \(cpu) %" }
         return ""
+    }
+}
+
+/// How the app says what an AI agent is doing, after the web app's `agentState.ts`.
+public enum AgentLine {
+    /// "Claude", "Codex"…, from the closed code.
+    public static func name(_ code: String) -> String {
+        switch code {
+        case "CLAUDE": "Claude"
+        case "CODEX": "Codex"
+        case "AIDER": "Aider"
+        case "GEMINI": "Gemini"
+        case "VIBE": "Vibe"
+        case "ANTIGRAVITY": "Antigravity"
+        default: code.capitalized
+        }
+    }
+
+    /// "Claude · blocked · needs approval for cargo test", "Agent · step 3 of 8 · migrate tests", or nil without an agent.
+    public static func text(_ session: ProjectedSession) -> String? {
+        let who = session.codingAgent.map { name($0.agent) } ?? "Agent"
+        if let state = session.agentState {
+            var parts = [who, state.status.lowercased()]
+            if let step = state.step { parts.append(state.steps.map { "step \(step) of \($0)" } ?? "step \(step)") }
+            if let task = state.task, !task.isEmpty { parts.append(task) }
+            if state.status == "BLOCKED" || state.status == "WAITING", let detail = state.detail, !detail.isEmpty { parts.append(detail) }
+            if let left = state.estimatedLeftSecs, state.status == "WORKING" { parts.append("about \(duration(left)) left") }
+            return parts.joined(separator: " · ")
+        }
+        guard let agent = session.codingAgent else { return nil }
+        var parts = [who, agent.working ? "working" : "idle"]
+        if agent.toolUses > 0 { parts.append("\(agent.toolUses) tool \(agent.toolUses == 1 ? "call" : "calls")") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// The agent reported itself blocked or waiting.
+    public static func needsYou(_ session: ProjectedSession) -> Bool {
+        ["BLOCKED", "WAITING"].contains(session.agentState?.status ?? "")
+    }
+
+    /// "45 s", "12 m", "2 h 5 m".
+    public static func duration(_ secs: UInt64) -> String {
+        if secs < 60 { return "\(secs) s" }
+        let minutes = Int((Double(secs) / 60).rounded())
+        if minutes < 60 { return "\(minutes) m" }
+        return minutes % 60 == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(minutes % 60) m"
     }
 }

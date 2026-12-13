@@ -31,9 +31,18 @@ public enum ClientRequest: Encodable, Sendable, Equatable {
     /// Answers the line question in WAITING Event `eventId` (`[y/N]`): the daemon types `text`
     /// (and Enter when `submit`), or refuses with PROMPT_CHANGED once a newer question replaced it.
     case answerLine(sessionId: UInt64, eventId: UInt64, text: String, submit: Bool)
+    /// The Machine's most recent Commands across all its Sessions (GET_HISTORY with no Session).
+    case recentCommands(limit: UInt32)
+    /// Ranked hits for what the owner typed (SEARCH).
+    case search(query: String, scopes: [SearchScope], outcome: SearchOutcome?, limit: UInt32)
+    /// Hide a finished Session on its Machine (DISMISS_SESSION); it stays searchable.
+    case dismiss(sessionId: UInt64)
+    /// Show a hidden Session again (RESTORE_SESSION).
+    case restore(sessionId: UInt64)
 
     enum CodingKeys: String, CodingKey {
         case type, after, limit, history, cols, rows, mode, active, shell, cwd, origin, title, command, text, submit
+        case query, scopes, filters
         case sessionId = "session_id", eventId = "event_id"
     }
 
@@ -90,6 +99,31 @@ public enum ClientRequest: Encodable, Sendable, Equatable {
             try c.encode(eventId, forKey: .eventId)
             try c.encode(text, forKey: .text)
             if submit { try c.encode(true, forKey: .submit) }
+        case let .recentCommands(limit):
+            try c.encode("GET_HISTORY", forKey: .type)
+            try c.encodeNil(forKey: .sessionId)
+            try c.encode(limit, forKey: .limit)
+        case let .search(query, scopes, outcome, limit):
+            struct Filters: Encodable {
+                let outcome: SearchOutcome?
+                func encode(to encoder: Encoder) throws {
+                    enum K: String, CodingKey { case since, outcome }
+                    var c = encoder.container(keyedBy: K.self)
+                    try c.encodeNil(forKey: .since)
+                    if let outcome { try c.encode(outcome, forKey: .outcome) } else { try c.encodeNil(forKey: .outcome) }
+                }
+            }
+            try c.encode("SEARCH", forKey: .type)
+            try c.encode(query, forKey: .query)
+            try c.encode(scopes, forKey: .scopes)
+            try c.encode(Filters(outcome: outcome), forKey: .filters)
+            try c.encode(limit, forKey: .limit)
+        case let .dismiss(sessionId):
+            try c.encode("DISMISS_SESSION", forKey: .type)
+            try c.encode(sessionId, forKey: .sessionId)
+        case let .restore(sessionId):
+            try c.encode("RESTORE_SESSION", forKey: .type)
+            try c.encode(sessionId, forKey: .sessionId)
         }
     }
 
@@ -129,6 +163,7 @@ public struct WatcherEvent: Decodable, Sendable, Equatable {
 public enum DaemonMessage: Sendable, Equatable {
     case events([WatcherEvent])
     case history([RecordedCommand])
+    case searchResults([SearchHit])
     case sessions([MachineSession])
     case sessionUpdated(MachineSession)
     /// The Session's size, set by its latest active viewer; `owner` says whether that is this viewer.
@@ -144,6 +179,7 @@ public enum DaemonMessage: Sendable, Equatable {
             let type: String
             let events: [WatcherEvent]?
             let commands: [RecordedCommand]?
+            let hits: [SearchHit]?
             let sessions: [MachineSession]?
             let session: MachineSession?
             let message: String?
@@ -161,6 +197,7 @@ public enum DaemonMessage: Sendable, Equatable {
         switch payload.type {
         case "EVENTS": return .events(payload.events ?? [])
         case "HISTORY": return .history(payload.commands ?? [])
+        case "SEARCH_RESULTS": return .searchResults(payload.hits ?? [])
         case "SESSIONS": return .sessions(payload.sessions ?? [])
         case "SESSION_UPDATED":
             guard let session = payload.session else { return .other(payload.type) }

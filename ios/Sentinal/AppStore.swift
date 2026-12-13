@@ -561,11 +561,113 @@ final class AppStore {
         }
     }
 
-    /// Hides a row on this iPhone. (Hiding on the Machine is a later step.)
+    /// Hides a row. A finished terminal is hidden on its Machine, so the web app hides it too and it stays
+    /// searchable; a live one (or one an older Machine will not hide) only on this iPhone, until the app restarts.
     func hide(_ key: SessionKey) {
+        guard let row = row(key) else { return }
+        guard mode == .live, let credentials, !TerminalsView.live(row.state) else {
+            if mode == .demo, !TerminalsView.live(row.state) { update(key) { $0.dismissedAt = Self.nowMs } } else { hidden.insert(key) }
+            say("Hid \(row.name)")
+            return
+        }
         hidden.insert(key)
-        if let row = row(key) { say("Hid \(row.name)") }
+        let client = ControlClient(base: credentials.base)
+        let control = snapshot.controlMachineId
+        Task { [weak self] in
+            do {
+                try await client.setHidden(true, sessionId: key.sessionId, machineId: key.machineId, controlMachineId: control, token: credentials.token)
+                guard let self, self.mode == .live, self.credentials == credentials else { return }
+                self.update(key) { $0.dismissedAt = Self.nowMs }
+                self.hidden.remove(key)
+                self.say("Hid \(row.name)")
+            } catch SentinalError.signedOut {
+                self?.endSignIn("Your sign-in ended. Sign in again.")
+            } catch {
+                self?.say("Hid \(row.name) on this iPhone only")
+            }
+        }
     }
+
+    /// Terminals hidden on their Machines, newest first: still searchable, and can be shown again.
+    var hiddenRows: [SessionRow] {
+        snapshot.machines.flatMap { machine in
+            machine.sessions.filter { $0.dismissedAt != nil }.map { OverviewModel.row($0, machine: machine, prompt: nil) }
+        }
+        .sorted { $0.startedAt > $1.startedAt }
+    }
+
+    /// Shows a hidden terminal again in every list.
+    func restore(_ key: SessionKey) {
+        guard let row = row(key) else { return }
+        guard mode == .live, let credentials else {
+            update(key) { $0.dismissedAt = nil }
+            say("Restored \(row.name)")
+            return
+        }
+        let client = ControlClient(base: credentials.base)
+        let control = snapshot.controlMachineId
+        Task { [weak self] in
+            do {
+                try await client.setHidden(false, sessionId: key.sessionId, machineId: key.machineId, controlMachineId: control, token: credentials.token)
+                guard let self, self.mode == .live, self.credentials == credentials else { return }
+                self.update(key) { $0.dismissedAt = nil }
+                self.say("Restored \(row.name)")
+            } catch SentinalError.signedOut {
+                self?.endSignIn("Your sign-in ended. Sign in again.")
+            } catch {
+                self?.say("Not restored: \((error as? LocalizedError)?.errorDescription ?? "the connection failed")")
+            }
+        }
+    }
+
+    /// History: recent Commands on every Machine when `query` is empty, else ranked hits for it.
+    /// Machines ask in parallel; one that is offline or too old is named, not fatal.
+    func history(query: String, filter: HistoryFilter) async -> HistoryResults {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch mode {
+        case .signedOut:
+            return HistoryResults(items: [], unavailable: [])
+        case .demo:
+            let rows = allRows.filter { term.isEmpty || $0.name.localizedCaseInsensitiveContains(term) || ($0.command ?? "").localizedCaseInsensitiveContains(term) }
+            let items = rows.map { row in
+                HistoryItem(machineId: row.key.machineId, kind: row.command == nil ? .terminal : .command,
+                            title: row.command ?? row.name, detail: row.name, sessionId: row.key.sessionId, at: row.startedAt,
+                            result: row.state == .failed ? .failed(row.exitCode ?? 1) : TerminalsView.live(row.state) ? .running : .ok)
+            }
+            return HistoryResults(items: items.filter(filter.keeps), unavailable: [])
+        case .live:
+            break
+        }
+        guard let credentials else { return HistoryResults(items: [], unavailable: []) }
+        let client = ControlClient(base: credentials.base)
+        let control = snapshot.controlMachineId
+        let machines = snapshot.machines.filter(OverviewView.online)
+        let offline = snapshot.machines.filter { !OverviewView.online($0) }.map(\.displayName)
+        let token = credentials.token
+        let answers = await withTaskGroup(of: (String, [HistoryItem]?).self) { group in
+            for machine in machines {
+                group.addTask {
+                    let id = machine.machineId
+                    do {
+                        let items = term.isEmpty
+                            ? try await client.recentCommands(machineId: id, controlMachineId: control, token: token)
+                            : try await client.search(term, filter: filter, machineId: id, controlMachineId: control, token: token)
+                        return (machine.displayName, items)
+                    } catch {
+                        return (machine.displayName, nil)
+                    }
+                }
+            }
+            var all: [(String, [HistoryItem]?)] = []
+            for await answer in group { all.append(answer) }
+            return all
+        }
+        let lists = answers.compactMap(\.1)
+        let items = term.isEmpty ? HistoryResults.recent(lists).filter(filter.keeps) : HistoryResults.ranked(lists)
+        return HistoryResults(items: items, unavailable: (offline + answers.filter { $0.1 == nil }.map(\.0)).sorted())
+    }
+
+    static var nowMs: Timestamp { Timestamp(Date().timeIntervalSince1970 * 1000) }
 
     private func sendBytes(_ bytes: [UInt8], to key: SessionKey, done: String, onFailure: (@MainActor () -> Void)? = nil) {
         guard let credentials else { return }
