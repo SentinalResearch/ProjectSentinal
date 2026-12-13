@@ -2,7 +2,7 @@
 
 mod password;
 
-pub use password::{AuthManager, CredentialKind};
+pub use password::{AuthManager, CredentialKind, DEVICE_LIFETIME_MS, DEVICE_RENEW_AFTER_MS};
 
 use std::{
     fs::{self, File, OpenOptions},
@@ -66,6 +66,12 @@ pub enum AuthError {
     /// A browser session token was missing, invalid, or expired.
     #[error("invalid or expired browser session")]
     InvalidSession,
+    /// A device name was empty, too long, or not printable.
+    #[error("invalid device name: {reason}")]
+    InvalidDeviceName {
+        /// What is wrong with it, safe to show.
+        reason: &'static str,
+    },
     /// A password-file operation failed.
     #[error("failed to {operation} password file '{}': {source}", path.display())]
     PasswordFile {

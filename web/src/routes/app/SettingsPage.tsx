@@ -8,6 +8,7 @@ import { AgentsTab } from "./AgentsTab";
 import { DiagnosticsTab } from "./DiagnosticsTab";
 import { MachinesTab } from "./MachinesTab";
 import { NotificationsTab } from "./NotificationsTab";
+import { SetupGuideTab } from "./SetupGuideTab";
 import { SimulationTab } from "./SimulationTab";
 import { settingsTabs, type SettingsTabKey } from "./settings-tabs";
 import styles from "./SettingsPage.module.css";
@@ -44,6 +45,7 @@ export function SettingsPage() {
           {active === "notifications" && <NotificationsTab />}
           {active === "diagnostics" && <DiagnosticsTab />}
           {active === "account" && <AccountTab />}
+          {active === "setup" && <SetupGuideTab />}
           {active === "simulation" && isMockData && <SimulationTab />}
         </div>
       </>
@@ -84,6 +86,7 @@ export function SettingsPage() {
           {active === "notifications" && <NotificationsTab />}
           {active === "diagnostics" && <DiagnosticsTab />}
           {active === "account" && <AccountTab />}
+          {active === "setup" && <SetupGuideTab />}
           {active === "simulation" && isMockData && <SimulationTab />}
         </div>
       </section>

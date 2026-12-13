@@ -8,4 +8,10 @@ export type AuthLoginRequest = {
    * Owner password.
    */
   password: string;
+  /**
+   * Sign in as a named device (an app on a phone or Mac) instead of a
+   * browser: the sign-in lasts 30 days from its last use and is listed
+   * under the owner's devices. 1–64 printable characters.
+   */
+  device_name?: string;
 };

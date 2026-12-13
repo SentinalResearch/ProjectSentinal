@@ -16,8 +16,8 @@ use daemon::{
 };
 use protocol::{
     AuthFailure, AuthFailureCode, AuthSession, AuthSessionInfo, AuthStatus, ClientRequest, Command,
-    CommandId, DaemonMessage, Envelope, Event, EventId, EventKind, Machine, MachineId,
-    MachineStatus, Os, SessionId, Timestamp,
+    CommandId, DaemonMessage, DeviceSignIns, Envelope, Event, EventId, EventKind, Machine,
+    MachineId, MachineStatus, Os, SessionId, Timestamp,
 };
 use std::{
     net::SocketAddr,
@@ -838,4 +838,114 @@ async fn invalid_request_returns_error_without_dispatching() {
         WsAction::Reply(DaemonMessage::Error { message })
             if message.contains("terminal size must be at least 1x1")
     ));
+}
+
+#[tokio::test]
+async fn an_app_signs_in_as_a_named_device_that_the_owner_can_revoke() {
+    let client: SocketAddr = "100.64.0.2:5000".parse().unwrap();
+    let app = router(state()).layer(MockConnectInfo(client));
+    let password = "correct horse battery staple";
+    app.clone()
+        .oneshot(post(
+            "/api/v1/auth/setup",
+            ("authorization", "Bearer correct-token"),
+            Some(serde_json::json!({ "password": password })),
+        ))
+        .await
+        .unwrap();
+
+    let login = app
+        .clone()
+        .oneshot(post(
+            "/api/v1/auth/login",
+            ("x-unused", "1"),
+            Some(serde_json::json!({ "password": password, "device_name": "Sohith's iPhone" })),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(login.status(), StatusCode::OK);
+    let body = to_bytes(login.into_body(), usize::MAX).await.unwrap();
+    let phone: AuthSession = serde_json::from_slice(&body).unwrap();
+    let phone_bearer = format!("Bearer {}", phone.token);
+
+    // The app itself can see the list; a browser can revoke it.
+    let list = app
+        .clone()
+        .oneshot(get_with(
+            "/api/v1/auth/devices",
+            ("authorization", &phone_bearer),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(list.status(), StatusCode::OK);
+    let body = to_bytes(list.into_body(), usize::MAX).await.unwrap();
+    let devices: DeviceSignIns = serde_json::from_slice(&body).unwrap();
+    assert_eq!(devices.devices.len(), 1);
+    assert_eq!(devices.devices[0].name, "Sohith's iPhone");
+
+    let browser = app
+        .clone()
+        .oneshot(post(
+            "/api/v1/auth/browser/login",
+            ("x-unused", "1"),
+            Some(serde_json::json!({ "password": password })),
+        ))
+        .await
+        .unwrap();
+    let cookie = browser
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    let pair = cookie.split(';').next().unwrap().to_string();
+    let revoke = app
+        .clone()
+        .oneshot(post(
+            &format!("/api/v1/auth/devices/{}/revoke", devices.devices[0].id),
+            ("cookie", &pair),
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(revoke.status(), StatusCode::NO_CONTENT);
+    let sessions = app
+        .clone()
+        .oneshot(get_with(
+            "/api/v1/sessions",
+            ("authorization", &phone_bearer),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(sessions.status(), StatusCode::UNAUTHORIZED);
+
+    // Signed out, or with only this Machine's CLI token, there is no list.
+    for (header, status) in [
+        (("x-unused", "1"), StatusCode::UNAUTHORIZED),
+        (
+            ("authorization", "Bearer correct-token"),
+            StatusCode::FORBIDDEN,
+        ),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(get_with("/api/v1/auth/devices", header))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+    }
+
+    // A bad name is refused with its own code.
+    let bad = app
+        .oneshot(post(
+            "/api/v1/auth/login",
+            ("x-unused", "1"),
+            Some(serde_json::json!({ "password": password, "device_name": "" })),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    let body = to_bytes(bad.into_body(), usize::MAX).await.unwrap();
+    let failure: AuthFailure = serde_json::from_slice(&body).unwrap();
+    assert_eq!(failure.code, AuthFailureCode::InvalidDeviceName);
 }

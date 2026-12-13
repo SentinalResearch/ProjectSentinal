@@ -90,12 +90,16 @@ fn doctor_reports_healthy_unpaired_install_without_connecting() {
         .output()
         .unwrap();
 
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
     let stdout = String::from_utf8_lossy(&output.stdout);
+    // Installed right, but no sentinald runs: the live check says so, from
+    // the socket the config names, and doctor fails.
+    assert!(
+        stdout.contains(
+            "Daemon: ERROR (not answering (cannot reach sentinald at /safe/data/run/sentinald.sock"
+        ),
+        "{stdout}"
+    );
+    assert!(!output.status.success(), "{stdout}");
     assert!(stdout.contains("Binaries: OK"));
     assert!(stdout.contains("Config: OK"));
     assert!(stdout.contains("Tailscale: OK (100.90.80.70)"));

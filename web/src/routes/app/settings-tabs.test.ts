@@ -11,3 +11,10 @@ describe("settingsTabs", () => {
     expect(settingsTabs(false).map((tab) => tab.key)).not.toContain("simulation");
   });
 });
+
+describe("the Set up a Machine guide", () => {
+  it("is a Settings tab in every mode", () => {
+    expect(settingsTabs(false).map((tab) => tab.key)).toContain("setup");
+    expect(settingsTabs(true).map((tab) => tab.key)).toContain("setup");
+  });
+});

@@ -205,7 +205,8 @@ Package installation and maintenance commands available now are:
 
 ```console
 curl -fsSL https://sentinal-control.TAILNET.ts.net/install.sh | sh
-sentinal doctor [--prefix DIR] [--config-dir DIR]
+sentinal doctor [--prefix DIR] [--config-dir DIR]   # also: sentinal diagnostics
+sentinal restart
 sentinal update --check [--prefix DIR]
 sentinal update [--yes] [--prefix DIR]
 sentinal update --rollback VERSION [--yes] [--prefix DIR]
@@ -218,6 +219,15 @@ keeper could not start) end; when any are running it says so ("This ends 2
 live terminals on pop-os.", adding "including this one" inside a Session)
 and asks; without a terminal to ask on it stops unless `--yes` is given.
 
+`restart` restarts this Machine's `sentinald` through its user service
+(launchd's `kickstart -k`, or `systemctl --user restart`; a service that is
+not loaded is loaded) and waits up to 30 s for it to answer again. Terminals
+held by a keeper keep running; windows attached to them disconnect and
+reattach with `sentinal attach`. Run inside a Session, it says so first. When
+the daemon is back but its Tailscale address is not there yet, it says so;
+the daemon starts listening as soon as it is. A development terminal refuses
+it. `sentinald --version` prints the daemon's version and starts nothing.
+
 **Keepers.** Each terminal is held by a small `sentinald keeper` process, so
 it survives a daemon crash, restart, or update: the same shell, its screen,
 and the output it printed meanwhile (the last 1 MiB is kept while no daemon
@@ -225,9 +235,25 @@ runs). A keeper with no daemon for 24 hours ends its terminal. Uninstalling
 ends every keeper first, and so does rolling back to a release from before
 keepers. `SENTINAL_KEEPERS=0` in the daemon's environment turns keepers off.
 
-`doctor` reads local installation/configuration state and invokes the native
-service manager and Tailscale status commands. It makes no network request and
-changes nothing. Besides Binaries, Config, Tailscale, and Service it prints:
+`doctor` (also `sentinal diagnostics`) reads local installation/configuration
+state, invokes the native service manager and Tailscale status commands, and
+asks the running `sentinald`. It changes nothing, and its only connections are
+to this Machine's own daemon. Besides Binaries, Config, Tailscale, and Service
+it prints what works right now:
+
+- `Daemon`: whether `sentinald` answers on its local socket;
+- `Listening`: whether it accepts connections on its configured address. A
+  Tailscale address exists only while Tailscale is connected; until then
+  `sentinald` waits for it (it used to exit, and the service manager restarted
+  it in a loop). When Tailscale has a different address now, it says to run
+  `sentinal setup`;
+- `Link` (a worker): whether the control answers, from the daemon's own view;
+- `Exits` (only when there are any): the newest error `sentinald` exited
+  with, from `~/.local/share/terminal-agent/sentinald.stderr.log`, how many
+  times in a row, and how long ago. An `ERROR` while it keeps exiting now,
+  `OK` with "earlier" for an old one.
+
+Then:
 
 - `Version`: the installed release and target;
 - `Role`: `WORKER`, or `CONTROL (<public URL>)`;
@@ -315,7 +341,8 @@ sentinal connect CONTROL_URL [--name NAME] [--code-stdin]
 sentinal connection status [--json]
 sentinal disconnect
 sentinal identity reset [--yes]
-sentinal doctor [--prefix DIR] [--config-dir DIR] [--pilot]
+sentinal doctor [--prefix DIR] [--config-dir DIR] [--pilot]   # also: sentinal diagnostics
+sentinal restart
 sentinal backup create [--output FILE] [--config-dir DIR]
 sentinal backup restore FILE [--config-dir DIR]
 sentinal update [--check | --rollback VERSION] [--yes] [--prefix DIR]

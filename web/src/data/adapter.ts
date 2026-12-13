@@ -183,8 +183,12 @@ export interface DataAdapter {
     setup(bootstrapToken: string, password: string): Promise<AuthState>;
     changePassword(current: string, next: string): Promise<void>;
     logout(): Promise<void>;
-    /** End every browser and `sentinal login` sign-in, this one included. */
+    /** End every browser, app and `sentinal login` sign-in, this one included. */
     logoutEverywhere(): Promise<void>;
+    /** Apps (iPhone, Mac) signed in as the owner, newest first. */
+    devices(): Promise<import("../protocol/DeviceSignIn").DeviceSignIn[]>;
+    /** End one app's sign-in. */
+    revokeDevice(id: string): Promise<void>;
   };
 
   /** Machine view facts, asked only of the owning Machine. */

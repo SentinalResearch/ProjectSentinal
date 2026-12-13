@@ -637,12 +637,38 @@ pub async fn run() -> Result<(), DaemonError> {
     } else {
         None
     };
-    let listener = tokio::net::TcpListener::bind(config.bind)
-        .await
-        .map_err(|source| DaemonError::Bind {
-            address: config.bind,
-            source,
-        })?;
+    // SIGTERM must stop a daemon still waiting for its address, too.
+    let signal_shutdown = server_shutdown.clone();
+    let signal_task = tokio::spawn(async move {
+        shutdown_signal().await;
+        let _ = signal_shutdown.send(true);
+    });
+    // The Tailscale address exists only once Tailscale connects: wait for it
+    // here, answering on the local socket, rather than exit into a restart
+    // loop that drops the worker's link and every local request.
+    let listener =
+        match crate::listen::when_available(config.bind, server_shutdown_rx.clone()).await {
+            Ok(Some(listener)) => listener,
+            Ok(None) => {
+                let _ = local_shutdown.send(true);
+                let stopped = shutdown_sessions.shutdown();
+                if stopped > 0 {
+                    tracing::info!(stopped, "interrupted live Sessions for shutdown");
+                }
+                if let Some(task) = package_task {
+                    task.abort();
+                }
+                local_task.await.map_err(DaemonError::LocalTask)??;
+                signal_task.abort();
+                return Ok(());
+            }
+            Err(source) => {
+                return Err(DaemonError::Bind {
+                    address: config.bind,
+                    source,
+                })
+            }
+        };
     tracing::info!(address = %config.bind, config = %config_path.display(), "daemon listening");
     let main_server = axum::serve(
         crate::nodelay::listener(listener),
@@ -651,11 +677,6 @@ pub async fn run() -> Result<(), DaemonError> {
     .with_graceful_shutdown(wait_for_shutdown(server_shutdown_rx))
     .into_future();
     tokio::pin!(main_server);
-    let signal_shutdown = server_shutdown.clone();
-    let signal_task = tokio::spawn(async move {
-        shutdown_signal().await;
-        let _ = signal_shutdown.send(true);
-    });
     let mut package_task = package_task;
     let (mut server_result, main_finished, package_finished) =
         if let Some(task) = package_task.as_mut() {

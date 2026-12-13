@@ -18,6 +18,16 @@ export const DEMO_PASSWORD = "demo-password-123";
 const autoSignIn = import.meta.env.VITE_DEMO_AUTO_SIGN_IN === "true";
 
 let passwordHash: string | null = autoSignIn ? DEMO_PASSWORD : null;
+/** Sample apps signed in as the owner (Settings → Account). */
+let mockDevices: import("../../protocol/DeviceSignIn").DeviceSignIn[] = [
+  {
+    id: "3f9a1c2b7d4e5f60",
+    name: "Owner's iPhone",
+    created_at: Date.now() - 12 * 24 * 60 * 60 * 1000,
+    last_active_at: Date.now() - 2 * 60 * 60 * 1000,
+    expires_at: Date.now() + 30 * 24 * 60 * 60 * 1000,
+  },
+];
 store.auth.status = autoSignIn ? "signedIn" : "setup";
 
 const CONNECT_DELAY_MS = 5000;
@@ -381,7 +391,18 @@ export const mockAdapter: DataAdapter = {
 
     async logoutEverywhere() {
       await delay(undefined, 150, 300);
+      mockDevices = [];
       store.auth = { status: "signedOut", attempts: 0, lockUntil: null };
+    },
+
+    async devices() {
+      await delay(undefined, 150, 300);
+      return mockDevices.map((device) => ({ ...device }));
+    },
+
+    async revokeDevice(id: string) {
+      await delay(undefined, 150, 300);
+      mockDevices = mockDevices.filter((device) => device.id !== id);
     },
   },
 

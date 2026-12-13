@@ -28,6 +28,38 @@ pub struct AuthSetupRequest {
 pub struct AuthLoginRequest {
     /// Owner password.
     pub password: String,
+    /// Sign in as a named device (an app on a phone or Mac) instead of a
+    /// browser: the sign-in lasts 30 days from its last use and is listed
+    /// under the owner's devices. 1–64 printable characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub device_name: Option<String>,
+}
+
+/// One device signed in as the owner (`AuthLoginRequest::device_name`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct DeviceSignIn {
+    /// Random label naming this sign-in; never the token or its hash.
+    pub id: String,
+    /// The name the device gave when it signed in.
+    pub name: String,
+    /// When it signed in, Unix milliseconds.
+    pub created_at: Timestamp,
+    /// When it was last used, to the day, Unix milliseconds.
+    pub last_active_at: Timestamp,
+    /// When it ends unless used again, Unix milliseconds.
+    pub expires_at: Timestamp,
+}
+
+/// The owner's signed-in devices, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct DeviceSignIns {
+    /// Every device sign-in that has not ended.
+    pub devices: Vec<DeviceSignIn>,
 }
 
 /// Request to replace the owner's password.
@@ -81,6 +113,8 @@ pub enum AuthFailureCode {
     InvalidPassword,
     /// The browser session token was missing, invalid, or expired.
     InvalidSession,
+    /// A device name was empty, too long, or not printable.
+    InvalidDeviceName,
     /// The daemon could not complete authentication safely.
     Internal,
 }

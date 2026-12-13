@@ -1,3 +1,4 @@
+import type { DeviceSignIns } from "../../protocol/DeviceSignIns";
 import type { AuthFailure } from "../../protocol/AuthFailure";
 import type { AuthSessionInfo } from "../../protocol/AuthSessionInfo";
 import type { AuthStatus } from "../../protocol/AuthStatus";
@@ -170,6 +171,13 @@ export function createAuthApi(options: AuthApiOptions): DataAdapter["auth"] {
         method: "POST",
       });
       clearSession();
+    },
+    async devices() {
+      const reply = await request<DeviceSignIns>("/auth/devices");
+      return reply.devices;
+    },
+    async revokeDevice(id) {
+      await request<void>(`/auth/devices/${encodeURIComponent(id)}/revoke`, { method: "POST" });
     },
   };
 }

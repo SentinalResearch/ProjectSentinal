@@ -231,7 +231,10 @@ pub async fn login(
     };
     let response = match client
         .post(format!("{origin}/api/v1/auth/login"))
-        .json(&AuthLoginRequest { password })
+        .json(&AuthLoginRequest {
+            password,
+            device_name: None,
+        })
         .send()
         .await
     {

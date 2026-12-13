@@ -17,9 +17,18 @@ pub(crate) fn local_socket_within(
     request: protocol::LocalRequest,
     deadline: Duration,
 ) -> Result<protocol::LocalResponse, String> {
-    use std::io::{Read, Write};
     let path = crate::connect_command::default_socket().ok_or("HOME is not set")?;
-    let mut stream = std::os::unix::net::UnixStream::connect(&path)
+    local_socket_at(&path, request, deadline)
+}
+
+/// [`local_socket_within`] on the socket at `path`.
+pub(crate) fn local_socket_at(
+    path: &std::path::Path,
+    request: protocol::LocalRequest,
+    deadline: Duration,
+) -> Result<protocol::LocalResponse, String> {
+    use std::io::{Read, Write};
+    let mut stream = std::os::unix::net::UnixStream::connect(path)
         .map_err(|error| format!("cannot reach sentinald at {}: {error}", path.display()))?;
     stream.set_read_timeout(Some(deadline)).ok();
     stream.set_write_timeout(Some(deadline)).ok();

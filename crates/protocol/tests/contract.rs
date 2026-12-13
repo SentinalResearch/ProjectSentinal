@@ -12,8 +12,9 @@
 
 use protocol::{
     AuthChangePasswordRequest, AuthFailure, AuthLoginRequest, AuthSession, AuthSessionInfo,
-    AuthSetupRequest, AuthStatus, ClientRequest, Command, DaemonMessage, Envelope, Event, Health,
-    LocalRequest, LocalResponse, Machine, MachineMetrics, Process, Recipe, Session, SessionMetrics,
+    AuthSetupRequest, AuthStatus, ClientRequest, Command, DaemonMessage, DeviceSignIns, Envelope,
+    Event, Health, LocalRequest, LocalResponse, Machine, MachineMetrics, Process, Recipe, Session,
+    SessionMetrics,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
@@ -148,6 +149,11 @@ fn authentication_contract() {
     assert_round_trip::<AuthSession>(&load("auth_session.json"), "auth_session.json");
     assert_round_trip::<AuthSessionInfo>(&load("auth_session_info.json"), "auth_session_info.json");
     assert_round_trip::<AuthFailure>(&load("auth_failure.json"), "auth_failure.json");
+    assert_round_trip::<AuthLoginRequest>(
+        &load("auth_login_device_request.json"),
+        "auth_login_device_request.json",
+    );
+    assert_round_trip::<DeviceSignIns>(&load("device_sign_ins.json"), "device_sign_ins.json");
 }
 
 #[test]

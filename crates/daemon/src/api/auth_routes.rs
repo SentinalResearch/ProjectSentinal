@@ -1,9 +1,9 @@
 //! Single-user authentication HTTP routes.
 
 use super::AppState;
-use crate::auth::AuthError;
+use crate::auth::{AuthError, CredentialKind};
 use axum::{
-    extract::{connect_info::ConnectInfo, State},
+    extract::{connect_info::ConnectInfo, Path, State},
     http::{
         header::{AUTHORIZATION, COOKIE, SET_COOKIE},
         HeaderMap, HeaderValue, StatusCode,
@@ -14,7 +14,7 @@ use axum::{
 };
 use protocol::{
     AuthChangePasswordRequest, AuthFailure, AuthFailureCode, AuthLoginRequest, AuthSession,
-    AuthSessionInfo, AuthSetupRequest, AuthStatus,
+    AuthSessionInfo, AuthSetupRequest, AuthStatus, DeviceSignIns,
 };
 use std::net::SocketAddr;
 
@@ -27,6 +27,11 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/v1/auth/logout", post(auth_logout))
         .route("/api/v1/auth/logout-all", post(auth_logout_all))
         .route("/api/v1/auth/password", post(auth_change_password))
+        .route("/api/v1/auth/devices", get(devices))
+        .route(
+            "/api/v1/auth/devices/{device_id}/revoke",
+            post(revoke_device),
+        )
         .route("/api/v1/auth/browser/setup", post(browser_setup))
         .route("/api/v1/auth/browser/login", post(browser_login))
         .route("/api/v1/auth/browser/session", get(browser_session))
@@ -71,8 +76,59 @@ async fn auth_login(
     Json(request): Json<AuthLoginRequest>,
 ) -> Response {
     let client = state.client_key(&headers, address);
-    match state.auth.login(&client, &request.password).await {
+    let signed_in = match &request.device_name {
+        Some(name) => {
+            state
+                .auth
+                .login_device(&client, &request.password, name)
+                .await
+        }
+        None => state.auth.login(&client, &request.password).await,
+    };
+    match signed_in {
         Ok(session) => Json(session).into_response(),
+        Err(error) => failure_response(error),
+    }
+}
+
+/// Only a signed-in owner (a browser, `sentinal login`, or a device) may
+/// see or end device sign-ins; this Machine's CLI token may not. Returns
+/// the refusal, if any.
+fn refuse_unless_owner(state: &AppState, headers: &HeaderMap) -> Option<Response> {
+    let Some(token) = credential_from_headers(headers, state.development) else {
+        return Some(failure_response(AuthError::InvalidSession));
+    };
+    match state.auth.authorize(&token) {
+        Ok(Some(CredentialKind::BrowserSession)) => None,
+        Ok(Some(CredentialKind::MachineToken)) => Some(StatusCode::FORBIDDEN.into_response()),
+        Ok(None) => Some(failure_response(AuthError::InvalidSession)),
+        Err(error) => Some(failure_response(error)),
+    }
+}
+
+/// The owner's signed-in devices (apps), newest first.
+async fn devices(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(refused) = refuse_unless_owner(&state, &headers) {
+        return refused;
+    }
+    match state.auth.devices() {
+        Ok(devices) => Json(DeviceSignIns { devices }).into_response(),
+        Err(error) => failure_response(error),
+    }
+}
+
+/// End one device's sign-in. The browser's cookie is `SameSite=Strict` and
+/// the Origin allow-list applies, as for sign-out.
+async fn revoke_device(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(device_id): Path<String>,
+) -> Response {
+    if let Some(refused) = refuse_unless_owner(&state, &headers) {
+        return refused;
+    }
+    match state.auth.revoke_device(&device_id) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => failure_response(error),
     }
 }
@@ -340,6 +396,13 @@ fn failure_response(error: AuthError) -> Response {
             None,
             None,
             "owner password is already configured".into(),
+        ),
+        AuthError::InvalidDeviceName { reason } => (
+            StatusCode::BAD_REQUEST,
+            AuthFailureCode::InvalidDeviceName,
+            None,
+            None,
+            format!("invalid device name: {reason}"),
         ),
         AuthError::InvalidPassword { reason } => (
             StatusCode::BAD_REQUEST,

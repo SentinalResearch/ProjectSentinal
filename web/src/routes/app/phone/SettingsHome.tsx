@@ -92,6 +92,11 @@ export function PhoneSettingsHome() {
           <span className={styles.rowMeta}>Password and this browser</span>
           <span className={styles.chevron} aria-hidden="true">›</span>
         </Link>
+        <Link className={styles.linkRow} to="/app/settings/setup">
+          <span className={styles.rowTitle}>Set up a Machine</span>
+          <span className={styles.rowMeta}>Install and connect another computer</span>
+          <span className={styles.chevron} aria-hidden="true">›</span>
+        </Link>
       </section>
 
       <section aria-label="Appearance">

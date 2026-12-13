@@ -3,15 +3,19 @@
 //! Browser sessions survive a daemon restart (X22,
 //! `docs/BROWSER_SIGNIN_DESIGN.md`): they are kept in
 //! `browser-sessions.json` beside `auth.json`, as the SHA-256 of each token,
-//! never the token itself. Using a session never writes; signing in, out,
-//! out everywhere, and changing the password do.
+//! never the token itself. Signing in, out, out everywhere, and changing the
+//! password write it; using a browser session never does.
+//!
+//! A device sign-in (an app on a phone or Mac, `login_device`) is the same
+//! record with a name. It lasts [`DEVICE_LIFETIME_MS`] from its last use:
+//! using it renews it, written at most once per [`DEVICE_RENEW_AFTER_MS`].
 
 use super::{constant_time_eq, random_hex_token, secure_random, AuthError};
 use argon2::{
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
     Argon2,
 };
-use protocol::{AuthSession, AuthSessionInfo, Timestamp};
+use protocol::{AuthSession, AuthSessionInfo, DeviceSignIn, Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -35,8 +39,16 @@ const GLOBAL_MAX_FAILURES: usize = 20;
 const GLOBAL_WINDOW_MS: i64 = 15 * 60 * 1_000;
 /// Budget key for current-password checks made by a signed-in browser.
 const PASSWORD_CHANGE_CLIENT: &str = "password-change";
-/// Sessions kept at most; past it the oldest goes.
+/// Sessions kept at most; past it the oldest browser goes first.
 const MAX_SESSIONS: usize = 64;
+const DAY_MS: i64 = 24 * 60 * 60 * 1_000;
+/// A device sign-in ends after this long unused.
+pub const DEVICE_LIFETIME_MS: i64 = 30 * DAY_MS;
+/// Using a device sign-in renews it once this much time has passed since
+/// the last renewal, so a busy app writes the file at most once a day.
+pub const DEVICE_RENEW_AFTER_MS: i64 = DAY_MS;
+/// Longest device name, in characters.
+const MAX_DEVICE_NAME_CHARS: usize = 64;
 /// The sessions file's format.
 const SESSIONS_VERSION: u32 = 2;
 /// Where sessions are kept, beside the password file.
@@ -67,6 +79,12 @@ struct BrowserSession {
     token_sha256: String,
     created_at: Timestamp,
     expires_at: Timestamp,
+    /// The device's name, for a device sign-in; none for a browser.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    device: Option<String>,
+    /// When a device sign-in was last renewed (signed in, or used).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    renewed_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -169,13 +187,73 @@ impl AuthManager {
         }
         persist_password_hash(&self.password_file, &hash)?;
         state.password_hash = Some(hash);
-        let session = self.issue_session(&mut state)?;
+        let session = self.issue_session(&mut state, None)?;
         self.save_signed_in(&mut state);
         Ok(session)
     }
 
     /// Verify the owner password and issue a browser session.
     pub async fn login(&self, client: &str, password: &str) -> Result<AuthSession, AuthError> {
+        self.sign_in(client, password, None).await
+    }
+
+    /// Verify the owner password and sign in a named device, such as the
+    /// iPhone app. The name is checked before the password, so a bad name
+    /// spends no attempt.
+    pub async fn login_device(
+        &self,
+        client: &str,
+        password: &str,
+        name: &str,
+    ) -> Result<AuthSession, AuthError> {
+        let name = device_name(name)?;
+        self.sign_in(client, password, Some(name)).await
+    }
+
+    /// The owner's device sign-ins that have not ended, newest first.
+    pub fn devices(&self) -> Result<Vec<DeviceSignIn>, AuthError> {
+        let now = (self.clock)();
+        let mut state = self.lock()?;
+        state
+            .sessions
+            .retain(|session| session.expires_at.0 > now.0);
+        let mut devices: Vec<DeviceSignIn> = state
+            .sessions
+            .iter()
+            .filter_map(|session| {
+                let name = session.device.clone()?;
+                Some(DeviceSignIn {
+                    id: session.id.clone(),
+                    name,
+                    created_at: session.created_at,
+                    last_active_at: session.renewed_at.unwrap_or(session.created_at),
+                    expires_at: session.expires_at,
+                })
+            })
+            .collect();
+        devices.sort_by_key(|device| std::cmp::Reverse(device.created_at.0));
+        Ok(devices)
+    }
+
+    /// End one device sign-in by its ID. An unknown or ended ID is fine.
+    pub fn revoke_device(&self, id: &str) -> Result<(), AuthError> {
+        let mut state = self.lock()?;
+        let (ended, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut state.sessions)
+            .into_iter()
+            .partition(|session| session.device.is_some() && session.id == id);
+        state.sessions = kept;
+        if ended.is_empty() {
+            return Ok(());
+        }
+        self.save_ends(&mut state, ended)
+    }
+
+    async fn sign_in(
+        &self,
+        client: &str,
+        password: &str,
+        device: Option<String>,
+    ) -> Result<AuthSession, AuthError> {
         let now = (self.clock)();
         let hash = self.admit_attempt(client, now)?;
         let valid = self.verify_admitted(client, now, &hash, password).await?;
@@ -186,7 +264,7 @@ impl AuthManager {
             });
         }
         self.settle_attempt(&mut state, client, now, valid)?;
-        let session = self.issue_session(&mut state)?;
+        let session = self.issue_session(&mut state, device)?;
         self.save_signed_in(&mut state);
         Ok(session)
     }
@@ -301,31 +379,45 @@ impl AuthManager {
         if constant_time_eq(token, &self.machine_token) {
             return Ok(Some(CredentialKind::MachineToken));
         }
+        Ok(self
+            .use_session(token)?
+            .map(|_| CredentialKind::BrowserSession))
+    }
+
+    /// Find the live session for `token`, renewing it if it is a device's.
+    fn use_session(&self, token: &str) -> Result<Option<BrowserSession>, AuthError> {
         let hashed = token_hash(token);
         let now = (self.clock)();
         let mut state = self.lock()?;
         state
             .sessions
             .retain(|session| session.expires_at.0 > now.0);
-        Ok(state
+        let Some(session) = state
             .sessions
-            .iter()
-            .any(|session| constant_time_eq(&hashed, &session.token_sha256))
-            .then_some(CredentialKind::BrowserSession))
+            .iter_mut()
+            .find(|session| constant_time_eq(&hashed, &session.token_sha256))
+        else {
+            return Ok(None);
+        };
+        let renew = session.device.is_some()
+            && now
+                .0
+                .saturating_sub(session.renewed_at.unwrap_or(session.created_at).0)
+                >= DEVICE_RENEW_AFTER_MS;
+        if renew {
+            session.renewed_at = Some(now);
+            session.expires_at = Timestamp(now.0.saturating_add(DEVICE_LIFETIME_MS));
+        }
+        let found = session.clone();
+        if renew {
+            self.save_signed_in(&mut state);
+        }
+        Ok(Some(found))
     }
 
     /// Return expiry metadata for a valid browser session.
     pub fn session_info(&self, token: &str) -> Result<AuthSessionInfo, AuthError> {
-        let hashed = token_hash(token);
-        let now = (self.clock)();
-        let mut state = self.lock()?;
-        state
-            .sessions
-            .retain(|session| session.expires_at.0 > now.0);
-        state
-            .sessions
-            .iter()
-            .find(|session| constant_time_eq(&hashed, &session.token_sha256))
+        self.use_session(token)?
             .map(|session| AuthSessionInfo {
                 expires_at: session.expires_at,
             })
@@ -366,10 +458,19 @@ impl AuthManager {
             .into_iter()
             .partition(|session| everyone || is_caller(session));
         state.sessions = kept;
+        self.save_ends(&mut state, ended)
+    }
+
+    /// Persist sessions just ended in memory; see [`AuthManager::logout`].
+    fn save_ends(
+        &self,
+        state: &mut AuthState,
+        ended: Vec<BrowserSession>,
+    ) -> Result<(), AuthError> {
         state
             .unsaved_ends
             .extend(ended.into_iter().map(|session| session.token_sha256));
-        self.save(&mut state).or_else(|error| {
+        self.save(state).or_else(|error| {
             // Unwritable (a full disk, say) but removable: with no file, a
             // restart signs everyone out instead of bringing anyone back.
             self.remove_sessions_file().map_err(|_| error)?;
@@ -416,16 +517,26 @@ impl AuthManager {
         state.password_hash = Some(new_hash);
         state.sessions.clear();
         state.failures.clear();
-        let session = self.issue_session(&mut state)?;
+        let session = self.issue_session(&mut state, None)?;
         // The old sessions cannot return even if this write fails: the file
         // on disk belongs to the old password.
         self.save_signed_in(&mut state);
         Ok(session)
     }
 
-    fn issue_session(&self, state: &mut AuthState) -> Result<AuthSession, AuthError> {
+    fn issue_session(
+        &self,
+        state: &mut AuthState,
+        device: Option<String>,
+    ) -> Result<AuthSession, AuthError> {
         let now = (self.clock)();
-        let expires_at = Timestamp(now.0.saturating_add(self.session_lifetime_ms));
+        let lifetime = if device.is_some() {
+            DEVICE_LIFETIME_MS
+        } else {
+            self.session_lifetime_ms
+        };
+        let expires_at = Timestamp(now.0.saturating_add(lifetime));
+        let renewed_at = device.is_some().then_some(now);
         let token = random_hex_token()?;
         let id = random_hex_token()?[..16].to_string();
         state
@@ -436,6 +547,8 @@ impl AuthManager {
             token_sha256: token_hash(&token),
             created_at: now,
             expires_at,
+            device,
+            renewed_at,
         });
         keep_newest(&mut state.sessions);
         Ok(AuthSession { token, expires_at })
@@ -496,6 +609,27 @@ fn refund_attempt(state: &mut AuthState, client: &str, now: Timestamp) {
     if let Some(failure) = state.failures.get_mut(client) {
         failure.attempts = failure.attempts.saturating_sub(1);
     }
+}
+
+/// A device name, trimmed: 1–64 characters, none of them control characters.
+fn device_name(name: &str) -> Result<String, AuthError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(AuthError::InvalidDeviceName {
+            reason: "it is empty",
+        });
+    }
+    if name.chars().count() > MAX_DEVICE_NAME_CHARS {
+        return Err(AuthError::InvalidDeviceName {
+            reason: "it is longer than 64 characters",
+        });
+    }
+    if name.chars().any(char::is_control) {
+        return Err(AuthError::InvalidDeviceName {
+            reason: "it contains a control character",
+        });
+    }
+    Ok(name.to_string())
 }
 
 fn validate_password(password: &str) -> Result<(), AuthError> {
@@ -628,10 +762,11 @@ fn token_hash(token: &str) -> String {
         .collect()
 }
 
-/// Keep the newest [`MAX_SESSIONS`].
+/// Keep [`MAX_SESSIONS`]: the oldest browsers go first, so signing in many
+/// browsers never signs a device out.
 fn keep_newest(sessions: &mut Vec<BrowserSession>) {
     if sessions.len() > MAX_SESSIONS {
-        sessions.sort_by_key(|session| session.created_at.0);
+        sessions.sort_by_key(|session| (session.device.is_some(), session.created_at.0));
         let excess = sessions.len() - MAX_SESSIONS;
         sessions.drain(..excess);
     }
