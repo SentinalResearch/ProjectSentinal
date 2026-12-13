@@ -259,10 +259,13 @@ public struct AgentReportedState: Codable, Hashable, Sendable {
     }
 
     public init(status: String, detail: String? = nil, task: String? = nil, step: UInt32? = nil, steps: UInt32? = nil,
-                estimatedLeftSecs: UInt64? = nil, reportedAt: Timestamp) {
+                etaSecs: UInt64? = nil, taskStartedAt: Timestamp? = nil, estimatedLeftSecs: UInt64? = nil, reportedAt: Timestamp) {
         self.status = status; self.detail = detail; self.task = task; self.step = step; self.steps = steps
-        self.etaSecs = nil; self.taskStartedAt = nil; self.estimatedLeftSecs = estimatedLeftSecs; self.reportedAt = reportedAt
+        self.etaSecs = etaSecs; self.taskStartedAt = taskStartedAt; self.estimatedLeftSecs = estimatedLeftSecs; self.reportedAt = reportedAt
     }
+
+    /// Seconds left at `reportedAt`: Sentinal's estimate from the pace of steps, else the agent's own guess.
+    public var leftSecs: UInt64? { estimatedLeftSecs ?? etaSecs }
 }
 
 /// The closed, output-free facts of a projected Event, tagged by `category`.

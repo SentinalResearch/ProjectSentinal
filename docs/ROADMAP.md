@@ -424,7 +424,10 @@ needs each one. The PWA stays the supported phone client.
       Built without push (2026-12-13): one activity for the control on the lock screen and in the
       Dynamic Island (counts, the first three terminals by name and Machine, running timers, never
       output or the question), started and updated by the app, stale after 15 minutes away; a row
-      opens its terminal (`sentinal://session/<machine>/<id>`). Still open: APNs updates from the control
+      opens its terminal (`sentinal://session/<machine>/<id>`). Redrawn in the app's look (2026-12-13):
+      One terminal or a list of three (Settings), the Dynamic Island with a progress ring, light or dark
+      with Appearance; bars only for real progress (a reported percent, an agent's steps, or its estimate,
+      which the lock screen fills by itself). Still open: APNs updates from the control
 - [ ] TestFlight build and real-iPhone acceptance recorded
 
 **Demo:** with the phone locked, a `[y/N]` question on a worker shows as a

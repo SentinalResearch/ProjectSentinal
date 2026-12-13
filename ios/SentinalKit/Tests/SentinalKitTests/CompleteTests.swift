@@ -82,4 +82,40 @@ import Testing
             #expect(LiveSummary.session(from: try #require(URL(string: bad))) == nil, "\(bad)")
         }
     }
+
+    // MARK: Progress on the Live Activity
+
+    @Test func aBarOnlyForRealProgress() throws {
+        #expect(LiveProgress.make(percent: nil, agent: nil) == nil)              // a plain `sleep`: timer, no bar
+        let percent = try #require(LiveProgress.make(percent: 140, agent: nil))
+        #expect(percent.percent == 100 && percent.fraction == 1)
+
+        let agent = AgentReportedState(status: "WORKING", task: "migrate tests", step: 3, steps: 8,
+                                       estimatedLeftSecs: 600, reportedAt: 1_000_000)
+        let steps = try #require(LiveProgress.make(percent: nil, agent: agent))
+        #expect(steps.segmented && steps.fraction == 3.0 / 8 && steps.task == "migrate tests")
+        let span = try #require(steps.span)
+        #expect(span.upperBound.timeIntervalSince1970 == 1_600)                 // reported at + 10 minutes
+        #expect(span.lowerBound.timeIntervalSince1970 == 1_000)
+
+        let done = AgentReportedState(status: "DONE", step: 8, steps: 8, reportedAt: 5)
+        #expect(LiveProgress.make(percent: nil, agent: done) == nil)            // a finished agent adds nothing
+        // Only the agent's own guess (Sentinal's pace estimate needs two steps first): still a span.
+        let guess = AgentReportedState(status: "WORKING", step: 1, steps: 8, etaSecs: 720, taskStartedAt: 900_000, reportedAt: 1_000_000)
+        let guessed = try #require(LiveProgress.make(percent: nil, agent: guess)?.span)
+        #expect(guessed.lowerBound.timeIntervalSince1970 == 900 && guessed.upperBound.timeIntervalSince1970 == 1_720)
+        let many = AgentReportedState(status: "WORKING", step: 30, steps: 40, reportedAt: 5)
+        #expect(LiveProgress.make(percent: nil, agent: many)?.segmented == false)  // too many steps for segments
+    }
+
+    @Test func layoutAndAppearanceTravelAndOldContentStillReads() throws {
+        let summary = LiveSummary(waiting: 1, running: 2, cards: [], layout: .list)
+        var withLook = summary
+        withLook.appearance = "light"
+        let back = try JSONDecoder().decode(LiveSummary.self, from: JSONEncoder().encode(withLook))
+        #expect(back.layout == .list && back.appearance == "light")
+        // An activity started by the previous build has neither.
+        let old = try JSONDecoder().decode(LiveSummary.self, from: Data(#"{"waiting":0,"running":1,"cards":[]}"#.utf8))
+        #expect(old.layout == .focus && old.appearance == nil)
+    }
 }

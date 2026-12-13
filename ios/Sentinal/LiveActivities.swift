@@ -13,6 +13,22 @@ final class LiveActivities {
     static let staleAfter: TimeInterval = 15 * 60
     private var last: LiveSummary?
 
+    /// What the activity shows for the store, in the layout and appearance chosen in Settings;
+    /// only for a real control, never the demo.
+    static func summary(_ store: AppStore, layout: LiveLayout, appearance: Appearance) -> LiveSummary? {
+        guard store.mode == .live else { return nil }
+        return LiveSummary(overview: store.overview, layout: layout,
+                           appearance: appearance == .system ? nil : appearance.rawValue.lowercased())
+    }
+
+    static var savedLayout: LiveLayout {
+        UserDefaults.standard.string(forKey: "settings.liveLayout").flatMap(LiveLayout.init(rawValue:)) ?? .focus
+    }
+
+    static var savedAppearance: Appearance {
+        UserDefaults.standard.string(forKey: "settings.appearance").flatMap(Appearance.init(rawValue:)) ?? .system
+    }
+
     private var enabled: Bool { UserDefaults.standard.object(forKey: "settings.liveActivities") as? Bool ?? true }
 
     /// Brings the activity in line with `summary`; nil, off, or signed out ends it.

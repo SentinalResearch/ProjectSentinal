@@ -149,6 +149,7 @@ struct NotificationSettingsView: View {
     @Environment(PushNotifications.self) private var push
     @AppStorage("settings.notifications") private var notifications = true
     @AppStorage("settings.liveActivities") private var liveActivities = true
+    @AppStorage("settings.liveLayout") private var liveLayout: LiveLayout = .focus
     @AppStorage("settings.lockScreenAnswers") private var lockScreenAnswers = false
 
     var body: some View {
@@ -169,12 +170,21 @@ struct NotificationSettingsView: View {
             Section {
                 Toggle("Live Activity", isOn: $liveActivities).ruled()
                     .onChange(of: liveActivities) { _, _ in
-                        LiveActivities.shared.show(store.mode == .live ? LiveSummary(overview: store.overview) : nil, control: store.controlHost)
+                        LiveActivities.shared.show(LiveActivities.summary(store, layout: liveLayout, appearance: LiveActivities.savedAppearance),
+                                                   control: store.controlHost)
                     }
+                if liveActivities {
+                    Picker("Lock screen", selection: $liveLayout) {
+                        Text("One terminal").tag(LiveLayout.focus)
+                        Text("List of three").tag(LiveLayout.list)
+                    }
+                    .pickerStyle(.menu)
+                    .ruled()
+                }
             } header: {
                 SectionHead(title: "Lock screen").sectionHeadInsets()
             } footer: {
-                SettingsFootnote("While terminals wait for you or run, the lock screen and the Dynamic Island show how many and the first three, by name, never their output. Sentinal updates it while the app is open; after 15 minutes away it says it is not current, and the running times keep counting.")
+                SettingsFootnote("While terminals wait for you or run, the lock screen and the Dynamic Island show how many, and one terminal large or the first three, by name, never their output. A bar shows only when a terminal reports how far it has got: a percent, or an AI agent's steps. It follows Appearance. Sentinal updates it while the app is open; after 15 minutes away it says it is not current, and the running times keep counting.")
             }
         }
         .settingsList()

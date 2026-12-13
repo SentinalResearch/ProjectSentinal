@@ -29,6 +29,7 @@ struct RootView: View {
     @State private var tab: AppTab = .overview
     @State private var overviewPath = NavigationPath(RootView.launchPath())
     @AppStorage("settings.appearance") private var appearance: Appearance = .system
+    @AppStorage("settings.liveLayout") private var liveLayout: LiveLayout = .focus
 
     var body: some View {
         Group {
@@ -50,7 +51,7 @@ struct RootView: View {
 
     /// What the Live Activity shows; only for a real control, never the demo.
     private var liveSummary: LiveSummary? {
-        store.mode == .live ? LiveSummary(overview: store.overview) : nil
+        LiveActivities.summary(store, layout: liveLayout, appearance: appearance)
     }
 
     /// Set on the windows, not with `preferredColorScheme`, so going back to System follows iOS again.

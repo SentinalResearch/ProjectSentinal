@@ -1,6 +1,6 @@
 // Three taps on the `/.` on the Overview: the logo cuts itself in, then the
 // small print — project, version, build, and where this app is connected.
-// One tap does nothing. Always dark, like the terminal; any tap closes it.
+// One tap does nothing. Light or dark with the app's Appearance; any tap closes it.
 // With Reduce Motion it fades straight to the last frame.
 
 import SwiftUI
@@ -12,6 +12,7 @@ struct AboutSplash: View {
     let close: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     @State private var start = Date()
     @State private var shown = false
 
@@ -19,16 +20,15 @@ struct AboutSplash: View {
         TimelineView(.animation(paused: reduceMotion)) { timeline in
             let t = reduceMotion ? 10 : timeline.date.timeIntervalSince(start)
             Canvas { context, size in
-                CutAnimation.draw(&context, size: size, t: t, lines: lines)
+                CutAnimation.draw(&context, size: size, t: t, lines: lines, dark: scheme == .dark)
             }
         }
-        .background(CutAnimation.ground)
+        .background(CutAnimation.Ink(dark: scheme == .dark).ground)
         .ignoresSafeArea()
         .opacity(reduceMotion && !shown ? 0 : 1)
         .contentShape(Rectangle())
         .onTapGesture(perform: close)
         .statusBarHidden()
-        .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel((["Sentinal Research"] + lines).joined(separator: ". "))
         .accessibilityAddTraits(.isButton)
@@ -68,13 +68,21 @@ struct AboutSplash: View {
 /// The Cut: the slash draws itself in place, a faint hairline at its angle sweeps right and
 /// reveals the name, the blue dot sets as the full stop, then the small print fades up.
 enum CutAnimation {
-    static let ground = Color(red: 0.039, green: 0.039, blue: 0.039)
-    private static let ink = Color(red: 0.949, green: 0.949, blue: 0.941)
-    private static let grey = Color(red: 0.651, green: 0.651, blue: 0.635)
-    private static let quiet = Color(red: 0.541, green: 0.541, blue: 0.525)
-    private static let faint = Color(red: 0.369, green: 0.369, blue: 0.353)
-    private static let rule = Color(red: 0.149, green: 0.149, blue: 0.149)
-    private static let blue = Color(red: 0.239, green: 0.353, blue: 0.996)
+    /// The app's colours (Theme.swift), for the appearance the app is in.
+    struct Ink {
+        let dark: Bool
+        private func c(_ d: UInt32, _ l: UInt32) -> Color {
+            let v = dark ? d : l
+            return Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+        }
+        var ground: Color { c(0x0A0A0A, 0xF7F6F2) }
+        var ink: Color { c(0xF2F2F0, 0x0A0A0A) }
+        var grey: Color { c(0xA6A6A2, 0x4A4A46) }
+        var quiet: Color { c(0x8A8A86, 0x5E5E5A) }
+        var faint: Color { c(0x5E5E5A, 0x8A8984) }
+        var rule: Color { c(0x262626, 0xD9D8D2) }
+        var blue: Color { c(0x3D5AFE, 0x2A44E0) }
+    }
 
     private static func clamp(_ x: Double) -> Double { min(1, max(0, x)) }
     private static func out4(_ x: Double) -> Double { 1 - pow(1 - clamp(x), 4) }
@@ -89,7 +97,9 @@ enum CutAnimation {
     }
     private static func mix(_ a: Double, _ b: Double, _ k: Double) -> Double { a + (b - a) * k }
 
-    static func draw(_ ctx: inout GraphicsContext, size: CGSize, t: Double, lines: [String]) {
+    static func draw(_ ctx: inout GraphicsContext, size: CGSize, t: Double, lines: [String], dark: Bool) {
+        let palette = Ink(dark: dark)
+        let ink = palette.ink, grey = palette.grey, quiet = palette.quiet, faint = palette.faint, rule = palette.rule, blue = palette.blue
         let s = min(size.width / 250, 1.6)
         let u = 1.15 * s, fontSize = 19 * s, gap = 9 * s
         let baseline = size.height * 0.47

@@ -36,6 +36,8 @@ public struct SessionRow: Hashable, Sendable, Identifiable {
     public var agent: String? = nil
     /// The agent says it is blocked, or waits on the owner.
     public var agentNeedsYou = false
+    /// How far it has got, when it says (the Live Activity's bars).
+    public var progress: LiveProgress? = nil
 
     public var id: SessionKey { key }
 
@@ -161,7 +163,8 @@ public struct OverviewModel: Sendable {
                    canSendInput: session.capabilities.canSendInput, prompt: prompt,
                    percent: percent(session, events: machine.events), exitCode: session.exitCode,
                    startedAt: session.processStartedAt ?? session.createdAt, command: session.currentCommandLabel,
-                   agent: AgentLine.text(session), agentNeedsYou: AgentLine.needsYou(session))
+                   agent: AgentLine.text(session), agentNeedsYou: AgentLine.needsYou(session),
+                   progress: LiveProgress.make(percent: percent(session, events: machine.events), agent: session.agentState))
     }
 
     static func load(_ machine: ControlProjectedMachine, online: Bool) -> String {
@@ -196,7 +199,7 @@ public enum AgentLine {
             if let step = state.step { parts.append(state.steps.map { "step \(step) of \($0)" } ?? "step \(step)") }
             if let task = state.task, !task.isEmpty { parts.append(task) }
             if state.status == "BLOCKED" || state.status == "WAITING", let detail = state.detail, !detail.isEmpty { parts.append(detail) }
-            if let left = state.estimatedLeftSecs, state.status == "WORKING" { parts.append("about \(duration(left)) left") }
+            if let left = state.leftSecs, state.status == "WORKING" { parts.append("about \(duration(left)) left") }
             return parts.joined(separator: " · ")
         }
         guard let agent = session.codingAgent else { return nil }
