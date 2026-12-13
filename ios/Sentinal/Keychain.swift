@@ -10,6 +10,8 @@ struct Credentials: Codable, Equatable {
     let token: String
     /// Unix milliseconds, from the control.
     let expiresAt: Int64
+    /// This iPhone's entry in the control's list of signed-in apps, when known.
+    var deviceId: String?
 
     var expired: Bool { Double(expiresAt) / 1000 <= Date().timeIntervalSince1970 }
 
@@ -19,7 +21,7 @@ struct Credentials: Codable, Equatable {
     }
 
     func until(_ expiresAt: Int64) -> Credentials {
-        Credentials(base: base, token: token, expiresAt: expiresAt)
+        Credentials(base: base, token: token, expiresAt: expiresAt, deviceId: deviceId)
     }
 }
 

@@ -354,6 +354,7 @@ struct SettingsView: View {
     @Environment(AppStore.self) private var store
     @Environment(PushNotifications.self) private var push
     @State private var confirmingSignOut = false
+    @State private var leaving: DeviceSignIn?
     @AppStorage("settings.notifications") private var notifications = true
     @AppStorage("settings.liveActivities") private var liveActivities = true
     @AppStorage("settings.lockScreenAnswers") private var lockScreenAnswers = false
@@ -409,6 +410,42 @@ struct SettingsView: View {
             } message: {
                 Text("This iPhone will need the owner password again.")
             }
+            if store.mode == .live, let devices = store.devices {
+                Section {
+                    ForEach(devices) { device in
+                        HStack(alignment: .firstTextBaseline) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 8) {
+                                    Text(device.name)
+                                    if device.id == store.credentials?.deviceId {
+                                        Text("This iPhone").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                                    }
+                                }
+                                Text("Last used \(Self.day(device.lastActiveAt)) · until \(Self.day(device.expiresAt))")
+                                    .font(.footnote).foregroundStyle(Theme.text3)
+                            }
+                            Spacer()
+                            Button("Sign out", role: .destructive) { leaving = device }
+                                .buttonStyle(.borderless).font(.subheadline)
+                        }
+                        .ruled()
+                    }
+                } header: {
+                    SectionHead(title: "Signed-in apps", value: "\(devices.count)").sectionHeadInsets()
+                } footer: {
+                    Text("Apps signed in to this control. Each stays signed in 30 days from its last use. Browsers aren't listed here.")
+                        .font(.footnote).foregroundStyle(Theme.text3).padding(.horizontal, Theme.margin).padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading).background(Theme.ground).listRowInsets(EdgeInsets())
+                }
+                .confirmationDialog("Sign out \(leaving?.name ?? "")?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
+                                    titleVisibility: .visible, presenting: leaving) { device in
+                    Button("Sign out", role: .destructive) { Task { await store.signOutDevice(device) } }
+                } message: { device in
+                    Text(device.id == store.credentials?.deviceId
+                         ? "This iPhone will need the owner password again."
+                         : "That app will need the owner password again.")
+                }
+            }
             Section {
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—").ruled()
             } header: {
@@ -421,10 +458,16 @@ struct SettingsView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.ground)
         .navigationTitle("Settings")
+        .task { await store.loadDevices() }
+        .refreshable { await store.loadDevices() }
     }
 }
 
 extension SettingsView {
+    static func day(_ ms: Int64) -> String {
+        Date(timeIntervalSince1970: TimeInterval(ms) / 1000).formatted(date: .abbreviated, time: .omitted)
+    }
+
     var pushStatus: String {
         switch push.status {
         case .off: "Off"

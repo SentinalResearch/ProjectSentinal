@@ -29,6 +29,8 @@ final class AppStore {
     private(set) var banner: String?
     /// Counts answers and interrupts, so the view can play a haptic.
     private(set) var feedbackTick = 0
+    /// The owner's signed-in apps, newest first; nil until loaded or from an older control.
+    private(set) var devices: [DeviceSignIn]?
     /// A terminal a tapped notification asked to open; the root view shows it and clears this.
     var openRequest: SessionKey?
     /// Told when a sign-in ends, with the one that ended (notifications take this iPhone off the control's list).
@@ -123,8 +125,12 @@ final class AppStore {
         // A named device stays signed in 30 days from its last use, not 24 hours.
         let device = UIDevice.current
         let name = DeviceName.make(device.name, fallback: device.model)
-        let session = try await ControlClient(base: base).login(password: password, deviceName: name)
-        let saved = Credentials(base: base, token: session.token, expiresAt: session.expiresAt)
+        let client = ControlClient(base: base)
+        let session = try await client.login(password: password, deviceName: name)
+        // Which entry in the list of signed-in apps is this iPhone: the one that ends when this sign-in does.
+        let list = try? await client.devices(token: session.token)
+        let mine = list.flatMap { DeviceSignIn.made(by: session, in: $0) }
+        let saved = Credentials(base: base, token: session.token, expiresAt: session.expiresAt, deviceId: mine?.id)
         try Keychain.save(saved)
         UserDefaults.standard.set(false, forKey: "useDemo")
         UserDefaults.standard.set(base.absoluteString, forKey: "lastControl")
@@ -193,7 +199,7 @@ final class AppStore {
         let empty = ControlProjectionSnapshot(viewRevision: 0, generatedAt: 0, machines: [])
         baseSnapshot = empty
         snapshot = empty
-        prompts = [:]; hidden = []; asked = [:]; promptEvents = [:]
+        prompts = [:]; hidden = []; asked = [:]; promptEvents = [:]; devices = nil
         link = .connecting
     }
 
@@ -424,6 +430,38 @@ final class AppStore {
         } catch SentinalError.http(404, _) {
             return try await client.prompt(machineId: key.machineId, controlMachineId: control, sessionId: key.sessionId,
                                            eventId: eventId, token: token)
+        }
+    }
+
+    // MARK: Signed-in apps
+
+    /// Loads the owner's signed-in apps (Settings).
+    func loadDevices() async {
+        guard mode == .live, let credentials else { return }
+        do {
+            let list = try await ControlClient(base: credentials.base).devices(token: credentials.token)
+            guard mode == .live, self.credentials == credentials else { return }
+            devices = list
+        } catch SentinalError.signedOut {
+            endSignIn("Your sign-in ended. Sign in again.")
+        } catch {}
+    }
+
+    /// Signs one app out at the control. Signing this iPhone out returns to the connect screen.
+    func signOutDevice(_ device: DeviceSignIn) async {
+        guard mode == .live, let credentials else { return }
+        if device.id == credentials.deviceId {
+            signOut()
+            return
+        }
+        do {
+            try await ControlClient(base: credentials.base).revokeDevice(id: device.id, token: credentials.token)
+            say("Signed out \(device.name)")
+            await loadDevices()
+        } catch SentinalError.signedOut {
+            endSignIn("Your sign-in ended. Sign in again.")
+        } catch {
+            say("Not signed out: \((error as? LocalizedError)?.errorDescription ?? "the connection failed")")
         }
     }
 

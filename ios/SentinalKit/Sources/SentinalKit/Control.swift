@@ -455,3 +455,55 @@ extension ControlClient {
         }
     }
 }
+
+/// One signed-in app (`DeviceSignIn`): its name, when it signed in, was last used, and ends.
+public struct DeviceSignIn: Decodable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let createdAt: Timestamp
+    public let lastActiveAt: Timestamp
+    public let expiresAt: Timestamp
+
+    enum CodingKeys: String, CodingKey {
+        case id, name
+        case createdAt = "created_at", lastActiveAt = "last_active_at", expiresAt = "expires_at"
+    }
+
+    public init(id: String, name: String, createdAt: Timestamp, lastActiveAt: Timestamp, expiresAt: Timestamp) {
+        self.id = id; self.name = name; self.createdAt = createdAt; self.lastActiveAt = lastActiveAt; self.expiresAt = expiresAt
+    }
+}
+
+extension DeviceSignIn {
+    /// The sign-in a login just made: the one whose end is the session's. Nil when none or several match.
+    public static func made(by session: AuthSession, in devices: [DeviceSignIn]) -> DeviceSignIn? {
+        let matches = devices.filter { $0.expiresAt == session.expiresAt }
+        return matches.count == 1 ? matches[0] : nil
+    }
+}
+
+extension ControlClient {
+    /// The owner's signed-in apps, newest first (`GET /api/v1/auth/devices`). Nil from a control without device sign-ins.
+    public func devices(token: String) async throws -> [DeviceSignIn]? {
+        struct List: Decodable { let devices: [DeviceSignIn] }
+        let (data, response) = try await send(authorized("api/v1/auth/devices", token: token))
+        switch response.statusCode {
+        case 200: return try JSONDecoder().decode(List.self, from: data).devices
+        case 401: throw SentinalError.signedOut
+        case 404, 405: return nil
+        default: throw SentinalError.http(response.statusCode, path: "/api/v1/auth/devices")
+        }
+    }
+
+    /// Signs one app out (`POST /api/v1/auth/devices/{id}/revoke`).
+    public func revokeDevice(id: String, token: String) async throws {
+        var request = authorized("api/v1/auth/devices/\(Self.safePathSegment(id))/revoke", token: token)
+        request.httpMethod = "POST"
+        let (_, response) = try await send(request)
+        switch response.statusCode {
+        case 200, 204, 404: return
+        case 401: throw SentinalError.signedOut
+        default: throw SentinalError.http(response.statusCode, path: "/api/v1/auth/devices")
+        }
+    }
+}

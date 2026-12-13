@@ -280,3 +280,22 @@ import Testing
         #expect(OpenQuestions.events(in: snapshot) == [SessionKey(machineId: "mac-mini", sessionId: 7): 0])
     }
 }
+
+@Suite struct DeviceListTests {
+    @Test func theSignedInAppsDecode() throws {
+        let fixture = try Fixture.json("device_sign_ins.json")
+        let devices = try Fixture.decode([DeviceSignIn].self, from: try #require(fixture["devices"]))
+        #expect(devices == [DeviceSignIn(id: "3f9a1c2b7d4e5f60", name: "Owner's iPhone", createdAt: 1790000000000,
+                                         lastActiveAt: 1792592000000, expiresAt: 1795184000000)])
+    }
+
+    @Test func aLoginFindsItsOwnSignIn() {
+        let mine = DeviceSignIn(id: "a", name: "iPhone", createdAt: 1, lastActiveAt: 1, expiresAt: 500)
+        let other = DeviceSignIn(id: "b", name: "iPad", createdAt: 1, lastActiveAt: 1, expiresAt: 400)
+        let session = AuthSession(token: "t", expiresAt: 500)
+        #expect(DeviceSignIn.made(by: session, in: [other, mine]) == mine)
+        #expect(DeviceSignIn.made(by: session, in: [other]) == nil)
+        let twin = DeviceSignIn(id: "c", name: "iPhone", createdAt: 1, lastActiveAt: 1, expiresAt: 500)
+        #expect(DeviceSignIn.made(by: session, in: [mine, twin]) == nil)
+    }
+}
