@@ -64,6 +64,7 @@ struct RootView: View {
         .sensoryFeedback(.success, trigger: store.feedbackTick)
         .onChange(of: store.mode) { _, _ in overviewPath = NavigationPath(); push.sync() }
         .onChange(of: store.credentials?.base) { _, _ in overviewPath = NavigationPath(); push.sync() }
+        .onAppear { push.sync() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { push.sync() } }
         .onChange(of: store.openRequest, initial: true) { _, key in
             guard let key else { return }
