@@ -22,9 +22,10 @@ import Testing
     }
 
     @Test func aDeviceSignInAddsItsName() throws {
-        // As crates/protocol/tests/fixtures/auth_login_device_request.json (on dev).
-        let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(AuthLoginRequest(password: "pw", deviceName: "Owner's iPhone"))) as? [String: String]
-        #expect(body == ["password": "pw", "device_name": "Owner's iPhone"])
+        let fixture = try Fixture.json("auth_login_device_request.json")
+        let request = AuthLoginRequest(password: try #require(fixture["password"] as? String), deviceName: try #require(fixture["device_name"] as? String))
+        let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: String]
+        #expect(body == fixture as? [String: String])
         let plain = try JSONSerialization.jsonObject(with: JSONEncoder().encode(AuthLoginRequest(password: "pw"))) as? [String: String]
         #expect(plain == ["password": "pw"])
     }
