@@ -411,6 +411,7 @@ needs each one. The PWA stays the supported phone client.
 - [x] Hiding a finished terminal hides it on its Machine (`DISMISS_SESSION`), and Terminals → Hidden restores it (`RESTORE_SESSION`); deleting stays in the web app
 - [x] Compose-line suggestions from the Machine's own history (`COMPLETE`, 5.A): up to three over the terminal, a tap fills the line and never sends; failed ones only when asked (Settings → Terminal)
 - [x] Light appearance (System / Light / Dark in Settings) from the web app's light tokens; the terminal stays dark in both
+- [x] Three taps on the `/.` open the About screen: the logo cuts in, then project, version, build (commit and date stamped at build time), control and device in small type; one tap does nothing
 - [x] Settings in groups: account, This iPhone (Appearance, Terminal, Notifications), Control (Machines, Signed-in apps), About
 - [x] Terminal rows and the Session page show what an AI agent reports (step N of M, task, blocked detail, time left) or what Sentinal detected; Terminals filters to AI agents only
 - [ ] Device credential paired by approval in the PWA (option B), listed and removable

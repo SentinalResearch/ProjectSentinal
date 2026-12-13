@@ -12,6 +12,17 @@ struct OverviewView: View {
     var openInbox: () -> Void = {}
     /// nil is All; otherwise one Machine's id. Everything below follows it.
     @State private var selection: String?
+    /// Three taps on the `/.` open the About screen; one does nothing.
+    @State private var showingAbout = false
+
+    /// The About screen opens and closes without the sheet's slide: it starts on black.
+    private static var instant: Transaction {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        return transaction
+    }
+
+    private func openAbout() { withTransaction(Self.instant) { showingAbout = true } }
 
     var body: some View {
         let allModel = store.overview
@@ -114,10 +125,22 @@ struct OverviewView: View {
         .navigationTitle("Overview")
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) { Mark(size: 20) }
+            ToolbarItem(placement: .topBarLeading) {
+                Mark(size: 20)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 3) { openAbout() }
+                    .accessibilityAction(named: "About Sentinal") { openAbout() }
+            }
+            .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Inbox", systemImage: "bell", action: openInbox)
                     .badge(allModel.needs.count)
+            }
+        }
+        .fullScreenCover(isPresented: $showingAbout) {
+            AboutSplash(lines: AboutSplash.lines(control: store.mode == .live ? store.controlHost : nil)) {
+                withTransaction(Self.instant) { showingAbout = false }
             }
         }
         .animation(.snappy(duration: 0.35), value: selection)
