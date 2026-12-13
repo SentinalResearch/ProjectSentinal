@@ -159,7 +159,7 @@ private struct LockScreen: View {
             case .list: Overview(summary: summary, control: control, stale: stale, pal: pal)
             }
         }
-        .padding(.horizontal, 18).padding(.vertical, 15)
+        .padding(.horizontal, 18).padding(.vertical, summary.layout == .list ? 11 : 15)
         .environment(\.colorScheme, pal.dark ? .dark : .light)
     }
 }
@@ -173,14 +173,14 @@ private struct Overview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .lastTextBaseline, spacing: 8) {
+            HStack(alignment: .lastTextBaseline, spacing: 6) {
                 Text("\(summary.waiting > 0 ? summary.waiting : summary.running)")
-                    .font(.system(size: 40, weight: .ultraLight)).monospacedDigit()
+                    .font(.system(size: 28, weight: .ultraLight)).monospacedDigit()
                     .contentTransition(.numericText())
                 if summary.waiting > 0 {
-                    Text("needs \(Text("you.").foregroundStyle(pal.accent))").font(.system(size: 18, weight: .light))
+                    Text("needs \(Text("you.").foregroundStyle(pal.accent))").font(.system(size: 15, weight: .light))
                 } else {
-                    Text("running.").font(.system(size: 18, weight: .light))
+                    Text("running.").font(.system(size: 15, weight: .light))
                 }
                 Spacer(minLength: 6)
                 Text(summary.waiting > 0 && summary.running > 0 ? "\(summary.running) running" : (stale ? "Not current" : control))
@@ -188,7 +188,7 @@ private struct Overview: View {
                     .foregroundStyle(pal.quiet).lineLimit(1)
             }
             .foregroundStyle(pal.ink)
-            Rectangle().fill(pal.ink).frame(height: 1.5).padding(.top, 6).padding(.bottom, 2)
+            Rectangle().fill(pal.ink).frame(height: 1.5).padding(.top, 3)
             ForEach(Array(summary.cards.enumerated()), id: \.element.id) { index, card in
                 if index > 0 { Rectangle().fill(pal.hairline).frame(height: 0.5) }
                 Link(destination: card.link ?? URL(string: "sentinal://")!) { Row(card: card, pal: pal) }
@@ -250,21 +250,20 @@ private struct Focus: View {
     }
 }
 
-/// One terminal in the list: ring, name, Machine, and how far it has got.
+/// One terminal in the list, on one line: ring, name, Machine, how far it has got; a slim bar under it.
+/// The lock screen gives an activity about 160 points, so three rows must fit with the header.
 private struct Row: View {
     let card: LiveCard
     let pal: Pal
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 10) {
-                Ring(state: card.sessionState, pal: pal, size: 16)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(card.name).font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(pal.ink).lineLimit(1)
-                    Text([card.machine, card.progress?.task].compactMap { $0 }.joined(separator: " · "))
-                        .font(.caption2).foregroundStyle(pal.quiet).lineLimit(1)
-                }
-                Spacer(minLength: 6)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Ring(state: card.sessionState, pal: pal, size: 13).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+                Text(card.name).font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(pal.ink)
+                    .lineLimit(1).layoutPriority(1)
+                Text(card.machine).font(.caption2).foregroundStyle(pal.quiet).lineLimit(1)
+                Spacer(minLength: 4)
                 if card.sessionState == .running {
                     SmallValue(card: card, pal: pal)
                 } else {
@@ -272,14 +271,22 @@ private struct Row: View {
                 }
             }
             if card.sessionState == .running, let progress = card.progress, progress.fraction != nil || progress.span != nil {
-                Bar(progress: progress, pal: pal, height: 3).padding(.leading, 26)
+                Bar(progress: progress, pal: pal, height: 2.5).padding(.leading, 21)
             }
         }
-        .padding(.vertical, 7)
+        .padding(.vertical, 6)
     }
 }
 
 // MARK: - Pieces
+
+extension LiveCard {
+    /// The agent's task, unless it only repeats the terminal's name.
+    var task: String? {
+        guard let task = progress?.task, task.caseInsensitiveCompare(name) != .orderedSame else { return nil }
+        return task
+    }
+}
 
 /// The percent, steps, time left, or time running, as large thin digits.
 private struct BigValue: View {
@@ -299,7 +306,7 @@ private struct BigValue: View {
                     Text("\(step)").contentTransition(.numericText(value: Double(step)))
                     Text("/\(steps)").font(.system(size: size * 0.42, weight: .light)).foregroundStyle(pal.quiet)
                 }
-            } else if let span = card.progress?.span {
+            } else if let span = card.progress?.span, span.upperBound > Date() {
                 Text(timerInterval: Date()...span.upperBound, countsDown: true)
             } else {
                 Text(SentinalLiveActivity.date(card.startedAt), style: .timer)
@@ -321,7 +328,7 @@ private struct SmallValue: View {
                 Text("\(percent)%").contentTransition(.numericText(value: Double(percent)))
             } else if let step = card.progress?.step, let steps = card.progress?.steps {
                 Text("step \(step) of \(steps)")
-            } else if let span = card.progress?.span {
+            } else if let span = card.progress?.span, span.upperBound > Date() {
                 Text(timerInterval: Date()...span.upperBound, countsDown: true)
             } else {
                 Text(SentinalLiveActivity.date(card.startedAt), style: .timer)
@@ -341,7 +348,9 @@ private struct Detail: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 1) {
-            if let span = card.progress?.span, card.progress?.percent != nil || card.progress?.step != nil {
+            if let span = card.progress?.span, span.upperBound <= Date() {
+                Text("past its estimate").foregroundStyle(pal.grey)
+            } else if let span = card.progress?.span, card.progress?.percent != nil || card.progress?.step != nil {
                 Text("\(Text(timerInterval: Date()...span.upperBound, countsDown: true)) left").monospacedDigit()
                     .foregroundStyle(pal.grey)
             } else if card.progress?.span != nil {
@@ -349,7 +358,7 @@ private struct Detail: View {
             } else if card.progress == nil {
                 Text("running").foregroundStyle(pal.grey)
             }
-            if let task = card.progress?.task {
+            if let task = card.task {
                 Text(task).foregroundStyle(pal.quiet).lineLimit(1)
             } else if let step = card.progress?.step, let steps = card.progress?.steps, card.progress?.percent != nil {
                 Text("step \(step) of \(steps)").foregroundStyle(pal.quiet)
