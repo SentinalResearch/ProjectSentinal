@@ -14,6 +14,10 @@ pub enum ProtocolError {
         to: SessionState,
     },
 
+    /// An `ANSWER_PROMPT` request is malformed.
+    #[error("invalid answer: {0}")]
+    InvalidAnswer(&'static str),
+
     /// `finish` was called on a command that already has an exit code.
     #[error("command {0:?} is already finished")]
     CommandAlreadyFinished(CommandId),

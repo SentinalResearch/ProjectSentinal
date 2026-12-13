@@ -5,9 +5,10 @@
 use protocol::{
     link::LinkHeartbeatResponse,
     notification::{
-        NotificationFacts, NotificationIntent, NotificationIntentAcknowledgement,
-        NotificationIntentBatch, PushProviderMode, PushProviderModeRequest, PushPublicKey,
-        PushSubscriptionInfo, PushSubscriptionList, PushSubscriptionRequest,
+        ApnsDeviceRequest, NotificationFacts, NotificationIntent,
+        NotificationIntentAcknowledgement, NotificationIntentBatch, PushProvider, PushProviderMode,
+        PushProviderModeRequest, PushPublicKey, PushSubscriptionInfo, PushSubscriptionList,
+        PushSubscriptionRequest,
     },
     MachineId, SessionId, Timestamp,
 };
@@ -32,6 +33,52 @@ fn native_push_http_contract_round_trips() {
     round_trip::<PushProviderModeRequest>(&value["provider_mode_request"]);
     round_trip::<PushSubscriptionRequest>(&value["subscription_request"]);
     round_trip::<PushSubscriptionList>(&value["subscription_list"]);
+    round_trip::<ApnsDeviceRequest>(&value["apns_device_request"]);
+}
+
+#[test]
+fn a_device_listed_by_an_older_control_is_a_browser() {
+    let info: PushSubscriptionInfo = serde_json::from_value(serde_json::json!({
+        "subscription_id": "ps_c1e83d0f5f1e4c66",
+        "device_label": "Laptop",
+        "state": "ACTIVE",
+        "created_at": 1,
+        "updated_at": 1,
+        "last_success_at": null,
+        "expiration_time": null
+    }))
+    .unwrap();
+    assert_eq!(info.provider, PushProvider::WebPush);
+}
+
+#[test]
+fn an_apns_device_token_must_be_hex_of_a_sensible_length() {
+    let request = |token: &str, label: &str| ApnsDeviceRequest {
+        device_label: label.into(),
+        device_token: token.into(),
+    };
+    let token = "740f4707bebcf74f9b7c25d48e3358945f6aa01da5ddb387462c7eaf61bb78ad";
+    assert!(request(token, "iPhone").validate().is_ok());
+    assert!(request(&token.to_uppercase(), "iPhone").validate().is_ok());
+    assert_eq!(
+        request(&token.to_uppercase(), "iPhone").normalized_token(),
+        token
+    );
+    for bad in [
+        "",
+        "abc",
+        &token[1..],
+        &format!("{token}zz"),
+        &"a".repeat(202),
+        &format!("{}/x", &token[2..]),
+    ] {
+        assert!(request(bad, "iPhone").validate().is_err(), "{bad:?}");
+    }
+    assert!(request(token, "").validate().is_err());
+    assert!(request(token, "bad\u{7}label").validate().is_err());
+    assert!(request(token, &"x".repeat(49)).validate().is_err());
+    // The token is a device secret: Debug never shows it.
+    assert!(!format!("{:?}", request(token, "iPhone")).contains(token));
 }
 
 #[test]

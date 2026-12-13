@@ -94,6 +94,16 @@
   {
     "version": 1,
     "payload": {
+      "type": "ANSWER_PROMPT",
+      "session_id": 128,
+      "event_id": 813,
+      "text": "y",
+      "submit": true
+    }
+  },
+  {
+    "version": 1,
+    "payload": {
       "type": "DETACH",
       "session_id": 128
     }

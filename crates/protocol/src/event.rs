@@ -385,3 +385,68 @@ pub fn prompt_keys_allowed(keys: &str) -> bool {
         _ => false,
     }
 }
+
+/// Longest question text [`SessionPrompt`] carries, in bytes.
+pub const MAX_SESSION_PROMPT_BYTES: usize = 2_048;
+
+/// The kind of question a Session is waiting on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PromptKind {
+    /// Answered by typing a line, such as `y` for `[y/N]`.
+    Line,
+    /// Answered by choosing one of `options`.
+    Menu,
+}
+
+/// The question a Session is waiting on now
+/// (`GET /api/v1/sessions/{id}/prompt`), for a client that cannot attach,
+/// such as a notification extension. Answer it with `ANSWER_PROMPT` and
+/// `event_id`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct SessionPrompt {
+    /// The `WAITING_FOR_INPUT` Event that asked.
+    pub event_id: EventId,
+    /// Line or menu.
+    pub kind: PromptKind,
+    /// The question as the terminal showed it: at most
+    /// [`MAX_SESSION_PROMPT_BYTES`] bytes, control characters removed.
+    /// Untrusted program output: show it as plain text.
+    pub prompt: Option<String>,
+    /// The menu's answers; empty for a line question.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<PromptOption>,
+}
+
+impl SessionPrompt {
+    /// The prompt for Event `event_id`, with its text made safe to show.
+    pub fn new(event_id: EventId, prompt: Option<&str>, options: Vec<PromptOption>) -> Self {
+        let prompt = prompt
+            .map(|text| {
+                let mut clean = String::new();
+                for character in text.chars().filter(|character| !character.is_control()) {
+                    if clean.len() + character.len_utf8() > MAX_SESSION_PROMPT_BYTES {
+                        break;
+                    }
+                    clean.push(character);
+                }
+                clean
+            })
+            .filter(|text| !text.trim().is_empty());
+        let kind = if options.is_empty() {
+            PromptKind::Line
+        } else {
+            PromptKind::Menu
+        };
+        Self {
+            event_id,
+            kind,
+            prompt,
+            options,
+        }
+    }
+}

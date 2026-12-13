@@ -115,13 +115,22 @@ export type ClientRequest =
      */
     session_id: SessionId;
     /**
-     * The `WAITING_FOR_INPUT` Event that showed the menu.
+     * The `WAITING_FOR_INPUT` Event that asked.
      */
     event_id: EventId;
     /**
      * 0-based place of the chosen answer in that Event's `options`.
      */
-    option: number;
+    option?: number | null;
+    /**
+     * The answer to a line question, at most
+     * [`MAX_ANSWER_TEXT_BYTES`] bytes and no control characters.
+     */
+    text?: string | null;
+    /**
+     * Press Enter after `text`.
+     */
+    submit?: boolean;
   }
   | {
     "type": "DETACH";

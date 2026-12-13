@@ -584,6 +584,77 @@ pub enum PushSubscriptionState {
     Error,
 }
 
+/// Which push service reaches one owner device.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PushProvider {
+    /// A browser's RFC 8030 Web Push subscription.
+    #[default]
+    WebPush,
+    /// The Sentinal iPhone app, through Apple Push Notification service.
+    Apns,
+}
+
+/// Shortest APNs device token accepted, in hex digits (32 bytes today).
+pub const MIN_APNS_DEVICE_TOKEN_HEX: usize = 64;
+/// Longest APNs device token accepted, in hex digits (Apple allows them to grow).
+pub const MAX_APNS_DEVICE_TOKEN_HEX: usize = 200;
+
+/// The iPhone app registers its APNs device token with the control.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct ApnsDeviceRequest {
+    /// Owner-visible device label.
+    pub device_label: String,
+    /// The hex device token iOS gave the app; a device secret.
+    pub device_token: String,
+}
+
+impl fmt::Debug for ApnsDeviceRequest {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ApnsDeviceRequest")
+            .field("device_label", &self.device_label)
+            .field("device_token", &"[redacted]")
+            .finish()
+    }
+}
+
+impl ApnsDeviceRequest {
+    /// Validate the label and the token's shape.
+    pub fn validate(&self) -> Result<(), ProtocolError> {
+        validate_safe_text(
+            "device_label",
+            &self.device_label,
+            MAX_PUSH_DEVICE_LABEL_BYTES,
+            false,
+        )?;
+        if self.device_label.chars().count() > 48 {
+            return invalid("device_label", "must contain at most 48 characters");
+        }
+        let token = &self.device_token;
+        if token.len() < MIN_APNS_DEVICE_TOKEN_HEX
+            || token.len() > MAX_APNS_DEVICE_TOKEN_HEX
+            || !token.len().is_multiple_of(2)
+            || !token.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return invalid(
+                "device_token",
+                "must be an even number of 64 to 200 hex digits",
+            );
+        }
+        Ok(())
+    }
+
+    /// The token in lowercase, the one form stored and sent to Apple.
+    pub fn normalized_token(&self) -> String {
+        self.device_token.to_ascii_lowercase()
+    }
+}
+
 /// Secret-free subscription metadata shown to the owner.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -593,6 +664,9 @@ pub struct PushSubscriptionInfo {
     pub subscription_id: String,
     /// Owner-visible device label.
     pub device_label: String,
+    /// The push service that reaches this device; a browser when absent.
+    #[serde(default)]
+    pub provider: PushProvider,
     /// Current lifecycle state.
     pub state: PushSubscriptionState,
     /// Creation timestamp.

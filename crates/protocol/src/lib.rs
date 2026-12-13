@@ -76,7 +76,10 @@ pub use command::{Command, CommandClass, CommandStatus};
 pub use command_line::{render_command_line, ShellDialect, MAX_RENDERED_COMMAND_BYTES};
 pub use error::ProtocolError;
 pub use estimate::{EstimateBasis, EstimateConfidence, ProgressEstimate};
-pub use event::{Event, EventKind, PromptOption, Resource, Severity};
+pub use event::{
+    Event, EventKind, PromptKind, PromptOption, Resource, SessionPrompt, Severity,
+    MAX_SESSION_PROMPT_BYTES,
+};
 pub use health::{
     Health, HealthLevel, HealthOverall, MAX_HEALTH_EVIDENCE, MAX_HEALTH_EVIDENCE_BYTES,
 };
@@ -88,17 +91,19 @@ pub use machine_details::{
 };
 pub use message::{
     ClientRequest, DaemonMessage, Envelope, LocalErrorCode, LocalRequest, LocalResponse,
-    ViewerMode, MAX_COMMAND_TEXT_BYTES, MAX_LOCAL_FRAME_BYTES, PROTOCOL_VERSION,
+    RequestErrorCode, ViewerMode, MAX_ANSWER_TEXT_BYTES, MAX_COMMAND_TEXT_BYTES,
+    MAX_LOCAL_FRAME_BYTES, PROTOCOL_VERSION,
 };
 pub use metric::{GpuMetrics, MachineMetrics, SessionMetrics};
 pub use notification::{
-    NotificationCategory, NotificationConfigurationState, NotificationDeliveryState,
-    NotificationFacts, NotificationIntent, NotificationIntentAcknowledgement,
-    NotificationIntentBatch, NotificationIntentRejection, NotificationIntentRejectionCode,
-    NotificationJournalEntry, NotificationResultClass, NotificationRuleSet, NotificationRules,
-    NotificationStatus, PushProviderMode, PushProviderModeRequest, PushPublicKey,
-    PushSubscriptionInfo, PushSubscriptionKeys, PushSubscriptionList, PushSubscriptionRequest,
-    PushSubscriptionState, SessionNotificationRule,
+    ApnsDeviceRequest, NotificationCategory, NotificationConfigurationState,
+    NotificationDeliveryState, NotificationFacts, NotificationIntent,
+    NotificationIntentAcknowledgement, NotificationIntentBatch, NotificationIntentRejection,
+    NotificationIntentRejectionCode, NotificationJournalEntry, NotificationResultClass,
+    NotificationRuleSet, NotificationRules, NotificationStatus, PushProvider, PushProviderMode,
+    PushProviderModeRequest, PushPublicKey, PushSubscriptionInfo, PushSubscriptionKeys,
+    PushSubscriptionList, PushSubscriptionRequest, PushSubscriptionState, SessionNotificationRule,
+    MAX_APNS_DEVICE_TOKEN_HEX, MIN_APNS_DEVICE_TOKEN_HEX,
 };
 pub use process::{tree_totals, Process, ProcessState, ProcessTotals};
 pub use projection::{

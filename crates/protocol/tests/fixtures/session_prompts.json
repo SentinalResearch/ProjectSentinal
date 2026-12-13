@@ -1,0 +1,16 @@
+{
+  "line": {
+    "event_id": 412,
+    "kind": "LINE",
+    "prompt": "ok? [y/N]"
+  },
+  "menu": {
+    "event_id": 812,
+    "kind": "MENU",
+    "prompt": "Do you want to make this edit?",
+    "options": [
+      { "label": "Yes", "keys": "1" },
+      { "label": "No", "keys": "2" }
+    ]
+  }
+}

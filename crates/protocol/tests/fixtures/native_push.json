@@ -47,6 +47,17 @@
       {
         "subscription_id": "ps_c1e83d0f5f1e4c66",
         "device_label": "Sohith iPhone",
+        "provider": "WEB_PUSH",
+        "state": "ACTIVE",
+        "created_at": 1791302400000,
+        "updated_at": 1791302400000,
+        "last_success_at": null,
+        "expiration_time": null
+      },
+      {
+        "subscription_id": "ps_5b0e2a9c7d3f4e18",
+        "device_label": "iPhone app",
+        "provider": "APNS",
         "state": "ACTIVE",
         "created_at": 1791302400000,
         "updated_at": 1791302400000,
@@ -54,5 +65,9 @@
         "expiration_time": null
       }
     ]
+  },
+  "apns_device_request": {
+    "device_label": "iPhone app",
+    "device_token": "740f4707bebcf74f9b7c25d48e3358945f6aa01da5ddb387462c7eaf61bb78ad"
   }
 }

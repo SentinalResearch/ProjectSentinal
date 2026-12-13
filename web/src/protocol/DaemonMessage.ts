@@ -12,6 +12,7 @@ import type { NotificationJournalEntry } from "./NotificationJournalEntry";
 import type { NotificationRules } from "./NotificationRules";
 import type { NotificationStatus } from "./NotificationStatus";
 import type { Recipe } from "./Recipe";
+import type { RequestErrorCode } from "./RequestErrorCode";
 import type { SearchHit } from "./SearchHit";
 import type { Session } from "./Session";
 import type { SessionId } from "./SessionId";
@@ -178,4 +179,8 @@ export type DaemonMessage = {
    * Human-readable reason.
    */
   message: string;
+  /**
+   * Why, when a client can act on it; absent for most failures.
+   */
+  code?: RequestErrorCode | null;
 };

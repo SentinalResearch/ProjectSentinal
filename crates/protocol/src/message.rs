@@ -151,16 +151,28 @@ pub enum ClientRequest {
         /// The owner is using this viewer now (focus or typing).
         active: bool,
     },
-    /// Answer a menu by its place in the list (T3.4). The daemon checks the
-    /// question is still `event_id` and the menu on screen is the one
-    /// reported, then moves from the marked row to `option` and presses Enter.
+    /// Answer the question in Event `event_id`, refused with
+    /// `PROMPT_CHANGED` once a newer question replaced it (T3.4).
+    ///
+    /// A menu is answered by `option`: the daemon checks the menu on screen
+    /// is the one reported, then moves from the marked row to it and presses
+    /// Enter. A line question (`[y/N]`) is answered by `text`, followed by
+    /// Enter when `submit` is set. Exactly one of `option` and `text`.
     AnswerPrompt {
         /// The waiting Session.
         session_id: SessionId,
-        /// The `WAITING_FOR_INPUT` Event that showed the menu.
+        /// The `WAITING_FOR_INPUT` Event that asked.
         event_id: crate::EventId,
         /// 0-based place of the chosen answer in that Event's `options`.
-        option: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        option: Option<u8>,
+        /// The answer to a line question, at most
+        /// [`MAX_ANSWER_TEXT_BYTES`] bytes and no control characters.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        /// Press Enter after `text`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        submit: bool,
     },
     /// Stop streaming a session's output. The session keeps running.
     Detach {
@@ -344,6 +356,21 @@ impl ClientRequest {
                     rows: *rows,
                 })
             }
+            ClientRequest::AnswerPrompt { option, text, .. } => match (option, text) {
+                (Some(_), None) => Ok(()),
+                (None, Some(text)) => {
+                    if text.len() > MAX_ANSWER_TEXT_BYTES || text.chars().any(char::is_control) {
+                        Err(ProtocolError::InvalidAnswer(
+                            "an answer is at most 256 bytes, with no control characters",
+                        ))
+                    } else {
+                        Ok(())
+                    }
+                }
+                _ => Err(ProtocolError::InvalidAnswer(
+                    "answer with exactly one of option and text",
+                )),
+            },
             ClientRequest::CreateSession {
                 shell,
                 cwd,
@@ -1060,8 +1087,32 @@ pub enum DaemonMessage {
     Error {
         /// Human-readable reason.
         message: String,
+        /// Why, when a client can act on it; absent for most failures.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<RequestErrorCode>,
     },
 }
+
+/// Why a request failed, for the failures a client handles differently.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RequestErrorCode {
+    /// The Session is not waiting for an answer any more.
+    NotWaiting,
+    /// A newer question replaced the one answered; nothing was typed.
+    PromptChanged,
+    /// The menu on screen is not the one reported; nothing was typed.
+    MenuChanged,
+    /// No menu option is marked on screen; nothing was typed.
+    NothingMarked,
+    /// The chosen option is not in the menu.
+    NoSuchOption,
+}
+
+/// Longest line answer `ANSWER_PROMPT` types, in bytes.
+pub const MAX_ANSWER_TEXT_BYTES: usize = 256;
 
 #[cfg(test)]
 mod tests {
