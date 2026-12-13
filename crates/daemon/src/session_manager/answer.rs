@@ -8,8 +8,20 @@
 //! that was shown.
 
 use super::capture::CaptureOperation;
-use super::{lock_session, SessionManager, SessionManagerError};
-use protocol::{EventId, PromptOption, SessionId, SessionState};
+use super::{lock_session, SessionHandle, SessionManager, SessionManagerError};
+use crate::audit::InputSource;
+use protocol::{EventId, PromptOption, RequestErrorCode, SessionId, SessionPrompt, SessionState};
+
+/// The question a Session is waiting on (T3.4, 4.N).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Asked {
+    /// The `WAITING_FOR_INPUT` Event that asked.
+    pub event_id: EventId,
+    /// Its text, as the watcher read it.
+    pub prompt: Option<String>,
+    /// A menu's answers; empty for a line question.
+    pub options: Vec<PromptOption>,
+}
 
 /// Why an answer was refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -29,6 +41,19 @@ pub enum AnswerRefused {
     /// The chosen option is not in the menu.
     #[error("option {0} is not in the menu")]
     NoSuchOption(u8),
+}
+
+impl AnswerRefused {
+    /// The code a client acts on.
+    pub fn code(&self) -> RequestErrorCode {
+        match self {
+            AnswerRefused::NotWaiting => RequestErrorCode::NotWaiting,
+            AnswerRefused::QuestionChanged => RequestErrorCode::PromptChanged,
+            AnswerRefused::MenuChanged => RequestErrorCode::MenuChanged,
+            AnswerRefused::NothingMarked => RequestErrorCode::NothingMarked,
+            AnswerRefused::NoSuchOption(_) => RequestErrorCode::NoSuchOption,
+        }
+    }
 }
 
 /// The keys that move the selector from `marked` to `chosen` and press
@@ -80,28 +105,73 @@ impl SessionManager {
         session_id: SessionId,
         event_id: EventId,
         option: u8,
-        client_addr: &str,
+        source: &InputSource,
     ) -> Result<(), SessionManagerError> {
         let handle = self.operation_handle(session_id, CaptureOperation::Input)?;
-        if lock_session(&handle)?.state != SessionState::Waiting {
-            return Err(AnswerRefused::NotWaiting.into());
-        }
-        let asked = handle
-            .asked
-            .lock()
-            .map_err(|_| SessionManagerError::Lock {
-                resource: "asked question",
-                session_id,
-            })?
-            .clone();
+        let asked = waiting_on(&handle, session_id)?;
         let screen = handle.screen.rows();
         let application = screen
             .as_ref()
             .is_some_and(|screen| screen.application_cursor);
         let on_screen = screen.and_then(|screen| watcher::menu_on_screen(&screen.rows));
-        let keys = answer_keys(asked.as_ref(), event_id, on_screen, option, application)?;
-        self.write_input(session_id, &keys, client_addr)
+        let menu = asked
+            .as_ref()
+            .map(|asked| (asked.event_id, asked.options.clone()));
+        let keys = answer_keys(menu.as_ref(), event_id, on_screen, option, application)?;
+        self.write_audited(session_id, &keys, source, Some(event_id))
     }
+
+    /// `ANSWER_PROMPT` with `text`: type a line answer to Event `event_id`,
+    /// then Enter if `submit`. Refused, with nothing typed, once a newer
+    /// question replaced it (4.N gap 1).
+    pub fn answer_line(
+        &self,
+        session_id: SessionId,
+        event_id: EventId,
+        text: &str,
+        submit: bool,
+        source: &InputSource,
+    ) -> Result<(), SessionManagerError> {
+        let handle = self.operation_handle(session_id, CaptureOperation::Input)?;
+        let asked = waiting_on(&handle, session_id)?.ok_or(AnswerRefused::NotWaiting)?;
+        if asked.event_id != event_id {
+            return Err(AnswerRefused::QuestionChanged.into());
+        }
+        let mut keys = text.as_bytes().to_vec();
+        if submit {
+            keys.push(b'\r');
+        }
+        self.write_audited(session_id, &keys, source, Some(event_id))
+    }
+
+    /// The question the Session is waiting on now, if any.
+    pub fn current_prompt(
+        &self,
+        session_id: SessionId,
+    ) -> Result<Option<SessionPrompt>, SessionManagerError> {
+        let handle = self.handle(session_id)?;
+        Ok(waiting_on(&handle, session_id).ok().flatten().map(|asked| {
+            SessionPrompt::new(asked.event_id, asked.prompt.as_deref(), asked.options)
+        }))
+    }
+}
+
+/// The question a WAITING Session is on; refused when it is not waiting.
+fn waiting_on(
+    handle: &SessionHandle,
+    session_id: SessionId,
+) -> Result<Option<Asked>, SessionManagerError> {
+    if lock_session(handle)?.state != SessionState::Waiting {
+        return Err(AnswerRefused::NotWaiting.into());
+    }
+    Ok(handle
+        .asked
+        .lock()
+        .map_err(|_| SessionManagerError::Lock {
+            resource: "asked question",
+            session_id,
+        })?
+        .clone())
 }
 
 #[cfg(test)]

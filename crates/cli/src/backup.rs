@@ -93,7 +93,13 @@ pub fn create(
 
 /// Files never put in a backup (GNU and BSD tar both match these against
 /// each member's name).
-const LEFT_OUT: [&str; 2] = ["browser-sessions.json", "browser-sessions.tmp-*"];
+const LEFT_OUT: [&str; 3] = [
+    "browser-sessions.json",
+    "browser-sessions.tmp-*",
+    // The Apple push key is the owner's Apple Developer secret: placed by
+    // hand, never copied around (`docs/NATIVE_APP_DESIGN.md` §3.2).
+    "push-apns.p8",
+];
 
 fn archive(paths: &BackupPaths, members: &[PathBuf; 2], output: &Path) -> Result<(), String> {
     use std::os::unix::fs::OpenOptionsExt;

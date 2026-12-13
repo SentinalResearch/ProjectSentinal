@@ -164,7 +164,7 @@ where
     let mut client = connect().await.map_err(WatchError::Unavailable)?;
     match client.request(request).await {
         Ok(DaemonMessage::SessionUpdated { session }) => Ok((client, session)),
-        Ok(DaemonMessage::Error { message }) => Err(WatchError::Rejected(message)),
+        Ok(DaemonMessage::Error { message, .. }) => Err(WatchError::Rejected(message)),
         Ok(other) => Err(WatchError::Rejected(format!("unexpected reply {other:?}"))),
         Err(error) => Err(WatchError::Unavailable(error)),
     }

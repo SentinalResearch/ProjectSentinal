@@ -36,6 +36,9 @@ impl PushGateway {
         };
         let mut accepted = 0;
         for subscription in subscriptions {
+            if subscription.info.provider != protocol::PushProvider::WebPush {
+                continue;
+            }
             let Ok(shape) = validate_push_endpoint_shape(&subscription.endpoint) else {
                 continue;
             };

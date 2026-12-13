@@ -271,3 +271,36 @@ async fn subscribe_list_enable_and_remove_are_bounded_and_secret_free() {
         StatusCode::NO_CONTENT
     );
 }
+
+#[tokio::test]
+async fn the_iphone_registers_only_as_the_owner_and_only_when_apns_is_set_up() {
+    let h = harness();
+    let body = json!({
+        "device_label": "iPhone app",
+        "device_token": "740f4707bebcf74f9b7c25d48e3358945f6aa01da5ddb387462c7eaf61bb78ad"
+    });
+    let path = "/api/v1/push/apns-devices";
+    assert_eq!(
+        call(&h.app, "POST", path, None, Some(body.clone())).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        call(&h.app, "POST", path, Some(TOKEN), Some(body.clone()))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    let session = owner(&h.app).await;
+    let (status, refused) = call(&h.app, "POST", path, Some(&session), Some(body)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(refused.to_string().contains("[control.apns]"), "{refused}");
+    let (status, _) = call(
+        &h.app,
+        "POST",
+        path,
+        Some(&session),
+        Some(json!({"device_label": "iPhone app", "device_token": "not-hex"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}

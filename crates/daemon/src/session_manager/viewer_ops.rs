@@ -179,6 +179,8 @@ impl SessionManager {
                 cols: change.cols,
                 rows: change.rows,
             }),
+            device: None,
+            answered_event_id: None,
         })?;
         if let Err(error) = (handle.resize)(change.cols, change.rows) {
             // A Session whose program has exited keeps its last size.

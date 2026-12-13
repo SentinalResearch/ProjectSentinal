@@ -91,7 +91,7 @@ async fn create_ui_session(state: &AppState) -> SessionId {
 
 fn error_text(action: WsAction) -> String {
     match action {
-        WsAction::Reply(DaemonMessage::Error { message }) => message,
+        WsAction::Reply(DaemonMessage::Error { message, .. }) => message,
         _ => panic!("expected DaemonMessage::Error"),
     }
 }

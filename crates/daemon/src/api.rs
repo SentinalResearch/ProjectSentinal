@@ -295,15 +295,34 @@ impl AppState {
                 session_id,
                 event_id,
                 option,
-            } => match self.sessions.answer_prompt(
-                session_id,
-                event_id,
-                option,
-                &connection.client_addr,
-            ) {
-                Ok(()) => session_reply(&self.sessions, session_id),
-                Err(error) => error_action(error),
-            },
+                text,
+                submit,
+            } => {
+                let answered = match (option, text) {
+                    (Some(option), None) => self.sessions.answer_prompt(
+                        session_id,
+                        event_id,
+                        option,
+                        &connection.source(),
+                    ),
+                    (None, Some(text)) => self.sessions.answer_line(
+                        session_id,
+                        event_id,
+                        &text,
+                        submit,
+                        &connection.source(),
+                    ),
+                    // `validate` refused this before dispatch.
+                    _ => return error_action("answer with exactly one of option and text"),
+                };
+                match answered {
+                    Ok(()) => session_reply(&self.sessions, session_id),
+                    Err(error) => WsAction::Reply(DaemonMessage::Error {
+                        message: error.to_string(),
+                        code: error.request_code(),
+                    }),
+                }
+            }
             ClientRequest::Kill { session_id } => match self.sessions.kill(session_id) {
                 Ok(()) => session_reply(&self.sessions, session_id),
                 Err(error) => error_action(error),
@@ -529,6 +548,8 @@ pub enum WsAction {
 pub(crate) struct Connection {
     /// For the audit log.
     pub(crate) client_addr: String,
+    /// The signed-in app on the other end, for the audit log (4.N).
+    pub(crate) device: Option<crate::audit::AuditDevice>,
     /// The viewer this connection is, for each Session it is attached to.
     pub(crate) viewers: HashMap<SessionId, crate::session_manager::ViewerId>,
 }
@@ -542,12 +563,45 @@ struct Health {
 #[derive(Clone)]
 struct AuthorizedToken(String);
 
+impl Connection {
+    /// Where this connection's input comes from.
+    pub(crate) fn source(&self) -> crate::audit::InputSource {
+        crate::audit::InputSource {
+            client_addr: self.client_addr.clone(),
+            device: self.device.clone(),
+        }
+    }
+}
+
+/// The signed-in app behind `token`: its own device sign-in, or the device a
+/// control names in headers beside its link credential. Anyone else's
+/// device headers are ignored.
+fn input_device(
+    state: &AppState,
+    token: &str,
+    headers: &axum::http::HeaderMap,
+) -> Option<crate::audit::AuditDevice> {
+    if let Ok(Some((id, name))) = state.auth.device_of(token) {
+        return crate::audit::AuditDevice::new(&id, &name);
+    }
+    state
+        .link
+        .as_ref()
+        .and_then(|link| link.verify_control_credential(token))?;
+    let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+    crate::audit::AuditDevice::from_header_values(
+        header(crate::audit::DEVICE_ID_HEADER),
+        header(crate::audit::DEVICE_NAME_HEADER),
+    )
+}
+
 /// Build the complete versioned HTTP and WebSocket router.
 pub fn router(state: AppState) -> Router {
     let protected = Router::new()
         .route("/api/v1/machine", get(machine))
         .route("/api/v1/sessions", get(sessions))
         .route("/api/v1/sessions/{session_id}/output", get(output::output))
+        .route("/api/v1/sessions/{session_id}/prompt", get(output::prompt))
         .route("/api/v1/ws", any(websocket))
         .route_layer(middleware::from_fn_with_state(state.clone(), authorize));
 
@@ -679,6 +733,7 @@ async fn sessions(State(state): State<AppState>) -> Json<Envelope<DaemonMessage>
         Ok(sessions) => DaemonMessage::Sessions { sessions },
         Err(error) => DaemonMessage::Error {
             message: error.to_string(),
+            code: None,
         },
     };
     Json(Envelope::new(message))
@@ -732,14 +787,24 @@ async fn websocket(
     State(state): State<AppState>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     Extension(token): Extension<AuthorizedToken>,
+    headers: axum::http::HeaderMap,
 ) -> Response {
-    let client_addr = address.to_string();
+    let source = crate::audit::InputSource {
+        client_addr: address.to_string(),
+        device: input_device(&state, &token.0, &headers),
+    };
     upgrade
-        .on_upgrade(move |socket| handle_socket(socket, state, client_addr, token.0))
+        .on_upgrade(move |socket| handle_socket(socket, state, source, token.0))
         .into_response()
 }
 
-async fn handle_socket(mut socket: WebSocket, state: AppState, client_addr: String, token: String) {
+async fn handle_socket(
+    mut socket: WebSocket,
+    state: AppState,
+    source: crate::audit::InputSource,
+    token: String,
+) {
+    let client_addr = source.client_addr.clone();
     let (output_tx, mut output_rx) = mpsc::channel::<AttachedOutput>(256);
     let mut attachments: HashMap<SessionId, AttachedForwarder> = HashMap::new();
     let mut observations = state.sessions.observe();
@@ -781,7 +846,7 @@ async fn handle_socket(mut socket: WebSocket, state: AppState, client_addr: Stri
                 if !handle_client_message(
                     &mut socket,
                     &state,
-                    &client_addr,
+                    &source,
                     &output_tx,
                     &mut attachments,
                     message,
@@ -827,7 +892,7 @@ fn connection_authorized(state: &AppState, token: &str) -> bool {
 async fn handle_client_message(
     socket: &mut WebSocket,
     state: &AppState,
-    client_addr: &str,
+    source: &crate::audit::InputSource,
     output_tx: &mpsc::Sender<AttachedOutput>,
     attachments: &mut HashMap<SessionId, AttachedForwarder>,
     message: Message,
@@ -835,7 +900,8 @@ async fn handle_client_message(
     match message {
         Message::Text(text) => {
             let connection = Connection {
-                client_addr: client_addr.to_string(),
+                client_addr: source.client_addr.clone(),
+                device: source.device.clone(),
                 viewers: attachments
                     .iter()
                     .filter_map(|(session, attached)| Some((*session, attached.viewer?)))
@@ -865,11 +931,18 @@ async fn handle_client_message(
                     }
                     state
                         .sessions
-                        .write_input(session_id, bytes, client_addr)
+                        .write_input_from(session_id, bytes, source)
                         .map_err(|error| error.to_string())
                 });
             if let Err(message) = result {
-                return send_daemon_message(socket, DaemonMessage::Error { message }).await;
+                return send_daemon_message(
+                    socket,
+                    DaemonMessage::Error {
+                        message,
+                        code: None,
+                    },
+                )
+                .await;
             }
             true
         }
@@ -978,6 +1051,7 @@ fn session_reply(sessions: &SessionManager, session_id: SessionId) -> WsAction {
 fn error_action(error: impl std::fmt::Display) -> WsAction {
     WsAction::Reply(DaemonMessage::Error {
         message: error.to_string(),
+        code: None,
     })
 }
 

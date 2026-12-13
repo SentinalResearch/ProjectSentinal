@@ -65,6 +65,7 @@ fn install(home: &Path) -> BackupPaths {
     .unwrap();
     fs::write(config.join("auth.json"), "{\"password_hash\":\"x\"}").unwrap();
     fs::write(config.join("browser-sessions.json"), "{}").unwrap();
+    fs::write(config.join("push-apns.p8"), "-----BEGIN PRIVATE KEY-----").unwrap();
     fs::write(data.join("terminal-agent.sqlite3"), b"sqlite").unwrap();
     fs::write(data.join("sessions/1.log.zst"), b"log").unwrap();
     BackupPaths {
@@ -108,6 +109,10 @@ fn create_stops_the_service_and_writes_an_owner_only_archive_of_both_directories
     assert!(
         !listing.contains("browser-sessions"),
         "sign-ins are left out: {listing}"
+    );
+    assert!(
+        !listing.contains("push-apns.p8"),
+        "the Apple push key is left out: {listing}"
     );
     for entry in [
         ".config/terminal-agent/auth.json",

@@ -415,6 +415,17 @@ impl AuthManager {
         Ok(Some(found))
     }
 
+    /// The device sign-in `token` belongs to, as `(id, name)`; none for a
+    /// browser, the machine token or an unknown token.
+    pub fn device_of(&self, token: &str) -> Result<Option<(String, String)>, AuthError> {
+        if constant_time_eq(token, &self.machine_token) {
+            return Ok(None);
+        }
+        Ok(self
+            .use_session(token)?
+            .and_then(|session| Some((session.id, session.device?))))
+    }
+
     /// Return expiry metadata for a valid browser session.
     pub fn session_info(&self, token: &str) -> Result<AuthSessionInfo, AuthError> {
         self.use_session(token)?

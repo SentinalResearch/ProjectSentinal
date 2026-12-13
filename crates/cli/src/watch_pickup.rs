@@ -156,7 +156,7 @@ async fn gather(
             .iter()
             .filter_map(|session| Candidate::local(session, &here_name))
             .collect(),
-        DaemonMessage::Error { message } => return Err(ClientError::Daemon(message)),
+        DaemonMessage::Error { message, .. } => return Err(ClientError::Daemon(message)),
         _ => Vec::new(),
     };
     let owner = login::load(&login::session_path(token_file), now);

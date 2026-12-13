@@ -301,6 +301,7 @@ async fn fake_daemon(reply: Reply) -> FakeDaemon {
                         }
                         _ => DaemonMessage::Error {
                             message: "unknown shell '/nope'".into(),
+                            code: None,
                         },
                     };
                     if matches!(reply, Reply::ObserveThenCreate) {
@@ -397,7 +398,8 @@ fn observations_are_classified_by_type_and_capture() {
         session: full
     }));
     assert!(!is_observation(&DaemonMessage::Error {
-        message: "x".into()
+        message: "x".into(),
+        code: None,
     }));
     assert!(!is_observation(&DaemonMessage::Sessions {
         sessions: vec![]

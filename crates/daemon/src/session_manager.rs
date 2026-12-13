@@ -199,8 +199,8 @@ struct SessionHandle {
     pty_closed: AtomicBool,
     /// The authoritative screen; it also publishes `output` (T2).
     screen: crate::screen::Screen,
-    /// The question the Session is waiting on: its Event and options (T3.4).
-    asked: Mutex<Option<(protocol::EventId, Vec<protocol::PromptOption>)>>,
+    /// The question the Session is waiting on (T3.4, 4.N).
+    asked: Mutex<Option<answer::Asked>>,
     /// Who is viewing and which of them sets the size (T3).
     viewers: Mutex<viewers::Viewers>,
     /// The Session's size, for every sized viewer's forwarder (T3).

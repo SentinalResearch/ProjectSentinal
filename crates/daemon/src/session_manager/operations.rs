@@ -1,7 +1,7 @@
 //! Attach and lifecycle-gated PTY operations.
 
 use super::{lock_session, Attachment, SessionHandle, SessionManager, SessionManagerError};
-use crate::audit::AuditRecord;
+use crate::audit::{AuditRecord, InputSource};
 use protocol::{DaemonMessage, SessionId, SessionState};
 use std::{
     io::Write,
@@ -67,15 +67,39 @@ impl SessionManager {
         bytes: &[u8],
         client_addr: &str,
     ) -> Result<(), SessionManagerError> {
+        self.write_input_from(session_id, bytes, &InputSource::address(client_addr))
+    }
+
+    /// [`Self::write_input`], naming the signed-in app that sent it.
+    pub fn write_input_from(
+        &self,
+        session_id: SessionId,
+        bytes: &[u8],
+        source: &InputSource,
+    ) -> Result<(), SessionManagerError> {
+        self.write_audited(session_id, bytes, source, None)
+    }
+
+    /// Audit `bytes` (their count, never their content) as input from
+    /// `source`, answering Event `answered` if given, then write them.
+    pub(crate) fn write_audited(
+        &self,
+        session_id: SessionId,
+        bytes: &[u8],
+        source: &InputSource,
+        answered: Option<protocol::EventId>,
+    ) -> Result<(), SessionManagerError> {
         let handle = self.operation_handle(session_id, CaptureOperation::Input)?;
         // Audit first and fail closed: input that cannot be recorded never
         // reaches the shell. A record therefore means "input was attempted".
         self.inner.audit.append(&AuditRecord {
             timestamp: (self.inner.config.clock)(),
-            client_addr: client_addr.to_string(),
+            client_addr: source.client_addr.clone(),
             session_id,
             byte_count: bytes.len(),
             resize: None,
+            device: source.device.clone(),
+            answered_event_id: answered,
         })?;
         let mut writer = handle
             .writer

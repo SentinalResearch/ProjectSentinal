@@ -104,6 +104,40 @@ pub(super) async fn output(
     response
 }
 
+/// `GET /api/v1/sessions/{id}/prompt`: the question the Session is waiting
+/// on now, or 404 `NOT_WAITING` (4.N gap 5). For a notification extension,
+/// which cannot attach.
+pub(super) async fn prompt(State(state): State<AppState>, Path(session_id): Path<u64>) -> Response {
+    match state.sessions.current_prompt(SessionId(session_id)) {
+        Ok(Some(prompt)) => {
+            let mut response = Json(prompt).into_response();
+            response.headers_mut().insert(
+                axum::http::header::CACHE_CONTROL,
+                HeaderValue::from_static("no-store"),
+            );
+            response
+        }
+        Ok(None) => error_response(
+            StatusCode::NOT_FOUND,
+            "NOT_WAITING",
+            format!("Session {session_id} is not waiting for an answer"),
+        ),
+        Err(SessionManagerError::UnknownSession(_)) => error_response(
+            StatusCode::NOT_FOUND,
+            "UNKNOWN_SESSION",
+            format!("unknown session {session_id}"),
+        ),
+        Err(error) => {
+            tracing::error!(session = session_id, %error, "question read failed");
+            error_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "PROMPT_UNAVAILABLE",
+                "the question could not be read".into(),
+            )
+        }
+    }
+}
+
 fn insert_header(response: &mut Response, name: &'static str, value: String) {
     match HeaderValue::from_str(&value) {
         Ok(value) => {

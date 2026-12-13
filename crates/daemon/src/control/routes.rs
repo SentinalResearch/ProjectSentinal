@@ -131,6 +131,7 @@ impl ControlRoutes {
                 axum::routing::delete(push_unsubscribe),
             )
             .route("/api/v1/push/provider", put(push_provider))
+            .route("/api/v1/push/apns-devices", post(push_register_apns))
             .merge(super::release_routes::routes())
             .merge(super::discovery::routes())
             .merge(super::approval_routes::routes())
@@ -437,6 +438,17 @@ async fn push_subscribe(
     }
 }
 
+async fn push_register_apns(
+    State(routes): State<ControlRoutes>,
+    headers: HeaderMap,
+    Json(request): Json<protocol::ApnsDeviceRequest>,
+) -> Response {
+    match routes.owner_push(&headers) {
+        Ok(push) => push_reply(push.register_apns_device(request)),
+        Err(failure) => failure_response(failure),
+    }
+}
+
 async fn push_unsubscribe(
     State(routes): State<ControlRoutes>,
     headers: HeaderMap,
@@ -475,7 +487,9 @@ fn push_error(error: PushGatewayError) -> Response {
             (422, LinkFailureCode::InvalidRequest)
         }
         PushGatewayError::NotFound(_) => (404, LinkFailureCode::NotFound),
-        PushGatewayError::NoDevices => (409, LinkFailureCode::InvalidRequest),
+        PushGatewayError::NoDevices | PushGatewayError::ApnsNotConfigured => {
+            (409, LinkFailureCode::InvalidRequest)
+        }
         PushGatewayError::Internal => (500, LinkFailureCode::Internal),
     };
     failure_response(ControlFailure::new(status, code, error.to_string()))

@@ -278,7 +278,7 @@ async fn upload_projection_once(link: &LinkManager, store: &Store) -> Result<(),
 }
 
 #[allow(clippy::too_many_arguments)]
-fn projection_snapshot_batches(
+pub(crate) fn projection_snapshot_batches(
     machine_id: &MachineId,
     source_epoch: &str,
     snapshot_cursor: u64,

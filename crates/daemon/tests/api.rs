@@ -774,7 +774,7 @@ async fn bad_json_returns_error_then_dispatcher_accepts_next_message() {
 
     assert!(matches!(
         bad,
-        WsAction::Reply(DaemonMessage::Error { message }) if message.contains("invalid JSON")
+        WsAction::Reply(DaemonMessage::Error { message, .. }) if message.contains("invalid JSON")
     ));
     assert!(matches!(
         good,
@@ -816,7 +816,7 @@ async fn unsupported_version_returns_error() {
 
     assert!(matches!(
         action,
-        WsAction::Reply(DaemonMessage::Error { message })
+        WsAction::Reply(DaemonMessage::Error { message, .. })
             if message.contains("unsupported protocol version 99")
     ));
 }
@@ -835,7 +835,7 @@ async fn invalid_request_returns_error_without_dispatching() {
 
     assert!(matches!(
         action,
-        WsAction::Reply(DaemonMessage::Error { message })
+        WsAction::Reply(DaemonMessage::Error { message, .. })
             if message.contains("terminal size must be at least 1x1")
     ));
 }
@@ -948,4 +948,34 @@ async fn an_app_signs_in_as_a_named_device_that_the_owner_can_revoke() {
     let body = to_bytes(bad.into_body(), usize::MAX).await.unwrap();
     let failure: AuthFailure = serde_json::from_slice(&body).unwrap();
     assert_eq!(failure.code, AuthFailureCode::InvalidDeviceName);
+}
+
+/// A notification extension reads the question in one request (4.N gap 5).
+/// `prompt_waiting.rs` covers a waiting Session; this covers the route.
+#[tokio::test]
+async fn the_question_read_needs_a_sign_in_and_answers_unknown_with_404() {
+    let client: SocketAddr = "100.64.0.2:5000".parse().unwrap();
+    let app = router(state()).layer(MockConnectInfo(client));
+    let response = app
+        .clone()
+        .oneshot(get_with(
+            "/api/v1/sessions/999/prompt",
+            ("authorization", "Bearer correct-token"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(body["code"], "UNKNOWN_SESSION");
+    let anonymous = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/sessions/999/prompt")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
 }

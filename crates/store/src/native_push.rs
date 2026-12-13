@@ -2,11 +2,11 @@
 
 use crate::{to_sql_id, Store, StoreError};
 use protocol::{
-    MachineId, NotificationCategory, NotificationDeliveryState, NotificationFacts,
-    NotificationIntent, NotificationIntentAcknowledgement, NotificationIntentBatch,
-    NotificationIntentRejection, NotificationIntentRejectionCode, NotificationResultClass,
-    PushProviderMode, PushSubscriptionInfo, PushSubscriptionKeys, PushSubscriptionRequest,
-    PushSubscriptionState, SessionId, Timestamp,
+    ApnsDeviceRequest, MachineId, NotificationCategory, NotificationDeliveryState,
+    NotificationFacts, NotificationIntent, NotificationIntentAcknowledgement,
+    NotificationIntentBatch, NotificationIntentRejection, NotificationIntentRejectionCode,
+    NotificationResultClass, PushProvider, PushProviderMode, PushSubscriptionInfo,
+    PushSubscriptionKeys, PushSubscriptionRequest, PushSubscriptionState, SessionId, Timestamp,
 };
 use rusqlite::{params, OptionalExtension, Row, Transaction};
 use serde::{de::DeserializeOwned, Serialize};
@@ -106,6 +106,16 @@ pub struct PushDelivery {
     pub request_bytes: Option<u32>,
     /// Last delivery state change.
     pub updated_at: Timestamp,
+}
+
+/// One device row to insert or refresh.
+struct NewDevice<'a> {
+    provider: PushProvider,
+    endpoint: &'a str,
+    p256dh: &'a str,
+    auth: &'a str,
+    device_label: &'a str,
+    expiration_time: Option<Timestamp>,
 }
 
 impl Store {
@@ -269,6 +279,69 @@ impl Store {
         maximum_devices: u32,
     ) -> Result<StoredPushSubscription, StoreError> {
         request.validate()?;
+        self.upsert_device(
+            proposed_id,
+            endpoint_hash,
+            &NewDevice {
+                provider: PushProvider::WebPush,
+                endpoint: &request.endpoint,
+                p256dh: &request.keys.p256dh,
+                auth: &request.keys.auth,
+                device_label: &request.device_label,
+                expiration_time: request.expiration_time,
+            },
+            at,
+            maximum_devices,
+        )
+    }
+
+    /// Insert or refresh the iPhone app's APNs device token, unique by its
+    /// hash. Browsers and phones share the device limit.
+    pub fn upsert_apns_device(
+        &self,
+        proposed_id: &str,
+        token_hash: &str,
+        request: &ApnsDeviceRequest,
+        at: Timestamp,
+        maximum_devices: u32,
+    ) -> Result<StoredPushSubscription, StoreError> {
+        request.validate()?;
+        self.upsert_device(
+            proposed_id,
+            token_hash,
+            &NewDevice {
+                provider: PushProvider::Apns,
+                endpoint: &request.normalized_token(),
+                p256dh: "",
+                auth: "",
+                device_label: &request.device_label,
+                expiration_time: None,
+            },
+            at,
+            maximum_devices,
+        )
+    }
+
+    /// Whether workers should send their notification intents here: Web Push
+    /// is selected, or an iPhone is registered and ntfy is not selected.
+    pub fn push_ingress_open(&self) -> Result<bool, StoreError> {
+        Ok(self.lock()?.query_row(
+            "SELECT mode='WEB_PUSH' OR (mode<>'NTFY_LEGACY' AND EXISTS(
+                 SELECT 1 FROM push_subscriptions WHERE state='ACTIVE' AND provider='APNS'))
+             FROM notification_provider_state WHERE singleton=1",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
+    fn upsert_device(
+        &self,
+        proposed_id: &str,
+        endpoint_hash: &str,
+        device: &NewDevice<'_>,
+        at: Timestamp,
+        maximum_devices: u32,
+    ) -> Result<StoredPushSubscription, StoreError> {
         let mut connection = self.lock()?;
         let transaction = connection.transaction()?;
         let existing_id: Option<String> = transaction
@@ -296,21 +369,22 @@ impl Store {
         transaction.execute(
             "INSERT INTO push_subscriptions(
                 subscription_id,endpoint_hash,endpoint,p256dh,auth,device_label,state,
-                created_at,updated_at,last_success_at,expiration_time
-             ) VALUES (?1,?2,?3,?4,?5,?6,'ACTIVE',?7,?7,NULL,?8)
+                created_at,updated_at,last_success_at,expiration_time,provider
+             ) VALUES (?1,?2,?3,?4,?5,?6,'ACTIVE',?7,?7,NULL,?8,?9)
              ON CONFLICT(endpoint_hash) DO UPDATE SET
                 endpoint=excluded.endpoint,p256dh=excluded.p256dh,auth=excluded.auth,
                 device_label=excluded.device_label,state='ACTIVE',updated_at=excluded.updated_at,
-                expiration_time=excluded.expiration_time",
+                expiration_time=excluded.expiration_time,provider=excluded.provider",
             params![
                 subscription_id,
                 endpoint_hash,
-                request.endpoint,
-                request.keys.p256dh,
-                request.keys.auth,
-                request.device_label,
+                device.endpoint,
+                device.p256dh,
+                device.auth,
+                device.device_label,
                 at.0,
-                request.expiration_time.map(|value| value.0),
+                device.expiration_time.map(|value| value.0),
+                enum_name(device.provider)?,
             ],
         )?;
         let stored = subscription_by_id(&transaction, &subscription_id)?.ok_or_else(|| {
@@ -472,12 +546,14 @@ impl Store {
                     d.next_attempt_at,d.result_class,d.request_bytes,d.updated_at,
                     i.intent_id,i.event_id,i.occurred_at,i.session_label,i.facts_json,
                     s.subscription_id,s.endpoint_hash,s.endpoint,s.p256dh,s.auth,s.device_label,
-                    s.state,s.created_at,s.updated_at,s.last_success_at,s.expiration_time
+                    s.state,s.created_at,s.updated_at,s.last_success_at,s.expiration_time,
+                    s.provider
              FROM push_deliveries d
              JOIN control_notification_intents i ON i.id=d.control_intent_id
              JOIN push_subscriptions s ON s.subscription_id=d.subscription_id
              WHERE d.state IN ('QUEUED','RETRYING') AND d.next_attempt_at<=?1
-               AND s.state='ACTIVE'
+               AND s.state='ACTIVE' AND (s.provider='APNS' OR (SELECT mode
+                   FROM notification_provider_state WHERE singleton=1)='WEB_PUSH')
              ORDER BY d.next_attempt_at,d.id LIMIT ?2",
         )?;
         let rows = statement
@@ -513,7 +589,8 @@ impl Store {
                     d.next_attempt_at,d.result_class,d.request_bytes,d.updated_at,
                     i.intent_id,i.event_id,i.occurred_at,i.session_label,i.facts_json,
                     s.subscription_id,s.endpoint_hash,s.endpoint,s.p256dh,s.auth,s.device_label,
-                    s.state,s.created_at,s.updated_at,s.last_success_at,s.expiration_time
+                    s.state,s.created_at,s.updated_at,s.last_success_at,s.expiration_time,
+                    s.provider
              FROM push_deliveries d
              JOIN control_notification_intents i ON i.id=d.control_intent_id
              JOIN push_subscriptions s ON s.subscription_id=d.subscription_id
@@ -622,6 +699,8 @@ fn accept_one_intent(
     let control_intent_id = transaction.last_insert_rowid();
     let mut statement = transaction.prepare(
         "SELECT subscription_id FROM push_subscriptions WHERE state='ACTIVE'
+           AND (provider='APNS' OR (SELECT mode FROM notification_provider_state
+                                    WHERE singleton=1)='WEB_PUSH')
          ORDER BY subscription_id LIMIT 16",
     )?;
     let subscriptions = statement
@@ -672,7 +751,7 @@ fn subscriptions_query(
     state: Option<PushSubscriptionState>,
 ) -> Result<Vec<StoredPushSubscription>, StoreError> {
     let sql = "SELECT subscription_id,endpoint_hash,endpoint,p256dh,auth,device_label,state,
-                      created_at,updated_at,last_success_at,expiration_time
+                      created_at,updated_at,last_success_at,expiration_time,provider
                FROM push_subscriptions WHERE (?1 IS NULL OR state=?1)
                ORDER BY created_at,subscription_id";
     let state_text = state.map(enum_name).transpose()?;
@@ -690,7 +769,7 @@ fn subscription_by_id(
     Ok(connection
         .query_row(
             "SELECT subscription_id,endpoint_hash,endpoint,p256dh,auth,device_label,state,
-                    created_at,updated_at,last_success_at,expiration_time
+                    created_at,updated_at,last_success_at,expiration_time,provider
              FROM push_subscriptions WHERE subscription_id=?1",
             [subscription_id],
             subscription_from_row,
@@ -703,6 +782,7 @@ fn subscription_from_row(row: &Row<'_>) -> rusqlite::Result<StoredPushSubscripti
         info: PushSubscriptionInfo {
             subscription_id: row.get(0)?,
             device_label: row.get(5)?,
+            provider: parse_enum(row.get(11)?)?,
             state: parse_enum(row.get(6)?)?,
             created_at: Timestamp(row.get(7)?),
             updated_at: Timestamp(row.get(8)?),
@@ -745,6 +825,7 @@ fn push_delivery_from_row(row: &Row<'_>) -> rusqlite::Result<PushDelivery> {
             info: PushSubscriptionInfo {
                 subscription_id: row.get(15)?,
                 device_label: row.get(20)?,
+                provider: parse_enum(row.get(26)?)?,
                 state: parse_enum(row.get(21)?)?,
                 created_at: Timestamp(row.get(22)?),
                 updated_at: Timestamp(row.get(23)?),

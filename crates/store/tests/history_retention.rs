@@ -152,6 +152,9 @@ fn old_control_notifications_go_unless_still_waiting_to_be_delivered() {
             16,
         )
         .unwrap();
+    store
+        .set_push_provider_mode(protocol::PushProviderMode::WebPush, Timestamp(OLD))
+        .unwrap();
     let accept = |intent: NotificationIntent, at: i64| {
         let batch = NotificationIntentBatch {
             machine_id: MachineId("01J9Z3K8V6Q2T7M4X5C0RNB8DA".into()),

@@ -250,3 +250,13 @@ pub enum SessionManagerError {
     #[error(transparent)]
     AnswerRefused(#[from] super::answer::AnswerRefused),
 }
+
+impl SessionManagerError {
+    /// The code a client acts on, for the failures that have one.
+    pub fn request_code(&self) -> Option<protocol::RequestErrorCode> {
+        match self {
+            SessionManagerError::AnswerRefused(refused) => Some(refused.code()),
+            _ => None,
+        }
+    }
+}

@@ -263,6 +263,9 @@ fn a_push_delivery_from_a_newer_release_fails_instead_of_blocking_the_queue() {
             16,
         )
         .unwrap();
+    store
+        .set_push_provider_mode(protocol::PushProviderMode::WebPush, Timestamp(1_000))
+        .unwrap();
     let intent = |id: char, event: u64| NotificationIntent {
         intent_id: format!("ni_{}", id.to_string().repeat(64)),
         event_id: EventId(event),

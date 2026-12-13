@@ -255,10 +255,23 @@ fn record(
             sent_at: at,
             changes: vec![change],
         };
-        if let Err(error) = control.accept_local_projection(batch) {
-            tracing::warn!(message = %error.failure.message, "local control projection update failed");
-        } else if let Err(error) = store.acknowledge_projection_cursor(machine_id, epoch, cursor) {
-            tracing::warn!(%error, "local projection acknowledgement was not persisted");
+        match control.accept_local_projection(batch) {
+            Err(error) => {
+                tracing::warn!(message = %error.failure.message, "local control projection update failed");
+            }
+            Ok(acknowledgement)
+                if acknowledgement.status
+                    == protocol::ProjectionAcknowledgementStatus::ResyncRequired =>
+            {
+                tracing::warn!(
+                    "the control refused its own projection; it will retry with the next change"
+                );
+            }
+            Ok(_) => {
+                if let Err(error) = store.acknowledge_projection_cursor(machine_id, epoch, cursor) {
+                    tracing::warn!(%error, "local projection acknowledgement was not persisted");
+                }
+            }
         }
     }
 }

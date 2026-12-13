@@ -305,7 +305,7 @@ async fn handcrafted_remote_control_requests_all_fail_and_only_reads_happen() {
             .dispatch_text(&Envelope::new(request).encode().unwrap())
             .await;
         assert!(
-            matches!(action, WsAction::Reply(DaemonMessage::Error { ref message }) if message.contains("PROCESS")),
+            matches!(action, WsAction::Reply(DaemonMessage::Error { ref message, .. }) if message.contains("PROCESS")),
         );
     }
     let input = h
@@ -360,7 +360,7 @@ async fn handcrafted_control_requests_fail_for_process_log_sessions_too() {
             .dispatch_text(&Envelope::new(request.clone()).encode().unwrap())
             .await;
         assert!(
-            matches!(action, WsAction::Reply(DaemonMessage::Error { ref message }) if message.contains("PROCESS_LOG")),
+            matches!(action, WsAction::Reply(DaemonMessage::Error { ref message, .. }) if message.contains("PROCESS_LOG")),
             "{request:?} was not rejected"
         );
     }

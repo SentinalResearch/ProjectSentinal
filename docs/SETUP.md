@@ -896,6 +896,47 @@ push provider accepted the encrypted request. Neither state proves that the
 phone displayed it. Subscription endpoints and browser keys are never returned
 by this resource.
 
+## iPhone notifications
+
+The Sentinal iPhone app gets notifications from Apple (APNs), sent by the
+control. This needs an Apple Developer account and an APNs auth key
+(**Certificates, Identifiers & Profiles → Keys**, with Apple Push
+Notifications enabled). Apple lets you download the `.p8` file once.
+
+1. Copy the key onto the control with a file copy, never by pasting it on a
+   command line, and make it owner-only:
+
+   ```console
+   control$ cp AuthKey_ABC123DEFG.p8 ~/.config/terminal-agent/push-apns.p8
+   control$ chmod 600 ~/.config/terminal-agent/push-apns.p8
+   ```
+
+2. Add to the control's `daemon.toml`:
+
+   ```toml
+   [control.apns]
+   key_id = "ABC123DEFG"                  # the key's 10-character ID
+   team_id = "TEAM123456"                 # your 10-character Team ID
+   bundle_id = "com.example.Sentinal"     # the app's bundle ID
+   environment = "production"             # "sandbox" for builds run from Xcode
+   ```
+
+3. Run `sentinal restart`, then allow notifications in the iPhone app. The
+   iPhone appears in **Settings → Notifications** beside any browsers.
+
+The key must be a regular file (not a link), owned by you, mode `0600`, or the
+control refuses it and the app is told it is not set up. Only the control
+holds it; workers never do, and `sentinal backup` leaves it out, so keep your
+own copy of the `.p8` file somewhere safe.
+
+iPhone notifications are their own switch: they arrive whether or not Web
+Push is selected, and stop when you remove the iPhone from the device list.
+Selecting ntfy stops them. A push carries the Machine name, the terminal's
+name and what happened, never output, a question's text, a Command or a path.
+If Apple says the token is no longer valid (the app was deleted, or a Xcode
+build was sent to `production`), the iPhone shows as expired until the app
+registers its token again.
+
 ## Current boundaries
 
 - Machine enrollment, isolated heartbeats/revocation, concurrent aggregation,

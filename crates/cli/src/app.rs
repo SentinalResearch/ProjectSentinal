@@ -725,7 +725,7 @@ fn resolve_daemon_urls(explicit: Option<&str>) -> Result<Vec<String>, AppError> 
 
 fn print_unexpected(err: &mut dyn Write, message: DaemonMessage) {
     let _ = match message {
-        DaemonMessage::Error { message } => writeln!(err, "sentinal: error: {message}"),
+        DaemonMessage::Error { message, .. } => writeln!(err, "sentinal: error: {message}"),
         other => writeln!(err, "sentinal: unexpected daemon response: {other:?}"),
     };
 }

@@ -39,6 +39,21 @@ pub struct ControlConfig {
     pub heartbeat_interval_ms: u64,
     /// Name discovery shows to Tailnet peers; the Machine name when absent.
     pub display_name: Option<String>,
+    /// `[control.apns]`: reach the iPhone app through Apple. Off when absent.
+    pub apns: Option<ApnsConfig>,
+}
+
+/// `[control.apns]`: the key's identity; the key itself is `push-apns.p8`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApnsConfig {
+    /// The 10-character Key ID of the `.p8` key.
+    pub key_id: String,
+    /// The 10-character Apple Developer Team ID.
+    pub team_id: String,
+    /// The app's bundle ID (the `apns-topic`).
+    pub bundle_id: String,
+    /// `sandbox` for builds run from Xcode, `production` for TestFlight.
+    pub environment: crate::push::apns::ApnsEnvironment,
 }
 
 /// Default worker heartbeat interval.
@@ -145,6 +160,16 @@ struct RawControlConfig {
     public_url: Option<String>,
     heartbeat_interval_ms: Option<u64>,
     display_name: Option<String>,
+    apns: Option<RawApnsConfig>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawApnsConfig {
+    key_id: String,
+    team_id: String,
+    bundle_id: String,
+    environment: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -224,6 +249,9 @@ pub enum ConfigError {
     /// `[control] display_name` is empty, too long, or has control characters.
     #[error("invalid [control] display_name: {0}")]
     InvalidControlName(String),
+    /// `[control.apns]` has a malformed field.
+    #[error("invalid [control.apns]: {0}")]
+    InvalidApns(&'static str),
     /// A control heartbeat interval outside the allowed range.
     #[error("invalid [control] heartbeat_interval_ms {0}; production requires 30000..=300000")]
     InvalidHeartbeat(u64),
@@ -409,11 +437,61 @@ fn parse_control_config(
                 .map_err(|error| ConfigError::InvalidControlName(error.to_string()))
         })
         .transpose()?;
+    let apns = raw.apns.map(parse_apns_config).transpose()?;
     Ok(Some(ControlConfig {
         public_url,
         heartbeat_interval_ms,
         display_name,
+        apns,
     }))
+}
+
+fn parse_apns_config(raw: RawApnsConfig) -> Result<ApnsConfig, ConfigError> {
+    let apple_id = |value: &str| {
+        value.len() == 10
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+    };
+    if !apple_id(&raw.key_id) {
+        return Err(ConfigError::InvalidApns(
+            "key_id must be 10 uppercase letters or digits",
+        ));
+    }
+    if !apple_id(&raw.team_id) {
+        return Err(ConfigError::InvalidApns(
+            "team_id must be 10 uppercase letters or digits",
+        ));
+    }
+    let bundle = &raw.bundle_id;
+    if bundle.is_empty()
+        || bundle.len() > 155
+        || !bundle.contains('.')
+        || bundle.starts_with('.')
+        || bundle.ends_with('.')
+        || !bundle
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))
+    {
+        return Err(ConfigError::InvalidApns(
+            "bundle_id must be a reverse-DNS name such as com.example.App",
+        ));
+    }
+    let environment = match raw.environment.as_str() {
+        "sandbox" => crate::push::apns::ApnsEnvironment::Sandbox,
+        "production" => crate::push::apns::ApnsEnvironment::Production,
+        _ => {
+            return Err(ConfigError::InvalidApns(
+                "environment must be \"sandbox\" or \"production\"",
+            ))
+        }
+    };
+    Ok(ApnsConfig {
+        key_id: raw.key_id,
+        team_id: raw.team_id,
+        bundle_id: raw.bundle_id,
+        environment,
+    })
 }
 
 fn parse_package_config(

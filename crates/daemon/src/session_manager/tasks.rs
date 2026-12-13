@@ -471,8 +471,15 @@ pub(super) fn apply_observation(
             *asked = None;
         }
         for event in &events {
-            if let EventKind::WaitingForInput { options, .. } = &event.kind {
-                *asked = Some((event.id, options.clone()));
+            if let EventKind::WaitingForInput {
+                prompt, options, ..
+            } = &event.kind
+            {
+                *asked = Some(super::answer::Asked {
+                    event_id: event.id,
+                    prompt: prompt.clone(),
+                    options: options.clone(),
+                });
             }
         }
     }

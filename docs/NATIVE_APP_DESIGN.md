@@ -203,7 +203,13 @@ passes through Apple. A push carries the same bounded fields Web Push does:
 `DISABLED`. APNs alongside Web Push (an iPhone and a laptop browser) does not
 fit one value. Options: add `APNS` and `WEB_PUSH_AND_APNS`, or make Web Push
 and APNs independent switches with ntfy still exclusive. Either is a
-protocol change (§4.3, gap 3). Until then nothing about the mode changes.
+protocol change (§4.3, gap 3). *Answered (2026-12-13):* APNs is its own
+switch. `PushProviderMode` keeps its three values and still selects Web Push
+or ntfy; the control fans out to an iPhone whenever one is registered, the
+control has `[control.apns]` and `push-apns.p8`, and the mode is not
+`NTFY_LEGACY`. Removing the iPhone from the device list turns it off. Each
+device in `PushSubscriptionList` now names its `provider` (`WEB_PUSH` or
+`APNS`).
 
 ### 3.6 History and audit
 
@@ -250,18 +256,27 @@ and the risk rules for one-tap answers.
    `event_id`, but only for menus. A `[y/N]` answer is plain `INPUT` bytes,
    so a lock-screen `y` sent a minute late could land on a newer prompt.
    Should `ANSWER_PROMPT` (or a sibling) take a key for line prompts and
-   refuse when the WAITING Event has changed?
+   refuse when the WAITING Event has changed? *Answered (2026-12-13):* `ANSWER_PROMPT`
+   takes `text` and `submit` for a line question and refuses with
+   `PROMPT_CHANGED`, typing nothing, once another question replaced it.
 2. **Device credential.** Option B needs a pair-request kind for a phone, a
    device list type and a token class with its own route scope. Approve the
    shape before it is designed in detail?
 3. **Provider mode.** How `PushProviderMode` represents APNs with Web Push
-   (§3.5).
+   (§3.5). *Answered (2026-12-13):* independent switches, see §3.5.
 4. **APNs registration types.** A device-token request (token, environment,
    label) and a Live Activity token request. New types in `notification.rs`.
+   *Device tokens answered (2026-12-13):* `ApnsDeviceRequest { device_label,
+   device_token }` on `POST /api/v1/push/apns-devices` (owner sign-in). The
+   environment is the control's `[control.apns] environment`, not per token.
+   Live Activity tokens are still open.
 5. **Prompt text for the extension.** Is the current WAITING prompt already
    readable in one small request (the Session's last `WAITING_FOR_INPUT`
    Event), or does the extension have to attach? Attaching from an extension
-   is heavy; a bounded read would be better.
+   is heavy; a bounded read would be better. *Answered (2026-12-13):*
+   `GET /api/v1/machines/{machine_id}/sessions/{id}/prompt` through the
+   control returns `SessionPrompt` (2 KiB, control characters removed), or
+   404 `NOT_WAITING`.
 6. **Link v2.** If `LINK_V2_DESIGN.md` is approved, the browser moves to one
    WebSocket per tab. The app should follow the same stream rather than the
    v1 per-pane sockets. Build the app after Link v2, or on v1 first?

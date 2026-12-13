@@ -1750,3 +1750,195 @@ fn an_older_worker_with_no_instance_keeps_working_and_erases_nothing() {
         Some("real")
     );
 }
+
+fn control_metrics(cursor: u64, cpu_percent: f32) -> ProjectionChange {
+    ProjectionChange::MetricsReplace {
+        cursor,
+        metrics: protocol::ProjectedMetrics {
+            scope: protocol::ProjectedMetricScope::Machine,
+            session_id: None,
+            at: Timestamp(START + cursor as i64),
+            cpu_percent,
+            ram_used_bytes: 4 << 30,
+            ram_total_bytes: Some(16 << 30),
+            gpu_percent: None,
+            vram_used_bytes: None,
+            vram_total_bytes: None,
+        },
+    }
+}
+
+fn record_locally(h: &Harness, epoch: &str, change: &ProjectionChange) {
+    h.store
+        .record_projection_change(
+            &MachineId(CONTROL.into()),
+            epoch,
+            change,
+            Timestamp(START),
+            store::ProjectionOutboxLimits {
+                maximum_rows: 1_000,
+                maximum_bytes: 1 << 20,
+            },
+        )
+        .unwrap();
+}
+
+fn local_delta(epoch: &str, change: ProjectionChange) -> ProjectionBatch {
+    let cursor = change.cursor();
+    ProjectionBatch::Delta {
+        schema_version: PROJECTION_SCHEMA_VERSION,
+        machine_id: MachineId(CONTROL.into()),
+        source_epoch: epoch.into(),
+        base_cursor: cursor - 1,
+        through_cursor: cursor,
+        sent_at: Timestamp(START),
+        changes: vec![change],
+    }
+}
+
+fn control_row(h: &Harness) -> protocol::ControlProjectedMachine {
+    h.control
+        .projection_snapshot()
+        .unwrap()
+        .machines
+        .into_iter()
+        .find(|machine| machine.machine_id.0 == CONTROL)
+        .expect("the control lists itself")
+}
+
+/// A change the control missed for itself (a crash between recording and
+/// applying it) once left every later change refused, so its own row lost
+/// CPU and RAM for good.
+#[test]
+fn the_controls_own_row_heals_after_it_misses_one_of_its_changes() {
+    let h = harness();
+    let epoch = "projection-v1-control";
+    let session = match projection_batch(CONTROL) {
+        ProjectionBatch::Delta { changes, .. } => changes.into_iter().next().unwrap(),
+        ProjectionBatch::Snapshot { .. } => unreachable!(),
+    };
+    record_locally(&h, epoch, &session);
+    // Change 1 was recorded but never reached the control.
+    let metrics = control_metrics(2, 37.5);
+    record_locally(&h, epoch, &metrics);
+    let acknowledgement = h
+        .control
+        .accept_local_projection(local_delta(epoch, metrics))
+        .unwrap();
+
+    assert_eq!(
+        acknowledgement.status,
+        protocol::ProjectionAcknowledgementStatus::Accepted
+    );
+    assert_eq!(acknowledgement.committed_cursor, 2);
+    let row = control_row(&h);
+    assert_eq!(
+        row.metrics.len(),
+        1,
+        "the control shows its own CPU and RAM"
+    );
+    assert_eq!(row.metrics[0].cpu_percent, 37.5);
+    assert_eq!(row.sessions.len(), 1, "and the change it missed");
+
+    let next = control_metrics(3, 12.0);
+    record_locally(&h, epoch, &next);
+    h.control
+        .accept_local_projection(local_delta(epoch, next))
+        .unwrap();
+    assert_eq!(
+        control_row(&h).metrics[0].cpu_percent,
+        12.0,
+        "and keeps updating"
+    );
+}
+
+/// The control's copy of itself being ahead of its own outbox (an outbox
+/// that was reset) used to drop every change as a duplicate.
+#[test]
+fn the_controls_own_row_heals_when_its_outbox_starts_over() {
+    let h = harness();
+    let epoch = "projection-v1-control";
+    for cursor in 1..=5 {
+        h.control
+            .accept_local_projection(local_delta(epoch, control_metrics(cursor, 1.0)))
+            .unwrap();
+    }
+    // The outbox starts over at 1 while the control has committed 5.
+    let metrics = control_metrics(1, 64.0);
+    record_locally(&h, epoch, &metrics);
+    h.control
+        .accept_local_projection(local_delta(epoch, metrics))
+        .unwrap();
+    assert_eq!(control_row(&h).metrics[0].cpu_percent, 64.0);
+}
+
+fn running_batch(machine_id: &str) -> ProjectionBatch {
+    let mut batch = projection_batch(machine_id);
+    if let ProjectionBatch::Delta { changes, .. } = &mut batch {
+        if let ProjectionChange::SessionUpsert { session, .. } = &mut changes[0] {
+            session.state = protocol::SessionState::Running;
+        }
+    }
+    batch
+}
+
+fn worker_session_state(h: &Harness, machine_id: &str) -> protocol::SessionState {
+    h.control
+        .projection_snapshot()
+        .unwrap()
+        .machines
+        .into_iter()
+        .find(|machine| machine.machine_id.0 == machine_id)
+        .unwrap()
+        .sessions[0]
+        .state
+}
+
+/// The control can't see a terminal on an offline Machine, so it must not
+/// keep showing the last state it heard (such as Running).
+#[test]
+fn terminals_on_an_offline_machine_show_as_unreachable_until_it_returns() {
+    let h = harness();
+    let a = h.pair(WORKER_A, "A");
+    h.heartbeat(&a, WORKER_A, 1).unwrap();
+    h.control
+        .accept_projection(a.expose(), running_batch(WORKER_A))
+        .unwrap();
+    h.control.observe_freshness();
+    assert_eq!(
+        worker_session_state(&h, WORKER_A),
+        protocol::SessionState::Running
+    );
+
+    let mut live = h.control.subscribe_projection_updates();
+    h.advance(91_000);
+    h.control.observe_freshness();
+    assert_eq!(
+        worker_session_state(&h, WORKER_A),
+        protocol::SessionState::Disconnected
+    );
+    assert!(
+        matches!(
+            live.try_recv(),
+            Ok(protocol::ControlProjectionMessage::SnapshotRequired {
+                reason: protocol::ControlSnapshotReason::RegistryChanged,
+                ..
+            })
+        ),
+        "open live streams refetch when a Machine goes offline"
+    );
+
+    h.heartbeat(&a, WORKER_A, 2).unwrap();
+    h.control.observe_freshness();
+    assert_eq!(
+        worker_session_state(&h, WORKER_A),
+        protocol::SessionState::Running
+    );
+    assert!(
+        matches!(
+            live.try_recv(),
+            Ok(protocol::ControlProjectionMessage::SnapshotRequired { .. })
+        ),
+        "and again when it comes back"
+    );
+}

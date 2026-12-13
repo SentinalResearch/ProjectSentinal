@@ -49,9 +49,9 @@ use protocol::{
     },
     ControlProjectedMachine, ControlProjectionMessage, ControlProjectionSnapshot,
     ControlSnapshotReason, MachineId, NotificationIntentAcknowledgement, NotificationIntentBatch,
-    Os, ProjectionAcknowledgement, ProjectionBatch, ProjectionFreshness, ProjectionSyncAction,
-    ProjectionSyncDirective, PushProviderMode, Secret, Timestamp, MAX_PROJECTION_BATCH_BYTES,
-    MAX_PROJECTION_CHANGES, PROJECTION_SCHEMA_VERSION,
+    Os, ProjectedSession, ProjectionAcknowledgement, ProjectionBatch, ProjectionFreshness,
+    ProjectionSyncAction, ProjectionSyncDirective, Secret, SessionState, Timestamp,
+    MAX_PROJECTION_BATCH_BYTES, MAX_PROJECTION_CHANGES, PROJECTION_SCHEMA_VERSION,
 };
 use secrets::{ControlSecrets, PresentedCredential};
 use std::{
@@ -548,9 +548,8 @@ impl ControlService {
             // A worker still on its previous credential missed a refresh reply.
             refresh_due: link.expires_at.0 - now.0 < REFRESH_WITHIN_MS
                 || link.worker_credential_sha256 != link_crypto::sha256_hex(bearer),
-            notification_ingress: Some(
-                self.store.push_provider_mode().ok() == Some(PushProviderMode::WebPush),
-            ),
+            // Web Push is selected, or the owner's iPhone is registered.
+            notification_ingress: Some(self.store.push_ingress_open().unwrap_or(false)),
             projection_sync,
         })
     }
@@ -648,7 +647,70 @@ impl ControlService {
                 "local projection must belong to the control Machine",
             ));
         }
-        self.commit_projection(&machine_id, batch, (self.clock)(), false)
+        let (epoch, through) = match &batch {
+            ProjectionBatch::Delta {
+                source_epoch,
+                through_cursor,
+                ..
+            } => (source_epoch.clone(), Some(*through_cursor)),
+            ProjectionBatch::Snapshot { source_epoch, .. } => (source_epoch.clone(), None),
+        };
+        let now = (self.clock)();
+        let acknowledgement = self.commit_projection(&machine_id, batch, now, false)?;
+        let behind =
+            acknowledgement.status == protocol::ProjectionAcknowledgementStatus::ResyncRequired;
+        // Ahead of its own outbox: the outbox started over, so later changes
+        // would be dropped as duplicates.
+        let ahead = acknowledgement.status == protocol::ProjectionAcknowledgementStatus::Duplicate
+            && through.is_some_and(|through| acknowledgement.committed_cursor > through);
+        if behind || ahead {
+            tracing::info!(
+                committed = acknowledgement.committed_cursor,
+                "the control's own projection fell out of step; sending it whole"
+            );
+            return self.resend_local_projection(&machine_id, &epoch, now);
+        }
+        Ok(acknowledgement)
+    }
+
+    /// Replace the control's copy of itself with everything its own outbox
+    /// holds. A worker heals the same way when its heartbeat asks for a
+    /// snapshot; the control has no heartbeat to itself.
+    fn resend_local_projection(
+        &self,
+        machine_id: &MachineId,
+        epoch: &str,
+        now: Timestamp,
+    ) -> Result<ProjectionAcknowledgement, ControlFailure> {
+        let report = self
+            .store
+            .projection_sync_report(machine_id, epoch)
+            .map_err(ControlFailure::internal)?;
+        let records = self
+            .store
+            .worker_projection_snapshot(machine_id, epoch)
+            .map_err(ControlFailure::internal)?;
+        let batches = crate::link::projection_snapshot_batches(
+            machine_id,
+            epoch,
+            report.current_cursor,
+            now,
+            records,
+            protocol::MAX_PROJECTION_CHANGES,
+            MAX_PROJECTION_BATCH_BYTES,
+        )
+        .map_err(|error| ControlFailure::internal(error.message))?;
+        let mut acknowledgement = None;
+        for batch in batches {
+            let answer = self.commit_projection(machine_id, batch, now, false)?;
+            let refused =
+                answer.status == protocol::ProjectionAcknowledgementStatus::ResyncRequired;
+            acknowledgement = Some(answer);
+            if refused {
+                break;
+            }
+        }
+        acknowledgement.ok_or_else(|| ControlFailure::internal("empty local projection snapshot"))
     }
 
     fn commit_projection(
@@ -794,6 +856,7 @@ impl ControlService {
                 self.projection_pending(&machine.machine_id),
                 now,
             );
+            let sessions = unreachable_when_out_of_reach(freshness, sessions);
             let instance = self
                 .store
                 .machine_instance(&machine.machine_id)
@@ -936,11 +999,10 @@ impl ControlService {
     ) -> Result<NotificationIntentAcknowledgement, ControlFailure> {
         let now = (self.clock)();
         self.authenticate(bearer, &batch.machine_id, now)?;
-        if self
+        if !self
             .store
-            .push_provider_mode()
+            .push_ingress_open()
             .map_err(ControlFailure::internal)?
-            != PushProviderMode::WebPush
         {
             return Err(ControlFailure::new(
                 409,
@@ -1427,6 +1489,33 @@ fn projection_freshness(
             None => ProjectionFreshness::Stale,
         },
     }
+}
+
+/// The control can't see the terminals on a Machine it has lost, so the last
+/// state it heard (Running, Waiting) would be a guess: show them as unreachable.
+fn unreachable_when_out_of_reach(
+    freshness: ProjectionFreshness,
+    mut sessions: Vec<ProjectedSession>,
+) -> Vec<ProjectedSession> {
+    if matches!(
+        freshness,
+        ProjectionFreshness::Live | ProjectionFreshness::Stale
+    ) {
+        return sessions;
+    }
+    for session in &mut sessions {
+        if matches!(
+            session.state,
+            SessionState::Created
+                | SessionState::Idle
+                | SessionState::Running
+                | SessionState::Waiting
+                | SessionState::Stalled
+        ) {
+            session.state = SessionState::Disconnected;
+        }
+    }
+    sessions
 }
 
 fn locked_failure() -> ControlFailure {

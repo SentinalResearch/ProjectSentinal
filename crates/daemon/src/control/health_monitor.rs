@@ -82,8 +82,15 @@ impl ControlService {
                 (RegistryStatus::Online, ProjectionFreshness::Stale) => (false, projected),
                 _ => (false, false),
             };
-            self.set_incident(&machine_id, IncidentKind::Offline, offline, now, None);
+            let mut reachability_changed =
+                self.set_incident(&machine_id, IncidentKind::Offline, offline, now, None);
+            // Disconnected and revoked Machines are announced when that happens.
+            reachability_changed &= status != RegistryStatus::Disconnected;
             self.set_incident(&machine_id, IncidentKind::Delayed, delayed, now, None);
+            if reachability_changed {
+                // Its terminals now show as unreachable, or as they really are.
+                self.notify_registry_changed();
+            }
         }
     }
 
@@ -97,10 +104,10 @@ impl ControlService {
         let now = (self.clock)();
         match path {
             TailnetPath::Relayed => {
-                self.set_incident(machine_id, IncidentKind::Relayed, true, now, relay)
+                self.set_incident(machine_id, IncidentKind::Relayed, true, now, relay);
             }
             TailnetPath::Direct => {
-                self.set_incident(machine_id, IncidentKind::Relayed, false, now, None)
+                self.set_incident(machine_id, IncidentKind::Relayed, false, now, None);
             }
             TailnetPath::Unknown => {}
         }
@@ -113,19 +120,17 @@ impl ControlService {
         active: bool,
         at: Timestamp,
         detail: Option<&str>,
-    ) {
+    ) -> bool {
         let result = if active {
             self.store
                 .open_health_incident(machine_id, kind, at, detail)
-                .map(|_| ())
         } else {
-            self.store
-                .close_health_incident(machine_id, kind, at)
-                .map(|_| ())
+            self.store.close_health_incident(machine_id, kind, at)
         };
-        if let Err(error) = result {
+        result.unwrap_or_else(|error| {
             tracing::warn!(%error, "failed to record a health incident");
-        }
+            false
+        })
     }
 
     /// Workers whose link round trip is worth timing: online and connected.

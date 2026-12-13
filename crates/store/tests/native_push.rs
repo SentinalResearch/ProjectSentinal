@@ -198,6 +198,9 @@ fn control_acceptance_is_atomic_and_idempotent_per_device() {
             16,
         )
         .unwrap();
+    store
+        .set_push_provider_mode(PushProviderMode::WebPush, Timestamp(1_000))
+        .unwrap();
     let batch = NotificationIntentBatch {
         machine_id: MachineId("01J9Z3K8V6Q2T7M4X5C0RNB8DA".into()),
         sent_at: Timestamp(2_000),
@@ -262,6 +265,9 @@ fn the_control_pushes_each_new_question_but_folds_a_redraw() {
             16,
         )
         .unwrap();
+    store
+        .set_push_provider_mode(PushProviderMode::WebPush, Timestamp(1_000))
+        .unwrap();
     let question = |id: char, event: u64, at: i64| NotificationIntent {
         facts: NotificationFacts::Waiting,
         ..intent(id, event, 7, at)
@@ -288,4 +294,69 @@ fn the_control_pushes_each_new_question_but_folds_a_redraw() {
         2,
         "a new question pushes"
     );
+}
+
+#[test]
+fn an_iphone_is_reached_whatever_web_push_is_set_to_and_browsers_only_with_it() {
+    let store = Store::open_in_memory().unwrap();
+    store
+        .upsert_push_subscription(
+            "ps_one",
+            "hash-one",
+            &subscription(
+                "Laptop",
+                "https://push.example.invalid/a",
+                "AAECAwQFBgcICQoLDA0ODw",
+            ),
+            Timestamp(1_000),
+            16,
+        )
+        .unwrap();
+    let phone = store
+        .upsert_apns_device(
+            "ps_two",
+            "hash-two",
+            &protocol::ApnsDeviceRequest {
+                device_label: "iPhone".into(),
+                device_token: "AB".repeat(32),
+            },
+            Timestamp(1_000),
+            16,
+        )
+        .unwrap();
+    assert_eq!(phone.info.provider, protocol::PushProvider::Apns);
+    assert_eq!(phone.endpoint, "ab".repeat(32), "stored lowercase");
+    let browsers = store.push_subscription_infos().unwrap();
+    assert_eq!(browsers[0].provider, protocol::PushProvider::WebPush);
+    assert!(store.push_ingress_open().unwrap());
+    let batch = |id: char, event: u64| NotificationIntentBatch {
+        machine_id: MachineId("01J9Z3K8V6Q2T7M4X5C0RNB8DA".into()),
+        sent_at: Timestamp(2_000),
+        intents: vec![intent(id, event, event, 2_000)],
+    };
+    store
+        .accept_notification_intents(&batch('a', 1), Timestamp(2_000), 60_000, 60_000)
+        .unwrap();
+    let due = store.due_push_deliveries(Timestamp(3_000), 10).unwrap();
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].subscription.info.subscription_id, "ps_two");
+
+    store
+        .set_push_provider_mode(PushProviderMode::WebPush, Timestamp(2_000))
+        .unwrap();
+    store
+        .accept_notification_intents(&batch('b', 2), Timestamp(2_000), 60_000, 60_000)
+        .unwrap();
+    assert_eq!(
+        store
+            .due_push_deliveries(Timestamp(3_000), 10)
+            .unwrap()
+            .len(),
+        3
+    );
+
+    store
+        .set_push_provider_mode(PushProviderMode::NtfyLegacy, Timestamp(2_000))
+        .unwrap();
+    assert!(!store.push_ingress_open().unwrap());
 }

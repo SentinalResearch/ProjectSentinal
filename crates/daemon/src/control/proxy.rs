@@ -56,6 +56,10 @@ pub(super) fn routes(
             get(routed_output),
         )
         .route(
+            "/api/v1/machines/{machine_id}/sessions/{session_id}/prompt",
+            get(routed_prompt),
+        )
+        .route(
             "/api/v1/machines/{machine_id}/ping",
             get(super::ping::machine_ping),
         )
@@ -168,6 +172,11 @@ async fn routed_websocket(
             Err(error) => return failure_response(unreachable_worker(error)),
         };
     request.headers_mut().insert(AUTHORIZATION, bearer);
+    for (name, value) in device_headers(&state.auth, &owner_token) {
+        if let Ok(value) = HeaderValue::from_str(&value) {
+            request.headers_mut().insert(name, value);
+        }
+    }
     let upstream =
         match tokio::time::timeout(CONNECT_TIMEOUT, crate::nodelay::connect_websocket(request))
             .await
@@ -186,6 +195,21 @@ async fn routed_websocket(
     upgrade
         .on_upgrade(move |browser| proxy_socket(browser, upstream, state.auth, owner_token))
         .into_response()
+}
+
+/// The headers naming the owner's signed-in app to a worker, so its audit
+/// lines say which device typed (4.N); none for a browser.
+pub(super) fn device_headers(auth: &AuthManager, owner_token: &str) -> Vec<(&'static str, String)> {
+    match auth.device_of(owner_token) {
+        Ok(Some((id, name))) => crate::audit::AuditDevice::new(&id, &name)
+            .map(|device| device.header_values().to_vec())
+            .unwrap_or_default(),
+        Ok(None) => Vec::new(),
+        Err(error) => {
+            tracing::warn!(%error, "could not look up the signed-in device");
+            Vec::new()
+        }
+    }
 }
 
 async fn proxy_socket(
@@ -233,9 +257,38 @@ async fn routed_output(
         path.push('?');
         path.push_str(&query);
     }
+    forward_get(&state, &target, &path).await
+}
+
+/// The question a worker's Session is waiting on, for a notification
+/// extension (4.N gap 5): no query is forwarded.
+async fn routed_prompt(
+    State(state): State<ProxyState>,
+    Path((machine_id, session_id)): Path<(String, u64)>,
+    headers: HeaderMap,
+) -> Response {
+    let supplied = credential_from_headers(&headers, state.development);
+    let (target, _) = match owner_target(&state, supplied.as_deref(), machine_id) {
+        Ok(value) => value,
+        Err(error) => return failure_response(error),
+    };
+    if let Err(error) = prove_identity(&state, &target).await {
+        return failure_response(error);
+    }
+    forward_get(
+        &state,
+        &target,
+        &format!("/api/v1/sessions/{session_id}/prompt"),
+    )
+    .await
+}
+
+/// GET `path` on the worker with the control's credential, passing back its
+/// status, body and the headers a client reads.
+async fn forward_get(state: &ProxyState, target: &RoutingTarget, path: &str) -> Response {
     let response = match state
         .http
-        .get(worker_url(&target, "http", &path))
+        .get(worker_url(target, "http", path))
         .bearer_auth(target.control_credential.expose())
         .send()
         .await
@@ -252,6 +305,7 @@ async fn routed_output(
     let mut reply = Response::builder().status(status);
     for name in [
         "content-type",
+        "cache-control",
         "x-sentinal-output-warning",
         "x-sentinal-output-complete",
         "x-sentinal-output-next-offset",

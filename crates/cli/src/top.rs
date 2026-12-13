@@ -80,7 +80,7 @@ pub async fn fetch_events(
 
 fn unexpected(message: DaemonMessage) -> ClientError {
     match message {
-        DaemonMessage::Error { message } => ClientError::Daemon(message),
+        DaemonMessage::Error { message, .. } => ClientError::Daemon(message),
         other => ClientError::Daemon(format!("unexpected daemon response: {}", wire_name(&other))),
     }
 }

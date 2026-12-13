@@ -450,6 +450,8 @@ fn audit_log_records_metadata_but_not_terminal_bytes() {
         session_id: SessionId(7),
         byte_count: 19,
         resize: None,
+        device: None,
+        answered_event_id: None,
     };
 
     log.append(&record).unwrap();

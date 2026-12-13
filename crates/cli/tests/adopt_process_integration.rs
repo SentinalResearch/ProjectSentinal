@@ -182,7 +182,9 @@ async fn adopt_process_integration() {
         })
         .await
         .unwrap();
-    assert!(matches!(&refused, DaemonMessage::Error { message } if message.contains("PROCESS")));
+    assert!(
+        matches!(&refused, DaemonMessage::Error { message, .. } if message.contains("PROCESS"))
+    );
     assert!(alive(pid));
 
     // The test (not Sentinal) ends the job; the Session ends with unknown exit.

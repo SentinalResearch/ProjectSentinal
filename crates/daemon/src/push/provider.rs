@@ -2,7 +2,7 @@
 
 use super::{endpoint::validate_push_endpoint_shape, key_store::VapidKeyStore};
 use base64ct::{Base64UrlUnpadded, Encoding as _};
-use protocol::{NotificationCategory, Timestamp};
+use protocol::{NotificationCategory, PushProvider, Timestamp};
 use serde::{Deserialize, Serialize};
 use web_push_native::{p256::PublicKey, Auth, WebPushBuilder};
 
@@ -89,6 +89,7 @@ impl SafePushPayload {
 /// Provider-ready encrypted request without exposing dependency HTTP types.
 #[derive(Clone, PartialEq, Eq)]
 pub struct BuiltPushRequest {
+    provider: PushProvider,
     url: String,
     host: String,
     headers: Vec<(String, String)>,
@@ -99,6 +100,7 @@ impl std::fmt::Debug for BuiltPushRequest {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("BuiltPushRequest")
+            .field("provider", &self.provider)
             .field("url", &"[redacted]")
             .field("headers", &"[redacted]")
             .field("body_bytes", &self.body.len())
@@ -107,6 +109,32 @@ impl std::fmt::Debug for BuiltPushRequest {
 }
 
 impl BuiltPushRequest {
+    pub(crate) fn new(
+        provider: PushProvider,
+        url: String,
+        host: String,
+        headers: Vec<(String, String)>,
+        body: Vec<u8>,
+    ) -> Self {
+        Self {
+            provider,
+            url,
+            host,
+            headers,
+            body,
+        }
+    }
+
+    /// The push service this request goes to.
+    pub fn provider(&self) -> PushProvider {
+        self.provider
+    }
+
+    /// Full request URL; for APNs it holds the device token, so never log it.
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
     /// Total bounded provider request bytes, excluding transport framing.
     pub fn encoded_size(&self) -> u32 {
         let headers = self
@@ -182,12 +210,13 @@ impl WebPushProvider {
                 .map_err(|_| PushBuildError::Invalid("generated header was not text"))?;
             headers.push((name.as_str().to_string(), text.to_string()));
         }
-        Ok(BuiltPushRequest {
-            url: endpoint.to_string(),
-            host: validated.host,
+        Ok(BuiltPushRequest::new(
+            PushProvider::WebPush,
+            endpoint.to_string(),
+            validated.host,
             headers,
             body,
-        })
+        ))
     }
 }
 

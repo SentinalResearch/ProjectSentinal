@@ -279,7 +279,18 @@ pub async fn run() -> Result<(), DaemonError> {
             tracing::warn!("using compile-time Web Push acceptance transport");
             return crate::push::e2e::accepted_gateway(store.clone(), settings, Arc::new(now));
         }
-        PushGateway::new(store.clone(), settings, Arc::new(now))
+        let apns = control
+            .apns
+            .as_ref()
+            .map(|apns| crate::push::apns::ApnsSettings {
+                key_file: config.config_dir.join(crate::push::apns::KEY_FILE),
+                key_id: apns.key_id.clone(),
+                team_id: apns.team_id.clone(),
+                bundle_id: apns.bundle_id.clone(),
+                environment: apns.environment,
+                owner_uid: daemon_uid,
+            });
+        PushGateway::new(store.clone(), settings, Arc::new(now)).with_apns(apns)
     });
     let watcher_adapters = load_adapters(&config.config_dir.join("adapters"))?;
     let (projects, project_problems) =

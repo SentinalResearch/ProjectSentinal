@@ -1,6 +1,6 @@
 //! Append-only audit records for remote terminal input.
 
-use protocol::{SessionId, Timestamp};
+use protocol::{EventId, SessionId, Timestamp};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -23,6 +23,103 @@ pub struct AuditRecord {
     /// input; `byte_count` is then 0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resize: Option<AuditResize>,
+    /// The signed-in app that sent it, when one did (4.N).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<AuditDevice>,
+    /// The question this input answered, for `ANSWER_PROMPT` (4.N). What
+    /// was typed is never recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_event_id: Option<EventId>,
+}
+
+/// A device sign-in, as audit lines name it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuditDevice {
+    /// The device sign-in's ID (`Settings → Account → Signed-in apps`).
+    pub id: String,
+    /// Its name, such as "Owner's iPhone".
+    pub name: String,
+}
+
+/// Header naming the device sign-in input came through the control from.
+/// A worker believes it only beside the control's own link credential.
+pub const DEVICE_ID_HEADER: &str = "x-sentinal-device-id";
+/// Header carrying that device's name, percent-encoded.
+pub const DEVICE_NAME_HEADER: &str = "x-sentinal-device-name";
+const MAX_DEVICE_TEXT: usize = 64;
+
+impl AuditDevice {
+    /// A device from its sign-in's ID and name; none unless both are sane.
+    pub fn new(id: &str, name: &str) -> Option<Self> {
+        let id_ok = !id.is_empty()
+            && id.len() <= MAX_DEVICE_TEXT
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-');
+        let name_ok = !name.trim().is_empty()
+            && name.chars().count() <= MAX_DEVICE_TEXT
+            && !name.chars().any(char::is_control);
+        (id_ok && name_ok).then(|| Self {
+            id: id.to_string(),
+            name: name.to_string(),
+        })
+    }
+
+    /// The two header values that carry this device to a worker.
+    pub fn header_values(&self) -> [(&'static str, String); 2] {
+        let mut name = String::new();
+        for byte in self.name.bytes() {
+            if byte.is_ascii_alphanumeric() || b" -_.".contains(&byte) {
+                name.push(char::from(byte));
+            } else {
+                name.push_str(&format!("%{byte:02X}"));
+            }
+        }
+        [
+            (DEVICE_ID_HEADER, self.id.clone()),
+            (DEVICE_NAME_HEADER, name),
+        ]
+    }
+
+    /// The device [`Self::header_values`] carried, if they are sane.
+    pub fn from_header_values(id: Option<&str>, name: Option<&str>) -> Option<Self> {
+        let name = percent_decode(name?)?;
+        Self::new(id?, &name)
+    }
+}
+
+fn percent_decode(text: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.bytes();
+    while let Some(byte) = rest.next() {
+        if byte == b'%' {
+            let high = char::from(rest.next()?).to_digit(16)?;
+            let low = char::from(rest.next()?).to_digit(16)?;
+            bytes.push(u8::try_from(high * 16 + low).ok()?);
+        } else {
+            bytes.push(byte);
+        }
+    }
+    String::from_utf8(bytes).ok()
+}
+
+/// Where input came from, for its audit line.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct InputSource {
+    /// Remote socket address or other client identifier.
+    pub client_addr: String,
+    /// The signed-in app that sent it, when one did.
+    pub device: Option<AuditDevice>,
+}
+
+impl InputSource {
+    /// Input from `client_addr` with no device named.
+    pub fn address(client_addr: &str) -> Self {
+        Self {
+            client_addr: client_addr.to_string(),
+            device: None,
+        }
+    }
 }
 
 /// A Session size accepted from a viewer's report.
@@ -105,5 +202,45 @@ impl AuditLog {
             path: self.path.clone(),
             source,
         })
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod device_tests {
+    use super::AuditDevice;
+
+    #[test]
+    fn a_device_crosses_the_proxy_intact() {
+        for name in ["Owner's iPhone", "Sohith’s iPad", "Büro Mac 2"] {
+            let device = AuditDevice::new("dev_0123-ab", name).unwrap();
+            let [(_, id), (_, encoded)] = device.header_values();
+            assert!(encoded.is_ascii() && !encoded.contains(['\r', '\n']));
+            assert_eq!(
+                AuditDevice::from_header_values(Some(&id), Some(&encoded)),
+                Some(device)
+            );
+        }
+    }
+
+    #[test]
+    fn odd_device_headers_are_ignored() {
+        assert_eq!(
+            AuditDevice::from_header_values(Some("a b"), Some("x")),
+            None
+        );
+        assert_eq!(
+            AuditDevice::from_header_values(Some("d"), Some("%0Aevil")),
+            None
+        );
+        assert_eq!(
+            AuditDevice::from_header_values(Some("d"), Some("%ZZ")),
+            None
+        );
+        assert_eq!(AuditDevice::from_header_values(Some("d"), None), None);
+        assert_eq!(
+            AuditDevice::from_header_values(Some("d"), Some(&"x".repeat(65))),
+            None
+        );
     }
 }

@@ -118,7 +118,7 @@ fn exercise(daemon: &Daemon, shell: &str) {
         },
     ));
     assert!(
-        matches!(&refused, DaemonMessage::Error { message } if message.contains("COMMANDS")),
+        matches!(&refused, DaemonMessage::Error { message, .. } if message.contains("COMMANDS")),
         "{refused:?}"
     );
 

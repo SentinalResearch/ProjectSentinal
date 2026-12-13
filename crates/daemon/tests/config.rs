@@ -382,6 +382,46 @@ fn control_display_name_is_optional_and_must_be_a_safe_name() {
 }
 
 #[test]
+fn iphone_notifications_need_every_apns_field_and_a_known_environment() {
+    use daemon::push::apns::ApnsEnvironment;
+    let base = "[control]\nenabled = true\npublic_url = \"https://c.example.ts.net\"\n";
+    let config = DaemonConfig::from_toml(base, Path::new("/home/me")).unwrap();
+    assert_eq!(config.control.unwrap().apns, None);
+    let good = "[control.apns]\nkey_id = \"ABC123DEFG\"\nteam_id = \"TEAM123456\"\n\
+                bundle_id = \"com.sentinalresearch.Sentinal\"\nenvironment = \"sandbox\"\n";
+    let config = DaemonConfig::from_toml(&format!("{base}{good}"), Path::new("/home/me")).unwrap();
+    let apns = config.control.unwrap().apns.unwrap();
+    assert_eq!(apns.key_id, "ABC123DEFG");
+    assert_eq!(apns.team_id, "TEAM123456");
+    assert_eq!(apns.bundle_id, "com.sentinalresearch.Sentinal");
+    assert_eq!(apns.environment, ApnsEnvironment::Sandbox);
+    let production = good.replace("sandbox", "production");
+    let config =
+        DaemonConfig::from_toml(&format!("{base}{production}"), Path::new("/home/me")).unwrap();
+    assert_eq!(
+        config.control.unwrap().apns.unwrap().environment,
+        ApnsEnvironment::Production
+    );
+    for bad in [
+        good.replace("ABC123DEFG", "short"),
+        good.replace("TEAM123456", "team-12345"),
+        good.replace("com.sentinalresearch.Sentinal", "no spaces allowed"),
+        good.replace("com.sentinalresearch.Sentinal", "nodot"),
+        good.replace("sandbox", "staging"),
+        good.replace("environment = \"sandbox\"\n", ""),
+        good.replace("key_id = \"ABC123DEFG\"\n", ""),
+    ] {
+        assert!(
+            matches!(
+                DaemonConfig::from_toml(&format!("{base}{bad}"), Path::new("/home/me")),
+                Err(ConfigError::InvalidApns(_)) | Err(ConfigError::Parse(_))
+            ),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn completion_weights_default_and_can_be_tuned() {
     use protocol::complete::CompletionWeights;
     let home = Path::new("/home/tester");

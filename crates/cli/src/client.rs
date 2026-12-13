@@ -388,7 +388,7 @@ impl DaemonClient {
                         Message::Text(text) => {
                             let message = Envelope::<DaemonMessage>::decode(text.as_str())?.payload;
                             match message {
-                                DaemonMessage::Error { message } => {
+                                DaemonMessage::Error { message, .. } => {
                                     return Err(ClientError::Daemon(message));
                                 }
                                 // `sentinal detach` inside the Session: let go,
@@ -441,7 +441,7 @@ impl DaemonClient {
                 }
                 Message::Text(text) => {
                     match Envelope::<DaemonMessage>::decode(text.as_str())?.payload {
-                        DaemonMessage::Error { message } => {
+                        DaemonMessage::Error { message, .. } => {
                             return Err(ClientError::Daemon(message));
                         }
                         DaemonMessage::SessionSize {

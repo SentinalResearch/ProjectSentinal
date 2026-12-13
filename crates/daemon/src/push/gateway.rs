@@ -1,6 +1,7 @@
 //! Control-owned VAPID keys, subscriptions, and provider selection.
 
 use super::{
+    apns::{ApnsKey, ApnsSettings, ApnsSigner},
     delivery::{PushTransport, ReqwestPushTransport},
     endpoint::{validate_push_endpoint_shape, validate_resolved_addresses},
     key_store::VapidKeyStore,
@@ -8,8 +9,8 @@ use super::{
 use crate::link_crypto;
 use base64ct::{Base64UrlUnpadded, Encoding as _};
 use protocol::{
-    PushProviderMode, PushPublicKey, PushSubscriptionInfo, PushSubscriptionList,
-    PushSubscriptionRequest, Timestamp,
+    ApnsDeviceRequest, PushProvider, PushProviderMode, PushPublicKey, PushSubscriptionInfo,
+    PushSubscriptionList, PushSubscriptionRequest, Timestamp,
 };
 use std::{
     future::Future,
@@ -48,6 +49,13 @@ pub struct PushGateway {
     resolver: PushResolver,
     key: Arc<Mutex<Option<VapidKeyStore>>>,
     transport: Arc<dyn PushTransport>,
+    apns: Option<Arc<ApnsState>>,
+}
+
+/// APNs settings and the signer, loaded on first use.
+struct ApnsState {
+    settings: ApnsSettings,
+    signer: Mutex<Option<ApnsSigner>>,
 }
 
 /// Secret-free failure suitable for a bounded control HTTP response.
@@ -65,6 +73,11 @@ pub enum PushGatewayError {
     /// Web Push cannot be enabled without a device.
     #[error("Web Push requires at least one active subscribed device")]
     NoDevices,
+    /// The iPhone app registered but this control has no APNs key set up.
+    #[error(
+        "this control is not set up for iPhone notifications ([control.apns] and push-apns.p8)"
+    )]
+    ApnsNotConfigured,
     /// Owner-only key or SQLite state failed.
     #[error("push gateway could not complete the operation")]
     Internal,
@@ -117,7 +130,75 @@ impl PushGateway {
             resolver,
             key: Arc::new(Mutex::new(None)),
             transport,
+            apns: None,
         }
+    }
+
+    /// Reach the iPhone app through APNs as well; `None` leaves it off.
+    pub fn with_apns(mut self, settings: Option<ApnsSettings>) -> Self {
+        self.apns = settings.map(|settings| {
+            Arc::new(ApnsState {
+                settings,
+                signer: Mutex::new(None),
+            })
+        });
+        self
+    }
+
+    /// Validate and idempotently add or refresh the iPhone app's device token.
+    pub fn register_apns_device(
+        &self,
+        request: ApnsDeviceRequest,
+    ) -> Result<PushSubscriptionInfo, PushGatewayError> {
+        request
+            .validate()
+            .map_err(|error| PushGatewayError::Invalid(error.to_string()))?;
+        // Refuse a token this control could never use, and say why.
+        self.apns_signer()?;
+        let proposed_id = link_crypto::new_handle("ps").map_err(|_| PushGatewayError::Internal)?;
+        let token_hash = link_crypto::sha256_hex(&format!("apns:{}", request.normalized_token()));
+        self.store
+            .upsert_apns_device(
+                &proposed_id,
+                &token_hash,
+                &request,
+                (self.clock)(),
+                MAX_DEVICES,
+            )
+            .map(|stored| stored.info)
+            .map_err(|error| match error {
+                store::StoreError::PushDeviceLimit { .. } => {
+                    PushGatewayError::Invalid("owner already has 16 active devices".into())
+                }
+                _ => PushGatewayError::Internal,
+            })
+    }
+
+    /// The APNs settings and signer, loading the key on first use.
+    pub(crate) fn apns_signer(&self) -> Result<(ApnsSettings, ApnsSigner), PushGatewayError> {
+        let state = self
+            .apns
+            .as_ref()
+            .ok_or(PushGatewayError::ApnsNotConfigured)?;
+        let mut signer = state
+            .signer
+            .lock()
+            .map_err(|_| PushGatewayError::Internal)?;
+        if signer.is_none() {
+            let key = ApnsKey::load(&state.settings.key_file, state.settings.owner_uid).map_err(
+                |error| {
+                    tracing::error!(%error, "APNs key unavailable");
+                    PushGatewayError::ApnsNotConfigured
+                },
+            )?;
+            *signer = Some(ApnsSigner::new(
+                key,
+                &state.settings.key_id,
+                &state.settings.team_id,
+            ));
+        }
+        let signer = signer.clone().ok_or(PushGatewayError::Internal)?;
+        Ok((state.settings.clone(), signer))
     }
 
     /// Load or create the stable VAPID key after an explicit owner action.
@@ -197,12 +278,7 @@ impl PushGateway {
             .map_err(|_| PushGatewayError::Internal)?
         {
             true => {
-                if self
-                    .store
-                    .active_push_subscriptions()
-                    .map_err(|_| PushGatewayError::Internal)?
-                    .is_empty()
-                {
+                if !self.has_active_browser()? {
                     self.store
                         .set_push_provider_mode(PushProviderMode::Disabled, (self.clock)())
                         .map_err(|_| PushGatewayError::Internal)?;
@@ -218,13 +294,7 @@ impl PushGateway {
         &self,
         mode: PushProviderMode,
     ) -> Result<PushSubscriptionList, PushGatewayError> {
-        if mode == PushProviderMode::WebPush
-            && self
-                .store
-                .active_push_subscriptions()
-                .map_err(|_| PushGatewayError::Internal)?
-                .is_empty()
-        {
+        if mode == PushProviderMode::WebPush && !self.has_active_browser()? {
             return Err(PushGatewayError::NoDevices);
         }
         self.store
@@ -233,9 +303,19 @@ impl PushGateway {
         self.subscriptions()
     }
 
-    /// Whether heartbeats should instruct workers to upload native intents.
+    /// Whether heartbeats should instruct workers to upload native intents:
+    /// Web Push is selected, or an iPhone is registered (and ntfy is not).
     pub fn notification_ingress(&self) -> bool {
-        self.store.push_provider_mode().ok() == Some(PushProviderMode::WebPush)
+        self.store.push_ingress_open().unwrap_or(false)
+    }
+
+    fn has_active_browser(&self) -> Result<bool, PushGatewayError> {
+        Ok(self
+            .store
+            .active_push_subscriptions()
+            .map_err(|_| PushGatewayError::Internal)?
+            .iter()
+            .any(|device| device.info.provider == PushProvider::WebPush))
     }
 
     /// Current mutually exclusive provider mode, defaulting safely to disabled.

@@ -24,6 +24,7 @@ use store::Store;
 const START: i64 = 1_790_000_000_000;
 
 struct Harness {
+    name: String,
     manager: SessionManager,
     fake: Arc<FakePty>,
     clock: Arc<AtomicI64>,
@@ -60,6 +61,7 @@ fn harness(name: &str) -> Harness {
     )
     .unwrap();
     Harness {
+        name: name.into(),
         manager,
         fake,
         clock,
@@ -234,4 +236,80 @@ async fn a_full_screen_agent_s_menu_is_read_from_the_screen_with_its_words_intac
     h.quiet_for(id, 1_100);
     h.quiet_for(id, 1_100);
     h.wait_for(id, SessionState::Running).await;
+}
+
+fn audit_lines(h: &Harness) -> Vec<serde_json::Value> {
+    let dir =
+        std::env::temp_dir().join(format!("sentinal-prompt-{}-{}", std::process::id(), h.name));
+    std::fs::read_to_string(dir.join("audit.jsonl"))
+        .unwrap_or_default()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+fn from_phone() -> daemon::audit::InputSource {
+    daemon::audit::InputSource {
+        client_addr: "100.64.0.9:51000".into(),
+        device: Some(daemon::audit::AuditDevice {
+            id: "dev_0123".into(),
+            name: "Owner's iPhone".into(),
+        }),
+    }
+}
+
+/// A `[y/N]` answer sent from the lock screen a minute late must not land on
+/// a newer question (4.N gap 1).
+#[tokio::test]
+async fn a_line_answer_lands_only_on_the_question_it_answers() {
+    let h = harness("line");
+    let id = h.running_command().await;
+    h.fake.output(id, b"ok? [y/N] ").unwrap();
+    tokio::time::sleep(Duration::from_millis(40)).await;
+    h.quiet_for(id, 3_000);
+    h.wait_for(id, SessionState::Waiting).await;
+
+    let asked = h.manager.current_prompt(id).unwrap().expect("a question");
+    assert_eq!(asked.kind, protocol::PromptKind::Line);
+    assert_eq!(asked.prompt.as_deref(), Some("ok? [y/N]"));
+
+    let stale = protocol::EventId(asked.event_id.0 + 1_000);
+    let refused = h
+        .manager
+        .answer_line(id, stale, "y", true, &from_phone())
+        .unwrap_err();
+    assert_eq!(
+        refused.request_code(),
+        Some(protocol::RequestErrorCode::PromptChanged)
+    );
+    assert!(h.fake.input(id).unwrap().is_empty(), "nothing typed");
+    assert!(audit_lines(&h).is_empty(), "nothing to audit");
+
+    h.manager
+        .answer_line(id, asked.event_id, "y", true, &from_phone())
+        .unwrap();
+    assert_eq!(h.fake.input(id).unwrap(), b"y\r");
+    let lines = audit_lines(&h);
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["byte_count"], 2);
+    assert_eq!(lines[0]["answered_event_id"], asked.event_id.0);
+    assert_eq!(lines[0]["device"]["name"], "Owner's iPhone");
+    assert_eq!(lines[0]["device"]["id"], "dev_0123");
+    assert!(
+        !lines[0].to_string().contains("\"y\""),
+        "the audit log never holds what was typed"
+    );
+
+    // The program carries on: there is no question any more.
+    h.fake.output(id, b"y\r\n").unwrap();
+    h.wait_for(id, SessionState::Running).await;
+    assert_eq!(h.manager.current_prompt(id).unwrap(), None);
+    let late = h
+        .manager
+        .answer_line(id, asked.event_id, "y", true, &from_phone())
+        .unwrap_err();
+    assert_eq!(
+        late.request_code(),
+        Some(protocol::RequestErrorCode::NotWaiting)
+    );
 }

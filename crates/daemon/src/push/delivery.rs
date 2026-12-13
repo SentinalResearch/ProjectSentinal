@@ -7,7 +7,7 @@ use super::{
 use futures_util::{stream, StreamExt};
 use protocol::{
     NotificationDeliveryState, NotificationFacts, NotificationJournalEntry,
-    NotificationResultClass, Resource, Timestamp,
+    NotificationResultClass, PushProvider, Resource, Timestamp,
 };
 use std::{
     future::Future,
@@ -64,14 +64,18 @@ impl PushTransport for ReqwestPushTransport {
                 .into_iter()
                 .map(|address| SocketAddr::new(address, 443))
                 .collect();
-            let client = match reqwest::Client::builder()
+            let apns = request.provider() == PushProvider::Apns;
+            let mut client = reqwest::Client::builder()
                 .https_only(true)
                 .redirect(reqwest::redirect::Policy::none())
                 .connect_timeout(Duration::from_secs(3))
                 .timeout(Duration::from_secs(5))
-                .resolve_to_addrs(&host, &sockets)
-                .build()
-            {
+                .resolve_to_addrs(&host, &sockets);
+            if apns {
+                // APNs speaks only HTTP/2.
+                client = client.http2_prior_knowledge();
+            }
+            let client = match client.build() {
                 Ok(client) => client,
                 Err(_) => return PushSendResult::ConnectionFailed,
             };
@@ -79,6 +83,20 @@ impl PushTransport for ReqwestPushTransport {
             let mut builder = client.post(url).body(body);
             for (name, value) in headers {
                 builder = builder.header(name, value);
+            }
+            if apns {
+                return match builder.send().await {
+                    Ok(response) => {
+                        let status = response.status().as_u16();
+                        let retry_after = retry_after(&response);
+                        // Apple's error body is a short JSON reason.
+                        let body = response.text().await.unwrap_or_default();
+                        let body: String = body.chars().take(512).collect();
+                        super::apns::classify_response(status, &body, retry_after)
+                    }
+                    Err(error) if error.is_timeout() => PushSendResult::Timeout,
+                    Err(_) => PushSendResult::ConnectionFailed,
+                };
             }
             match builder.send().await {
                 Ok(response) if response.status().is_success() => PushSendResult::Accepted,
@@ -89,12 +107,7 @@ impl PushTransport for ReqwestPushTransport {
                     PushSendResult::PayloadTooLarge
                 }
                 Ok(response) if response.status().as_u16() == 429 => {
-                    let seconds = response
-                        .headers()
-                        .get("retry-after")
-                        .and_then(|value| value.to_str().ok())
-                        .and_then(|value| value.parse().ok());
-                    PushSendResult::RateLimited(seconds)
+                    PushSendResult::RateLimited(retry_after(&response))
                 }
                 Ok(response)
                     if matches!(response.status().as_u16(), 408 | 425)
@@ -108,6 +121,14 @@ impl PushTransport for ReqwestPushTransport {
             }
         })
     }
+}
+
+fn retry_after(response: &reqwest::Response) -> Option<u64> {
+    response
+        .headers()
+        .get("retry-after")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse().ok())
 }
 
 impl PushGateway {
@@ -176,6 +197,9 @@ impl PushGateway {
         {
             return self.finish_delivery(delivery, PushSendResult::Expired, None);
         }
+        if delivery.subscription.info.provider == PushProvider::Apns {
+            return self.deliver_apns(delivery).await;
+        }
         let shape =
             match super::endpoint::validate_push_endpoint_shape(&delivery.subscription.endpoint) {
                 Ok(shape) => shape,
@@ -207,6 +231,57 @@ impl PushGateway {
             &delivery.subscription.keys.auth,
             &payload,
             &key,
+        ) {
+            Ok(request) => request,
+            Err(_) => return self.finish_delivery(delivery, PushSendResult::ClientError, None),
+        };
+        let request_bytes = Some(request.encoded_size());
+        let result = self.transport().send(request, addresses).await;
+        self.finish_delivery(delivery, result, request_bytes)
+    }
+
+    async fn deliver_apns(&self, delivery: PushDelivery) -> Result<bool, PushGatewayError> {
+        let Ok((settings, signer)) = self.apns_signer() else {
+            // The key or [control.apns] was removed after the phone registered.
+            return self.finish_delivery(delivery, PushSendResult::ClientError, None);
+        };
+        let host = settings.environment.host();
+        // The host is a constant, but a poisoned resolver must still not
+        // steer the request onto the Tailnet or a private network.
+        let addresses = match (self.resolver())(host.to_string(), 443).await {
+            Ok(addresses) => addresses,
+            Err(_) => {
+                return self.finish_delivery(delivery, PushSendResult::ConnectionFailed, None)
+            }
+        };
+        if validate_resolved_addresses(&addresses).is_err() {
+            return self.finish_delivery(delivery, PushSendResult::ClientError, None);
+        }
+        let machine_name = self
+            .store()
+            .registry_machine(&delivery.machine_id)
+            .ok()
+            .flatten()
+            .map_or_else(|| "Machine".to_string(), |machine| machine.display_name);
+        let Ok(payload) = payload_for(&delivery, &machine_name) else {
+            return self.finish_delivery(delivery, PushSendResult::PayloadTooLarge, None);
+        };
+        let now = self.now();
+        let Ok(bearer) = signer.bearer(now) else {
+            return self.finish_delivery(delivery, PushSendResult::ClientError, None);
+        };
+        let route = super::apns::ApnsRoute {
+            machine_id: delivery.machine_id.clone(),
+            session_id: delivery.session_id,
+            event_id: delivery.intent.event_id,
+        };
+        let request = match super::apns::build_request(
+            &settings,
+            &bearer,
+            &delivery.subscription.endpoint,
+            &payload,
+            &route,
+            now,
         ) {
             Ok(request) => request,
             Err(_) => return self.finish_delivery(delivery, PushSendResult::ClientError, None),
