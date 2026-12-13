@@ -4,10 +4,49 @@
 
 import Foundation
 
-/// `POST /api/v1/auth/login`.
+/// `POST /api/v1/auth/login`. With a device name the control signs the app in as a
+/// device: 30 days from its last use instead of a browser's 24 hours. A control from
+/// before device sign-ins ignores the name and signs it in as a browser.
 public struct AuthLoginRequest: Encodable, Sendable {
     public let password: String
-    public init(password: String) { self.password = password }
+    public let deviceName: String?
+
+    enum CodingKeys: String, CodingKey { case password; case deviceName = "device_name" }
+
+    public init(password: String, deviceName: String? = nil) {
+        self.password = password
+        self.deviceName = deviceName
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(password, forKey: .password)
+        try container.encodeIfPresent(deviceName, forKey: .deviceName)
+    }
+}
+
+/// The name a device signs in under, made to pass the control's check (1–64
+/// characters, no control characters) so a sign-in never fails on it.
+public enum DeviceName {
+    public static let maxCharacters = 64
+
+    public static func make(_ raw: String, fallback: String = "iPhone") -> String {
+        let scalars = raw.unicodeScalars.filter { $0.properties.generalCategory != .control }
+        var name = String(String.UnicodeScalarView(scalars)).trimmingCharacters(in: .whitespacesAndNewlines)
+        // The control counts Unicode scalars, as Rust's `chars()` does.
+        if name.unicodeScalars.count > maxCharacters {
+            name = String(String.UnicodeScalarView(name.unicodeScalars.prefix(maxCharacters)))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return name.isEmpty ? fallback : name
+    }
+}
+
+/// `GET /api/v1/auth/session`: when this sign-in ends. A device sign-in moves
+/// later as it is used, so the app asks rather than trusting the expiry it signed in with.
+public struct AuthSessionInfo: Decodable, Sendable, Equatable {
+    public let expiresAt: Timestamp
+    enum CodingKeys: String, CodingKey { case expiresAt = "expires_at" }
 }
 
 /// The owner sign-in the control issued: a bearer token and when it ends.
@@ -118,16 +157,28 @@ public struct ControlClient: Sendable {
     }
 
     /// Signs in with the owner password. The password is sent once, in the body, over HTTPS.
-    public func login(password: String) async throws -> AuthSession {
+    public func login(password: String, deviceName: String? = nil) async throws -> AuthSession {
         var request = URLRequest(url: base.appending(path: "api/v1/auth/login"))
         request.httpMethod = "POST"
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(AuthLoginRequest(password: password))
+        request.httpBody = try JSONEncoder().encode(AuthLoginRequest(password: password, deviceName: deviceName))
         let (data, response) = try await send(request)
         if response.statusCode == 200 { return try JSONDecoder().decode(AuthSession.self, from: data) }
         if let failure = try? JSONDecoder().decode(AuthFailure.self, from: data) { throw failure.error }
         throw SentinalError.http(response.statusCode, path: "/api/v1/auth/login")
+    }
+
+    /// When this sign-in ends now. Asking counts as using it.
+    public func sessionInfo(token: String) async throws -> AuthSessionInfo {
+        var request = authorized("api/v1/auth/session", token: token)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, response) = try await send(request)
+        switch response.statusCode {
+        case 200: return try JSONDecoder().decode(AuthSessionInfo.self, from: data)
+        case 401: throw SentinalError.signedOut
+        default: throw SentinalError.http(response.statusCode, path: "/api/v1/auth/session")
+        }
     }
 
     /// Ends this sign-in at the control.

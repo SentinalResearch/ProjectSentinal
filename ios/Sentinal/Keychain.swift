@@ -12,6 +12,15 @@ struct Credentials: Codable, Equatable {
     let expiresAt: Int64
 
     var expired: Bool { Double(expiresAt) / 1000 <= Date().timeIntervalSince1970 }
+
+    /// The same sign-in: the expiry moves later as an app sign-in is used, so it is left out.
+    static func == (lhs: Credentials, rhs: Credentials) -> Bool {
+        lhs.base == rhs.base && lhs.token == rhs.token
+    }
+
+    func until(_ expiresAt: Int64) -> Credentials {
+        Credentials(base: base, token: token, expiresAt: expiresAt)
+    }
 }
 
 enum Keychain {

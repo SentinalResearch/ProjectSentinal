@@ -52,7 +52,7 @@ struct ConnectView: View {
                         .font(.subheadline).foregroundStyle(Theme.text2)
                         .frame(minHeight: 44)
                 }
-                Text("The password is sent once, over HTTPS, and never kept. The sign-in lasts 24 hours and lives in this iPhone's Keychain.")
+                Text("The password is sent once, over HTTPS, and never kept. The sign-in lives in this iPhone's Keychain and lasts 30 days from its last use (24 hours with an older control).")
                     .font(.footnote).foregroundStyle(Theme.text3)
             }
             .padding(.horizontal, Theme.margin)

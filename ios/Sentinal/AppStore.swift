@@ -116,7 +116,10 @@ final class AppStore {
     /// Signs in with the owner password, keeps the token in the Keychain and goes live.
     func signIn(address: String, password: String) async throws {
         let base = try ControlAddress.parse(address, allowLoopback: Self.allowLoopback)
-        let session = try await ControlClient(base: base).login(password: password)
+        // A named device stays signed in 30 days from its last use, not 24 hours.
+        let device = UIDevice.current
+        let name = DeviceName.make(device.name, fallback: device.model)
+        let session = try await ControlClient(base: base).login(password: password, deviceName: name)
         let saved = Credentials(base: base, token: session.token, expiresAt: session.expiresAt)
         try Keychain.save(saved)
         UserDefaults.standard.set(false, forKey: "useDemo")
@@ -149,6 +152,18 @@ final class AppStore {
     func leaveDemo() {
         UserDefaults.standard.set(false, forKey: "useDemo")
         reset(to: .signedOut)
+    }
+
+    /// Keeps the saved expiry in step with the control's: using an app sign-in moves it
+    /// later, and the app would otherwise sign itself out at the date it signed in with.
+    /// Best effort: on failure the saved one stands and the next connection asks again.
+    private func refreshExpiry(client: ControlClient, credentials: Credentials) async {
+        guard let info = try? await client.sessionInfo(token: credentials.token),
+              mode == .live, let current = self.credentials, current == credentials,
+              info.expiresAt != current.expiresAt else { return }
+        let renewed = current.until(info.expiresAt)
+        try? Keychain.save(renewed)
+        self.credentials = renewed
     }
 
     private func endSignIn(_ reason: String? = nil) {
@@ -312,6 +327,7 @@ final class AppStore {
                 baseSnapshot = loaded
                 snapshot = withDirect(baseSnapshot)
                 link = .live
+                Task { [weak self] in await self?.refreshExpiry(client: client, credentials: credentials) }
                 refreshPrompts()
                 let socket = client.liveSocket(after: baseSnapshot.viewRevision, token: credentials.token)
                 socket.resume()

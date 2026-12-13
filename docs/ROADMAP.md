@@ -405,6 +405,7 @@ needs each one. The PWA stays the supported phone client.
       hold while a sheet is open (2026-12-12). Still open: a real-iPhone try
 - [x] Command blocks (fold, copy, run again, find) from the Machine's Command records and the saved output log; no protocol change (design §4.3 gap 7, 2026-12-12)
 - [x] Ended terminals replay at the sizes they were drawn at: the daemon saves each size change beside the output log and sends it as `X-Sentinal-Output-Sizes`; an additive header, approved by the owner (2026-12-13)
+- [x] The app signs in as a named device (`device_name`, from dev's device sign-ins) and keeps its saved expiry in step with the control's, so it stays signed in 30 days from its last use; a control from before device sign-ins still gives 24 hours
 - [ ] Device credential paired by approval in the PWA (option B), listed and removable
 - [ ] Control APNs provider: key file, device tokens, queue, journal, no output in payloads
 - [ ] Actionable WAITING notification with Face ID and a stale-safe answer

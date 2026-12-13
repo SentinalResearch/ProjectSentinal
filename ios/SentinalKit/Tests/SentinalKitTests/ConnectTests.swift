@@ -21,6 +21,30 @@ import Testing
         #expect(body.map { Array($0.keys).sorted() } == expected)
     }
 
+    @Test func aDeviceSignInAddsItsName() throws {
+        // As crates/protocol/tests/fixtures/auth_login_device_request.json (on dev).
+        let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(AuthLoginRequest(password: "pw", deviceName: "Owner's iPhone"))) as? [String: String]
+        #expect(body == ["password": "pw", "device_name": "Owner's iPhone"])
+        let plain = try JSONSerialization.jsonObject(with: JSONEncoder().encode(AuthLoginRequest(password: "pw"))) as? [String: String]
+        #expect(plain == ["password": "pw"])
+    }
+
+    @Test func aDeviceNameAlwaysPassesTheControlsCheck() {
+        #expect(DeviceName.make("  Sohith's iPhone \n") == "Sohith's iPhone")
+        #expect(DeviceName.make("bad\u{1B}[31mname\u{7}") == "bad[31mname")
+        #expect(DeviceName.make("   ", fallback: "iPad") == "iPad")
+        #expect(DeviceName.make("\u{0}\u{1}") == "iPhone")
+        let long = DeviceName.make(String(repeating: "é", count: 100))
+        #expect(long.unicodeScalars.count == DeviceName.maxCharacters)
+        let combining = DeviceName.make(String(repeating: "e\u{301}", count: 50))
+        #expect(combining.unicodeScalars.count <= DeviceName.maxCharacters)
+    }
+
+    @Test func theSessionInfoGivesTheCurrentExpiry() throws {
+        let info = try JSONDecoder().decode(AuthSessionInfo.self, from: Data(#"{"expires_at":1795184000000}"#.utf8))
+        #expect(info.expiresAt == 1_795_184_000_000)
+    }
+
     @Test func aWrongPasswordSaysHowManyTriesAreLeft() {
         let failure = AuthFailure(code: "INVALID_PASSWORD", message: "", attemptsRemaining: 4, retryAt: nil)
         #expect(failure.error == .wrongPassword(attemptsRemaining: 4))
