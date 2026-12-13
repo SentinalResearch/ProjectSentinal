@@ -28,10 +28,13 @@ public enum ClientRequest: Encodable, Sendable, Equatable {
     case createSession(cwd: String?, title: String?, cols: UInt16, rows: UInt16)
     /// Ends a Session's process; the daemon audit-logs it and the Session finishes.
     case kill(sessionId: UInt64)
+    /// Answers the line question in WAITING Event `eventId` (`[y/N]`): the daemon types `text`
+    /// (and Enter when `submit`), or refuses with PROMPT_CHANGED once a newer question replaced it.
+    case answerLine(sessionId: UInt64, eventId: UInt64, text: String, submit: Bool)
 
     enum CodingKeys: String, CodingKey {
-        case type, after, limit, history, cols, rows, mode, active, shell, cwd, origin, title, command
-        case sessionId = "session_id"
+        case type, after, limit, history, cols, rows, mode, active, shell, cwd, origin, title, command, text, submit
+        case sessionId = "session_id", eventId = "event_id"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -81,6 +84,12 @@ public enum ClientRequest: Encodable, Sendable, Equatable {
         case let .kill(sessionId):
             try c.encode("KILL", forKey: .type)
             try c.encode(sessionId, forKey: .sessionId)
+        case let .answerLine(sessionId, eventId, text, submit):
+            try c.encode("ANSWER_PROMPT", forKey: .type)
+            try c.encode(sessionId, forKey: .sessionId)
+            try c.encode(eventId, forKey: .eventId)
+            try c.encode(text, forKey: .text)
+            if submit { try c.encode(true, forKey: .submit) }
         }
     }
 
@@ -124,7 +133,8 @@ public enum DaemonMessage: Sendable, Equatable {
     case sessionUpdated(MachineSession)
     /// The Session's size, set by its latest active viewer; `owner` says whether that is this viewer.
     case sessionSize(sessionId: UInt64, cols: UInt16, rows: UInt16, owner: Bool)
-    case error(String)
+    /// A refusal; `code` (RequestErrorCode) is set for the ones a client handles differently.
+    case error(String, code: String? = nil)
     case other(String)
 
     /// Decodes one text frame. A different protocol version is an error, as in the Rust `Envelope::decode`.
@@ -141,6 +151,7 @@ public enum DaemonMessage: Sendable, Equatable {
             let cols: UInt16?
             let rows: UInt16?
             let owner: Bool?
+            let code: String?
         }
         struct Body: Decodable { let payload: Payload }
         let data = Data(text.utf8)
@@ -157,7 +168,7 @@ public enum DaemonMessage: Sendable, Equatable {
         case "SESSION_SIZE":
             guard let id = payload.session_id, let cols = payload.cols, let rows = payload.rows else { return .other(payload.type) }
             return .sessionSize(sessionId: id, cols: cols, rows: rows, owner: payload.owner ?? false)
-        case "ERROR": return .error(payload.message ?? "the daemon reported an error")
+        case "ERROR": return .error(payload.message ?? "the daemon reported an error", code: payload.code)
         default: return .other(payload.type)
         }
     }
@@ -362,6 +373,12 @@ public enum SentinalError: Error, Equatable, LocalizedError {
     case tlsFailed(String)
     /// The daemon refused a request and said why.
     case refused(String)
+    /// A newer question replaced the one answered; nothing was typed.
+    case promptChanged
+    /// The Session is no longer waiting for an answer; nothing was typed.
+    case notWaiting
+    /// The control has no Apple push key, so it can't notify this iPhone.
+    case pushNotConfigured
 
     public var errorDescription: String? {
         switch self {
@@ -376,6 +393,9 @@ public enum SentinalError: Error, Equatable, LocalizedError {
         case let .unreachable(host): "Can't reach \(host). Is Tailscale on?"
         case let .tlsFailed(host): "Could not verify a secure HTTPS connection to \(host)."
         case let .refused(reason): "The Machine refused: \(reason)."
+        case .promptChanged: "The question changed. Look again before answering."
+        case .notWaiting: "It isn't waiting for an answer any more."
+        case .pushNotConfigured: "Your control has no Apple push key yet (docs/SETUP.md, \"iPhone notifications\")."
         }
     }
 }

@@ -29,6 +29,10 @@ final class AppStore {
     private(set) var banner: String?
     /// Counts answers and interrupts, so the view can play a haptic.
     private(set) var feedbackTick = 0
+    /// A terminal a tapped notification asked to open; the root view shows it and clears this.
+    var openRequest: SessionKey?
+    /// Told when a sign-in ends, with the one that ended (notifications take this iPhone off the control's list).
+    @ObservationIgnored var onSignedOut: ((Credentials?) -> Task<Void, Never>?)?
 
     private var liveTask: Task<Void, Never>?
     private var directTask: Task<Void, Never>?
@@ -131,11 +135,16 @@ final class AppStore {
 
     /// Ends the sign-in at the control (best effort) and here.
     func signOut() {
-        if let credentials {
-            let client = ControlClient(base: credentials.base)
-            Task { try? await client.logout(token: credentials.token) }
+        let ended = credentials
+        // This iPhone leaves the control's notification list before its token is ended.
+        let removal = endSignIn()
+        if let ended {
+            let client = ControlClient(base: ended.base)
+            Task {
+                await removal?.value
+                try? await client.logout(token: ended.token)
+            }
         }
-        endSignIn()
     }
 
     func useDemo() {
@@ -166,7 +175,9 @@ final class AppStore {
         self.credentials = renewed
     }
 
-    private func endSignIn(_ reason: String? = nil) {
+    @discardableResult
+    private func endSignIn(_ reason: String? = nil) -> Task<Void, Never>? {
+        let removal = onSignedOut?(credentials) ?? nil
         liveTask?.cancel()
         directTask?.cancel()
         directSessions = [:]
@@ -174,6 +185,7 @@ final class AppStore {
         credentials = nil
         reset(to: .signedOut)
         if let reason { say(reason) }
+        return removal
     }
 
     private func reset(to mode: Mode) {
@@ -327,6 +339,7 @@ final class AppStore {
                 baseSnapshot = loaded
                 snapshot = withDirect(baseSnapshot)
                 link = .live
+                UserDefaults.standard.set(loaded.controlMachineId, forKey: Self.controlMachineKey)
                 Task { [weak self] in await self?.refreshExpiry(client: client, credentials: credentials) }
                 refreshPrompts()
                 let socket = client.liveSocket(after: baseSnapshot.viewRevision, token: credentials.token)
@@ -379,8 +392,8 @@ final class AppStore {
             let client = ControlClient(base: credentials.base)
             Task { [weak self] in
                 do {
-                    let text = try await client.prompt(machineId: key.machineId, controlMachineId: control, sessionId: key.sessionId,
-                                                       eventId: eventId, token: credentials.token)
+                    let text = try await Self.promptText(client: client, key: key, eventId: eventId, control: control,
+                                                         token: credentials.token)
                     guard let self, self.mode == .live, self.credentials == credentials else { return }
                     guard let text else {
                         if self.asked[key] == eventId { self.asked[key] = nil }
@@ -399,6 +412,39 @@ final class AppStore {
         }
     }
 
+    /// The words of question `eventId`: one small HTTP read, or for a Machine from before
+    /// that route, the WAITING Event asked over its socket.
+    private nonisolated static func promptText(client: ControlClient, key: SessionKey, eventId: UInt64,
+                                               control: String?, token: String) async throws -> String? {
+        do {
+            let current = try await client.currentPrompt(machineId: key.machineId, controlMachineId: control,
+                                                         sessionId: key.sessionId, token: token)
+            guard let current, current.eventId == eventId else { return nil }
+            return current.prompt
+        } catch SentinalError.http(404, _) {
+            return try await client.prompt(machineId: key.machineId, controlMachineId: control, sessionId: key.sessionId,
+                                           eventId: eventId, token: token)
+        }
+    }
+
+    // MARK: Notifications
+
+    private static let controlMachineKey = "control.machineId"
+
+    /// Opens a terminal from a tapped notification.
+    func requestOpen(_ key: SessionKey) {
+        guard mode == .live else { return }
+        openRequest = key
+    }
+
+    /// The control's own Machine id, which picks the route to a Session: from the snapshot, the
+    /// last one seen, or (launched by a notification before any snapshot) a fresh snapshot.
+    func controlMachineId(client: ControlClient, token: String) async throws -> String? {
+        if snapshot.viewRevision > 0 { return snapshot.controlMachineId }
+        if let saved = UserDefaults.standard.string(forKey: Self.controlMachineKey) { return saved }
+        return try await client.snapshot(token: token).controlMachineId
+    }
+
     // MARK: Actions
 
     func answer(_ key: SessionKey, with answer: Character) {
@@ -409,15 +455,58 @@ final class AppStore {
             prompts[key] = nil
             say("Sent \(answer) to \(row.name)")
         case .live:
+            guard let credentials else { return }
             let previousPrompt = prompts[key]
             prompts[key] = nil
-            sendBytes(Array(Answers.bytes(for: answer).utf8), to: key, done: "Sent \(answer) to \(row.name)") { [weak self] in
+            let restore: @MainActor () -> Void = { [weak self] in
                 guard let self, self.prompts[key] == nil else { return }
                 self.prompts[key] = previousPrompt
+            }
+            // The answer names the question it answers, so a late tap can't land on a newer one.
+            let eventId = OpenQuestions.events(in: snapshot)[key]
+            let client = ControlClient(base: credentials.base)
+            let control = snapshot.controlMachineId
+            Task { [weak self] in
+                do {
+                    try await Self.sendAnswer(String(answer), key: key, eventId: eventId, client: client,
+                                              control: control, token: credentials.token)
+                    self?.say("Sent \(answer) to \(row.name)")
+                } catch SentinalError.signedOut {
+                    self?.endSignIn("Your sign-in ended. Sign in again.")
+                } catch SentinalError.promptChanged {
+                    self?.asked[key] = nil
+                    self?.refreshPrompts()
+                    self?.say("Not sent: the question changed. Look again.")
+                } catch SentinalError.notWaiting {
+                    self?.say("Not sent: \(row.name) isn't waiting any more")
+                } catch {
+                    restore()
+                    self?.say("Not sent: \((error as? LocalizedError)?.errorDescription ?? "the connection failed")")
+                }
             }
         case .signedOut:
             break
         }
+    }
+
+    /// Answers a line question: with `ANSWER_PROMPT` for the open question, or as typed
+    /// bytes to a Machine from before stale-safe answers.
+    nonisolated static func sendAnswer(_ text: String, key: SessionKey, eventId: UInt64?, client: ControlClient,
+                                       control: String?, token: String) async throws {
+        var question = eventId
+        if question == nil {
+            question = try? await client.currentPrompt(machineId: key.machineId, controlMachineId: control,
+                                                       sessionId: key.sessionId, token: token)?.eventId
+        }
+        if let question {
+            do {
+                try await client.answer(text, eventId: question, sessionId: key.sessionId, machineId: key.machineId,
+                                        controlMachineId: control, token: token)
+                return
+            } catch is AnswerUnsupported {}
+        }
+        try await client.send(bytes: Array(Answers.bytes(for: Character(text)).utf8), sessionId: key.sessionId,
+                              machineId: key.machineId, controlMachineId: control, token: token)
     }
 
     func interrupt(_ key: SessionKey) {

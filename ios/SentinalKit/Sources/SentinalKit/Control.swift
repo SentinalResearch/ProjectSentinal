@@ -311,7 +311,7 @@ extension ControlClient {
                         return
                     }
                     if case let .string(text) = frame,
-                       case let .error(reason) = try? DaemonMessage.decode(text) {
+                       case let .error(reason, _) = try? DaemonMessage.decode(text) {
                         throw SentinalError.refused(reason)
                     }
                 }
@@ -393,7 +393,7 @@ extension ControlClient {
                     guard case let .string(text) = frame else { continue }
                     let message = try DaemonMessage.decode(text)
                     if let value = pick(message) { return value }
-                    if case let .error(reason) = message { throw SentinalError.refused(reason) }
+                    if case let .error(reason, code) = message { throw SentinalError.answerRefusal(code) ?? .refused(reason) }
                 }
                 return nil
             }

@@ -407,8 +407,11 @@ needs each one. The PWA stays the supported phone client.
 - [x] Ended terminals replay at the sizes they were drawn at: the daemon saves each size change beside the output log and sends it as `X-Sentinal-Output-Sizes`; an additive header, approved by the owner (2026-12-13)
 - [x] The app signs in as a named device (`device_name`, from dev's device sign-ins) and keeps its saved expiry in step with the control's, so it stays signed in 30 days from its last use; a control from before device sign-ins still gives 24 hours
 - [ ] Device credential paired by approval in the PWA (option B), listed and removable
-- [ ] Control APNs provider: key file, device tokens, queue, journal, no output in payloads
-- [ ] Actionable WAITING notification with Face ID and a stale-safe answer
+- [x] Control APNs provider: key file, device tokens, queue, journal, no output in payloads (dev 6ac3eaa)
+- [x] The app answers `[y/N]` with `ANSWER_PROMPT` `text` and the question's `event_id` (a newer question refuses it, nothing typed) and reads the question with one HTTP request; older Machines keep the typed answer and the socket read
+- [x] The app registers its APNs token on `POST /api/v1/push/apns-devices` while notifications are on, takes it off the list when turned off or signed out, and opens the terminal a notification names
+- [ ] Actionable WAITING notification with Face ID and a stale-safe answer (app side built: y / n actions with `.authenticationRequired`, answering the pushed `event_id`; needs a simulator and real-iPhone check)
+- [ ] Notification service extension that shows the question's text, read over the Tailnet
 - [ ] Live Activities for WAITING and running cards (`docs/TASKS.md` F11)
 - [ ] TestFlight build and real-iPhone acceptance recorded
 

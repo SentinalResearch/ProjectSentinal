@@ -259,7 +259,7 @@ final class TerminalSession {
             ownsSize = owner
             self.cols = Int(cols); self.rows = Int(rows)
             resizeLocal?(Int(cols), Int(rows))
-        case let .error(message):
+        case let .error(message, _):
             let safe = TerminalText.sanitize(message)
             // "unknown session N": the Machine no longer has it. Show what it printed instead.
             if firstFrame && safe.lowercased().contains("unknown session") { throw SessionEnded() }

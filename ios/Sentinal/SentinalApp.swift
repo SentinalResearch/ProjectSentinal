@@ -1,16 +1,17 @@
-// Sentinal for iPhone. This first slice runs on demo data (ROADMAP 4.N).
+// Sentinal for iPhone (ROADMAP 4.N): demo data, or the owner's control over Tailscale.
 
 import SwiftUI
 import SentinalKit
 
 @main
 struct SentinalApp: App {
-    @State private var store = AppStore()
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environment(store)
+                .environment(delegate.store)
+                .environment(delegate.push)
                 .preferredColorScheme(.dark)
                 .tint(Theme.text1)
         }
@@ -24,6 +25,8 @@ enum AppTab: Hashable {
 /// The frame: a Liquid Glass tab bar with Search as its own tab.
 struct RootView: View {
     @Environment(AppStore.self) private var store
+    @Environment(PushNotifications.self) private var push
+    @Environment(\.scenePhase) private var scenePhase
     @State private var tab: AppTab = .overview
     @State private var overviewPath = NavigationPath(RootView.launchPath())
 
@@ -59,8 +62,15 @@ struct RootView: View {
         }
         .overlay(alignment: .top) { Banner(text: store.banner) }
         .sensoryFeedback(.success, trigger: store.feedbackTick)
-        .onChange(of: store.mode) { _, _ in overviewPath = NavigationPath() }
-        .onChange(of: store.credentials?.base) { _, _ in overviewPath = NavigationPath() }
+        .onChange(of: store.mode) { _, _ in overviewPath = NavigationPath(); push.sync() }
+        .onChange(of: store.credentials?.base) { _, _ in overviewPath = NavigationPath(); push.sync() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { push.sync() } }
+        .onChange(of: store.openRequest, initial: true) { _, key in
+            guard let key else { return }
+            tab = .overview
+            overviewPath = NavigationPath([key])
+            store.openRequest = nil
+        }
     }
 }
 

@@ -352,6 +352,7 @@ struct InboxView: View {
 
 struct SettingsView: View {
     @Environment(AppStore.self) private var store
+    @Environment(PushNotifications.self) private var push
     @State private var confirmingSignOut = false
     @AppStorage("settings.notifications") private var notifications = true
     @AppStorage("settings.liveActivities") private var liveActivities = true
@@ -361,12 +362,17 @@ struct SettingsView: View {
         List {
             Section {
                 Toggle("Notifications", isOn: $notifications).ruled()
-                Toggle("Live Activities", isOn: $liveActivities).ruled()
+                    .onChange(of: notifications) { _, _ in push.sync() }
+                if store.mode == .live && notifications {
+                    LabeledContent("Status", value: pushStatus).ruled()
+                }
                 Toggle("Answer from the lock screen", isOn: $lockScreenAnswers).ruled()
+                    .onChange(of: lockScreenAnswers) { _, _ in push.installCategories() }
+                Toggle("Live Activities", isOn: $liveActivities).ruled()
             } header: {
                 SectionHead(title: "This iPhone").sectionHeadInsets()
             } footer: {
-                Text("Lock-screen answers need Face ID and go in the audit log. Push arrives with the APNs step of milestone 4.N.")
+                Text("Notifications come from your control through Apple. They name the Machine, the terminal and what happened, never its output. A lock-screen answer needs Face ID, answers only the question it was asked for, and goes in the audit log. Live Activities come with a later control update.")
                     .font(.footnote).foregroundStyle(Theme.text3).padding(.horizontal, Theme.margin).padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.ground)
@@ -419,6 +425,17 @@ struct SettingsView: View {
 }
 
 extension SettingsView {
+    var pushStatus: String {
+        switch push.status {
+        case .off: "Off"
+        case .asking: "Connecting…"
+        case .on: "On"
+        case .denied: "Allow them in iOS Settings"
+        case .notSetUp: "Your control has no Apple push key"
+        case let .failed(reason): reason
+        }
+    }
+
     /// "3 terminals · live", "5 terminals · asked directly", "offline".
     func coverage(_ machine: ControlProjectedMachine) -> String {
         let count = machine.sessions.count
