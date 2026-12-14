@@ -145,6 +145,15 @@ class ModelClientTest(unittest.TestCase):
 
 
 class CommandLineTest(unittest.TestCase):
+    def test_watch_names_its_daemon_and_config_explicitly(self):
+        # No default instance: the demo once read production through a default.
+        with self.assertRaises(SystemExit), redirect_stdout(io.StringIO()):
+            import contextlib
+            with contextlib.redirect_stderr(io.StringIO()):
+                cli.parser().parse_args(["watch"])
+        args = cli.parser().parse_args(["watch", "--daemon", "http://100.64.0.7:7520", "--config-dir", "/tmp/dev"])
+        self.assertEqual(args.daemon, "http://100.64.0.7:7520")
+
     def test_translate_prints_proposals_as_json(self, ):
         model = FakeModel([{"name": "progress_updated", "args": {"current": 3, "total": 10, "unit": "epoch"}}])
         screen = ROOT / "intelligence" / "tests" / "_screen.txt"

@@ -12,28 +12,37 @@ Sentinal or notified.
    llama-server -m sentinal-functiongemma-270m.gguf --jinja --host 127.0.0.1 --port 8346 \
      --alias sentinal-functiongemma -c 16384 -np 4
    ```
-2. Start the watcher (reads this Machine's running Sessions with its own token):
+2. Start the isolated dev instance (its own data in `~/.local/share/sentinal-dev`,
+   daemon on port 7520, no link to any control). **Never run the demo on the
+   installed `sentinal`: its Sessions reach your production control.**
    ```sh
-   cd intelligence && python3 -m sentinal_intelligence watch --log /tmp/proposals.jsonl
+   just dev
    ```
-3. Start the cases, one terminal each (`sentinal watch` keeps each in a Session;
-   closing the window only detaches):
+3. Start the watcher against the dev daemon (read-only, with the dev token):
+   ```sh
+   cd intelligence && python3 -m sentinal_intelligence watch \
+     --daemon http://$(tailscale ip -4 | head -1):7520 \
+     --config-dir ~/.local/share/sentinal-dev/config --log /tmp/proposals.jsonl
+   ```
+4. Start the cases, one terminal each, from the folder in the table, with the
+   dev CLI (`DEV` below is `bash <repo>/scripts/dev-cli.sh`; closing a window
+   only detaches, the Session keeps running):
 
-| Case | Folder | Command |
+| Case | Folder | Command (`DEV watch -t TITLE -- …`) |
 |---|---|---|
-| Failing test | `demo/pytest` | `sentinal watch -t "python3 -m pytest -q" -- python3 -m pytest -q` |
-| Build error | `demo/crate` | `sentinal watch -t "cargo build" -- cargo build` |
-| Training run | `demo/bin` | `sentinal watch -t "python3 train.py" -- python3 train.py` |
-| Dev server | `demo` | `sentinal watch -t "python3 -m http.server 8765" -- python3 -m http.server 8765 --bind 127.0.0.1` |
-| Question | `demo/bin` | `sentinal watch -t "./cleanup.sh" -- ./cleanup.sh` (leave it unanswered) |
-| Download | `demo/bin` | `sentinal watch -t "python3 download.py" -- python3 download.py` |
-| `unittest` | `demo/bin` | `sentinal watch -t "python3 unittest_demo.py" -- python3 unittest_demo.py` |
-| German log | `demo/bin` | `sentinal watch -t "python3 train_de.py" -- python3 train_de.py` |
+| Failing test | `demo/pytest` | `DEV watch -t "python3 -m pytest -q" -- python3 -m pytest -q` |
+| Build error | `demo/crate` | `DEV watch -t "cargo build" -- cargo build` |
+| Training run | `demo/bin` | `DEV watch -t "python3 train.py" -- python3 train.py` |
+| Dev server | `demo` | `DEV watch -t "python3 -m http.server 8765" -- python3 -m http.server 8765 --bind 127.0.0.1` |
+| Question | `demo/bin` | `DEV watch -t "./cleanup.sh" -- ./cleanup.sh` (leave it unanswered) |
+| Download | `demo/bin` | `DEV watch -t "python3 download.py" -- python3 download.py` |
+| `unittest` | `demo/bin` | `DEV watch -t "python3 unittest_demo.py" -- python3 unittest_demo.py` |
+| German log | `demo/bin` | `DEV watch -t "python3 train_de.py" -- python3 train_de.py` |
 
 The daemon's HTTP API does not carry a Session's command line, so the watcher
 uses the Session's title as the command: give each Session its command as title.
 
-## What happened (2026-12-14, Mac mini M4, model at 0.2–0.9 s per screen)
+## What happened (2026-12-14, dev instance on a Mac mini M4, model at 0.2–0.9 s per screen)
 
 | Case | Proposed | Verdict |
 |---|---|---|

@@ -6,7 +6,8 @@
 Prints the proposed Events and the rejected calls as JSON. It talks only to
 the model server: nothing is sent to a daemon or a Session.
 
-    python3 -m sentinal_intelligence watch --base-url http://127.0.0.1:8346
+    python3 -m sentinal_intelligence watch --daemon http://100.x.y.z:7520 \
+        --config-dir ~/.local/share/sentinal-dev/config
 
 follows this Machine's running Sessions read-only and prints each new proposed
 Event (see `live.py`).
@@ -36,8 +37,10 @@ def parser() -> argparse.ArgumentParser:
     translate.add_argument("--format", choices=formats.FORMATS, default="functiongemma")
     translate.add_argument("--timeout", type=float, default=10.0)
     watch = commands.add_parser("watch", help="follow this Machine's running Sessions and print proposed Events")
-    watch.add_argument("--daemon", default=os.environ.get("SENTINAL_DAEMON"), help="daemon URL; default: bind in daemon.toml")
-    watch.add_argument("--config-dir", type=Path, default=Path.home() / ".config" / "terminal-agent")
+    # Required on purpose: no default instance, so a demo never reads production by accident.
+    watch.add_argument("--daemon", required=True, help="daemon URL, e.g. http://100.x.y.z:7520 for `just dev`")
+    watch.add_argument("--config-dir", type=Path, required=True,
+                       help="that daemon's config folder (its token), e.g. ~/.local/share/sentinal-dev/config")
     watch.add_argument("--base-url", default=os.environ.get("SENTINAL_MODEL_URL", "http://127.0.0.1:8346"))
     watch.add_argument("--model", default=os.environ.get("SENTINAL_MODEL", "sentinal-functiongemma"))
     watch.add_argument("--format", choices=formats.FORMATS, default="functiongemma")
@@ -54,6 +57,8 @@ def _default_model(args: argparse.Namespace):
 def _watch(args: argparse.Namespace, model_factory) -> int:
     token = (args.config_dir / "token").read_text(encoding="utf-8").strip()
     reader = live.DaemonReader(live.daemon_url(args.daemon, args.config_dir / "daemon.toml"), token)
+    if not args.config_dir.expanduser().resolve().is_relative_to((Path.home() / ".local" / "share").resolve()):
+        print(f"Note: {args.config_dir} is not a dev instance's config; this reads that daemon's Sessions.", flush=True)
     log = args.log.open("a", encoding="utf-8") if args.log else None
 
     def emit(item):
