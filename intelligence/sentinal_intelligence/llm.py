@@ -10,9 +10,9 @@ from __future__ import annotations
 from typing import Any
 from urllib.request import urlopen
 
-import run_model
+from . import formats  # first: it puts eval/ on the path that run_model comes from
 
-from . import formats
+import run_model  # noqa: E402
 
 
 def model_client(base_url: str, model: str, prompt_format: str = "functiongemma", api_key: str | None = None,

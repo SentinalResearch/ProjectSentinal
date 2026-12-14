@@ -113,6 +113,13 @@ class FakeResponse:
 
 
 class ModelClientTest(unittest.TestCase):
+    def test_the_model_client_imports_on_its_own(self):
+        # A host that imports only `llm` (not the command line) must still find eval/.
+        import subprocess
+        code = "import sys; sys.path.insert(0, 'intelligence'); from sentinal_intelligence import llm; print('ok')"
+        result = subprocess.run([sys.executable, "-I", "-c", code], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(result.stdout.strip(), "ok", result.stderr)
+
     def test_a_functiongemma_server_reply_flows_through_parser_and_guards(self):
         from sentinal_intelligence import llm
 
