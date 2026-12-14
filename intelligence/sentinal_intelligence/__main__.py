@@ -5,6 +5,11 @@
 
 Prints the proposed Events and the rejected calls as JSON. It talks only to
 the model server: nothing is sent to a daemon or a Session.
+
+    python3 -m sentinal_intelligence watch --base-url http://127.0.0.1:8346
+
+follows this Machine's running Sessions read-only and prints each new proposed
+Event (see `live.py`).
 """
 
 from __future__ import annotations
@@ -15,7 +20,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import formats, llm
+from . import formats, live, llm
 from .translator import Translator
 
 
@@ -30,6 +35,15 @@ def parser() -> argparse.ArgumentParser:
     translate.add_argument("--model", default=os.environ.get("SENTINAL_MODEL", "sentinal-functiongemma"))
     translate.add_argument("--format", choices=formats.FORMATS, default="functiongemma")
     translate.add_argument("--timeout", type=float, default=10.0)
+    watch = commands.add_parser("watch", help="follow this Machine's running Sessions and print proposed Events")
+    watch.add_argument("--daemon", default=os.environ.get("SENTINAL_DAEMON"), help="daemon URL; default: bind in daemon.toml")
+    watch.add_argument("--config-dir", type=Path, default=Path.home() / ".config" / "terminal-agent")
+    watch.add_argument("--base-url", default=os.environ.get("SENTINAL_MODEL_URL", "http://127.0.0.1:8346"))
+    watch.add_argument("--model", default=os.environ.get("SENTINAL_MODEL", "sentinal-functiongemma"))
+    watch.add_argument("--format", choices=formats.FORMATS, default="functiongemma")
+    watch.add_argument("--interval", type=float, default=10.0, help="seconds between looks (and per Session between model calls)")
+    watch.add_argument("--log", type=Path, help="also append each proposal to this JSONL file")
+    watch.add_argument("--timeout", type=float, default=30.0)
     return root
 
 
@@ -37,8 +51,30 @@ def _default_model(args: argparse.Namespace):
     return llm.model_client(args.base_url, args.model, args.format, os.environ.get("SENTINAL_MODEL_API_KEY"), args.timeout)
 
 
+def _watch(args: argparse.Namespace, model_factory) -> int:
+    token = (args.config_dir / "token").read_text(encoding="utf-8").strip()
+    reader = live.DaemonReader(live.daemon_url(args.daemon, args.config_dir / "daemon.toml"), token)
+    log = args.log.open("a", encoding="utf-8") if args.log else None
+
+    def emit(item):
+        print(live.format_line(item), flush=True)
+        if log:
+            log.write(json.dumps(item, ensure_ascii=False) + "\n")
+            log.flush()
+
+    print(f"Watching running Sessions at {reader.base} with {args.model}; proposals only, nothing is sent to Sessions.", flush=True)
+    watcher = live.LiveWatcher(reader, Translator(model_factory(args), min_interval=args.interval), emit)
+    try:
+        watcher.run(args.interval)
+    except KeyboardInterrupt:
+        return 0
+    return 0
+
+
 def main(argv: list[str] | None = None, model_factory=_default_model) -> int:
     args = parser().parse_args(argv)
+    if args.command_name == "watch":
+        return _watch(args, model_factory)
     screen = sys.stdin.read() if str(args.screen_file) == "-" else args.screen_file.read_text(encoding="utf-8", errors="replace")
     proposal = Translator(model_factory(args), min_interval=0).propose("cli", args.command, screen)
     if proposal is None:
