@@ -168,6 +168,13 @@ train-functiongemma output="runs/functiongemma-270m-sft" *args:
     python3 eval/finetune/train_sft.py --format functiongemma --check-template --train eval/data/train.jsonl --dev eval/data/dev.jsonl --output {{output}}
     python3 eval/finetune/train_sft.py --format functiongemma --train eval/data/train.jsonl --dev eval/data/dev.jsonl --output {{output}} {{args}}
 
+# The dataset and eval code as one zip for eval/finetune/functiongemma_colab.ipynb
+colab-bundle:
+    python3 eval/generate.py --train 5000
+    mkdir -p dist/colab && rm -f dist/colab/sentinal-eval.zip
+    zip -q -r dist/colab/sentinal-eval.zip eval -x '*/__pycache__/*' 'eval/data/baseline*' 'eval/data/report*'
+    @echo "dist/colab/sentinal-eval.zip: upload it in the notebook's step 3"
+
 # Owner only, on your own machine: tag, wait for the build, sign, and publish
 # one release (key from .release.local: key=PATH). Re-run to resume.
 ship version:

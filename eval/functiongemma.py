@@ -152,9 +152,10 @@ class _Reader:
 
 
 def _bare(token):
-    if token in ("true", "false"):
-        return token == "true"
-    if token == "null":
+    # The model's Jinja template writes Python's None/True/False; this module writes JSON's.
+    if token in ("true", "false", "True", "False"):
+        return token in ("true", "True")
+    if token in ("null", "None"):
         return None
     try:
         number = float(token)

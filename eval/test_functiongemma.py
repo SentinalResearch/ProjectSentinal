@@ -67,6 +67,15 @@ class FunctionGemmaFormatTest(unittest.TestCase):
         self.assertEqual([call["name"] for call in calls], ["warning_detected", "metric_reported"])
         self.assertEqual(calls[1]["args"]["value"], 0.5)
 
+    def test_python_none_true_false_from_the_real_template_read_as_values(self):
+        # FunctionGemma's Jinja template writes a null argument as Python's `None`
+        # (seen on train-server-go-0215); a bare word is never a string here.
+        calls, error = fg.parse_reply("<start_function_call>call:server_started{port:8080,url:None}<end_function_call>")
+        self.assertIsNone(error)
+        self.assertEqual(calls, [{"name": "server_started", "args": {"port": 8080, "url": None}}])
+        calls, _ = fg.parse_reply("<start_function_call>call:x{a:True,b:False,c:<escape>None<escape>}<end_function_call>")
+        self.assertEqual(calls[0]["args"], {"a": True, "b": False, "c": "None"})
+
     def test_empty_reply_means_no_calls(self):
         self.assertEqual(fg.parse_reply(""), ([], None))
         self.assertEqual(fg.parse_reply("<end_of_turn>"), ([], None))
@@ -129,6 +138,54 @@ class FunctionGemmaFormatTest(unittest.TestCase):
         rows = train_sft.to_prompt_completion(self.dev[:5], tokenizer, "functiongemma")
         self.assertTrue(all(not row["prompt"].startswith("<bos>") for row in rows))
         self.assertTrue(all(row["prompt"].startswith("<start_of_turn>developer") for row in rows))
+
+    def test_training_uses_bf16_only_where_the_gpu_has_it(self):
+        sys.path.insert(0, str(ROOT / "finetune"))
+        import train_sft
+
+        def fake_torch(available, bf16, mps=False):
+            cuda = type("Cuda", (), {"is_available": staticmethod(lambda: available),
+                                     "is_bf16_supported": staticmethod(lambda: bf16)})
+            apple = type("Mps", (), {"is_available": staticmethod(lambda: mps)})
+            return type("Torch", (), {"cuda": cuda, "backends": type("Backends", (), {"mps": apple})})
+
+        self.assertTrue(train_sft.bf16_supported(fake_torch(True, True)))    # A100, L4, RTX 30+
+        self.assertFalse(train_sft.bf16_supported(fake_torch(True, False)))  # Colab's free T4
+        self.assertTrue(train_sft.bf16_supported(fake_torch(False, False, mps=True)))  # Apple GPU
+        self.assertFalse(train_sft.bf16_supported(fake_torch(False, False)))  # CPU only
+
+        t4, a100 = fake_torch(True, False), fake_torch(True, True)
+        self.assertEqual(train_sft.training_precision("auto", t4), "fp32")
+        self.assertEqual(train_sft.training_precision("auto", a100), "bf16")
+        self.assertEqual(train_sft.training_precision("fp32", a100), "fp32")
+        with self.assertRaises(SystemExit):
+            train_sft.training_precision("bf16", t4)
+
+    def test_warmup_is_a_ratio_in_old_and_new_transformers(self):
+        sys.path.insert(0, str(ROOT / "finetune"))
+        import train_sft
+
+        def old_config(warmup_ratio=0.0, warmup_steps=0):
+            pass
+
+        def new_config(warmup_steps=0.0):  # transformers 5: a float below 1 is a ratio
+            pass
+
+        self.assertEqual(train_sft.warmup(old_config, 0.03), {"warmup_ratio": 0.03})
+        self.assertEqual(train_sft.warmup(new_config, 0.03), {"warmup_steps": 0.03})
+
+    def test_saved_config_vocab_size_follows_the_embedding(self):
+        import tempfile
+        sys.path.insert(0, str(ROOT / "finetune"))
+        import train_sft
+
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            header = json.dumps({"model.embed_tokens.weight": {"dtype": "BF16", "shape": [262144, 640], "data_offsets": [0, 0]}}).encode()
+            (folder / "model.safetensors").write_bytes(len(header).to_bytes(8, "little") + header)
+            (folder / "config.json").write_text(json.dumps({"vocab_size": 262244, "hidden_size": 640}))
+            self.assertEqual(train_sft.match_vocab_size(folder), 262144)
+            self.assertEqual(json.loads((folder / "config.json").read_text()), {"vocab_size": 262144, "hidden_size": 640})
 
     def test_training_row_refuses_test_records(self):
         record = dict(self.records[0], split="test")

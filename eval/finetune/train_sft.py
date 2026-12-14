@@ -53,6 +53,56 @@ def to_prompt_completion(records, tokenizer, prompt_format="compact"):
     return rows
 
 
+def match_vocab_size(directory):
+    """Make a saved config's vocab_size match its embedding's rows (FunctionGemma came back as
+    262,244 against 262,144 rows: the GGUF converter then writes a header llama.cpp rejects,
+    and a reload silently re-initialises the embedding). Reads the safetensors header only."""
+    directory = Path(directory)
+    rows = None
+    for weights in sorted(directory.glob("*.safetensors")):
+        with open(weights, "rb") as f:
+            header = json.loads(f.read(int.from_bytes(f.read(8), "little")))
+        for name, tensor in header.items():
+            if name.endswith("embed_tokens.weight"):
+                rows = tensor["shape"][0]
+    config_path = directory / "config.json"
+    if rows is None or not config_path.exists():
+        return None
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    target = config.get("text_config", config) if "vocab_size" not in config else config
+    if target.get("vocab_size") != rows:
+        print(f"config vocab_size {target.get('vocab_size')} -> {rows} (embedding rows)", flush=True)
+        target["vocab_size"] = rows
+        config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    return rows
+
+
+def warmup(config_class, ratio):
+    """Warmup as a share of all steps: `warmup_ratio` before transformers 5, a float `warmup_steps` since."""
+    import inspect
+
+    if "warmup_ratio" in inspect.signature(config_class).parameters:
+        return {"warmup_ratio": ratio}
+    return {"warmup_steps": ratio}
+
+
+def training_precision(requested, torch):
+    """`fp32` or `bf16`; `auto` picks bf16 only where the GPU has it. fp16 is never used."""
+    if requested == "bf16" and not bf16_supported(torch):
+        raise SystemExit("--precision bf16: this GPU has no bf16; use --precision fp32")
+    if requested == "auto":
+        return "bf16" if bf16_supported(torch) else "fp32"
+    return requested
+
+
+def bf16_supported(torch):
+    """Whether training can use bf16: a CUDA GPU that has it, or an Apple GPU (MPS)."""
+    if torch.cuda.is_available():
+        return bool(torch.cuda.is_bf16_supported())
+    mps = getattr(getattr(torch, "backends", None), "mps", None)
+    return bool(mps and mps.is_available())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--format", choices=["compact", "functiongemma"], default="compact")
@@ -66,6 +116,10 @@ def main():
     parser.add_argument("--grad-accum", type=int, default=2)
     parser.add_argument("--max-length", type=int, default=None, help="default 2048 (compact) or 4096 (functiongemma: tools are in the prompt)")
     parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--precision", choices=["auto", "fp32", "bf16"], default="auto",
+                        help="auto: bf16 where the GPU has it, else fp32. Never fp16: Gemma overflows in it")
+    parser.add_argument("--save-steps", type=int, default=0,
+                        help="also save the model (not the optimizer) every N steps, keeping the last 2, to test while training")
     parser.add_argument("--check-template", action="store_true",
                         help="render and verify every row with the tokenizer, print the first one, and exit without training")
     args = parser.parse_args()
@@ -76,7 +130,7 @@ def main():
 
     import torch
     from datasets import Dataset
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers import AutoModelForCausalLM, AutoTokenizer, TrainerCallback
     from trl import SFTConfig, SFTTrainer
 
     tokenizer = AutoTokenizer.from_pretrained(args.model)
@@ -96,38 +150,55 @@ def main():
         print(f"TEMPLATE OK: {len(train_rows) + len(dev_rows)} rows parse back to their expected calls", flush=True)
         return
 
-    model = AutoModelForCausalLM.from_pretrained(args.model, torch_dtype=torch.float32)
+    use_bf16 = training_precision(args.precision, torch) == "bf16"
+    print(f"PRECISION: {'bf16 mixed (fp32 weights)' if use_bf16 else 'fp32'}", flush=True)
+    model = AutoModelForCausalLM.from_pretrained(args.model, dtype=torch.float32)
     config = SFTConfig(
         output_dir=str(args.output),
         num_train_epochs=args.epochs,
         learning_rate=args.learning_rate,
         lr_scheduler_type="cosine",
-        warmup_ratio=0.03,
+        **warmup(SFTConfig, 0.03),
         per_device_train_batch_size=args.batch_size,
         per_device_eval_batch_size=args.batch_size,
         gradient_accumulation_steps=args.grad_accum,
         gradient_checkpointing=True,
-        bf16=True,
+        # bf16 where the GPU has it (RTX 30+, L4, A100, Apple); fp32 otherwise (Colab's T4).
+        # Not fp16: Gemma overflows in it.
+        bf16=use_bf16,
+        fp16=False,
         max_length=args.max_length,
         completion_only_loss=True,
         logging_steps=10,
         eval_strategy="epoch",
-        save_strategy="no",
+        save_strategy="steps" if args.save_steps else "no",
+        save_steps=args.save_steps or 500,
+        save_total_limit=2,
+        save_only_model=True,
         report_to="none",
         seed=args.seed,
     )
+    class FixSavedConfig(TrainerCallback):
+        def on_save(self, args_, state, control, **kwargs):
+            checkpoint = Path(args_.output_dir) / f"checkpoint-{state.global_step}"
+            if checkpoint.exists():
+                tokenizer.save_pretrained(str(checkpoint))
+                match_vocab_size(checkpoint)
+
     trainer = SFTTrainer(
         model=model,
         args=config,
         train_dataset=Dataset.from_list(train_rows),
         eval_dataset=Dataset.from_list(dev_rows),
         processing_class=tokenizer,
+        callbacks=[FixSavedConfig()],
     )
     started = time.time()
     trainer.train()
     minutes = (time.time() - started) / 60
     trainer.save_model(str(args.output))
     tokenizer.save_pretrained(str(args.output))
+    match_vocab_size(args.output)
     summary = {"model": args.model, "format": args.format, "minutes": round(minutes, 1), "epochs": args.epochs, "learning_rate": args.learning_rate,
                "final_eval": trainer.evaluate(), "train_examples": len(train_rows)}
     (args.output / "sentinal_training.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
