@@ -433,3 +433,19 @@ needs each one. The PWA stays the supported phone client.
 **Demo:** with the phone locked, a `[y/N]` question on a worker shows as a
 notification and a Live Activity; read the prompt, tap `y`, pass Face ID, and
 the Session continues with the input in the audit log.
+
+## Milestone 4.J — Job queue
+Design: `docs/JOB_QUEUE_DESIGN.md`. Approved by the owner on 2026-12-24 with
+the recommended choices. J1 is next. J2 to J5 each need their own approval,
+and J3 waits for one to two weeks of use of J1.
+- [x] Approve the design and the word Job (2026-12-24)
+- [ ] J1 Watch: which processes hold each GPU's memory, with their arguments and Session (`docs/TASKS.md` F5); checkpoints seen; "can this be paused safely?" with the reason. Controls nothing
+- [ ] J2 List: Jobs, checks before accepting, order, the evening list; the owner starts each one
+- [ ] J3 Queue: approved lists run by themselves; states, crash recovery, retries, morning summary, Hands off
+- [ ] J4 Pause: stop after a checkpoint, freeze, and I'm using this
+- [ ] J5 Both Machines on one board
+- [ ] JX Experiment on the owner's PC: GPU memory to RAM, and snapshots to disk; built only if the test Job passes
+
+**Demo (J1):** start a training run by hand on the PC; the Machine page names
+the process holding the GPU, its Session and its memory, and says whether it
+could be paused without losing progress, and why.

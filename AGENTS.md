@@ -57,7 +57,9 @@ below `intelligence` may require a model to work.
 
 **Naming**
 - Use the words from the spec: Machine, Project, Session, Command, Event,
-  Recipe, Process, Metric. Do not invent synonyms (`Job`, `Task`, `Run`).
+  Recipe, Process, Metric, Job. Do not invent synonyms (`Task`, `Run`).
+  A Job is only a piece of work in the queue, which may span several Sessions
+  (`docs/JOB_QUEUE_DESIGN.md`). Never use it for a Session or a Command.
 
 ## 4. Testing rules (details in `docs/TESTING.md`)
 
