@@ -114,6 +114,7 @@ fn run() -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&config.socket, std::fs::Permissions::from_mode(0o600))?;
     }
+    let own_socket = socket_identity(&config.socket);
 
     let shell = crate::pty::open_shell(&config.request)
         .map_err(|error| std::io::Error::other(error.to_string()))?;
@@ -181,8 +182,18 @@ fn run() -> std::io::Result<()> {
     if child_alive {
         signal_child(&shared, wire::SignalName::Hup);
     }
-    let _ = std::fs::remove_file(&config.socket);
+    // A resumed Session has a new keeper at the same path; leave its socket.
+    if own_socket.is_some() && socket_identity(&config.socket) == own_socket {
+        let _ = std::fs::remove_file(&config.socket);
+    }
     Ok(())
+}
+
+/// The file at `path`, so a keeper can tell its own socket from a later one.
+fn socket_identity(path: &std::path::Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = std::fs::symlink_metadata(path).ok()?;
+    Some((metadata.dev(), metadata.ino()))
 }
 
 /// PTY → ring. While a daemon is connected, never overwrite what it has not

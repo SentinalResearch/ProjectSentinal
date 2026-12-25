@@ -481,6 +481,38 @@ impl Session {
         }
         Ok(())
     }
+
+    /// A new shell started in this finished Session: the only way out of an
+    /// end state. What the Session is (its ID, name, project, folder, group
+    /// and creation time) stays; what described the ended shell goes.
+    pub fn resume(
+        &mut self,
+        pid: Option<u32>,
+        kept: bool,
+        at: Timestamp,
+    ) -> Result<(), ProtocolError> {
+        if !self.state.is_finished() {
+            return Err(ProtocolError::InvalidTransition {
+                from: self.state,
+                to: SessionState::Idle,
+            });
+        }
+        self.state = SessionState::Idle;
+        self.updated_at = at;
+        self.pid = pid;
+        self.kept = kept;
+        self.process_started_at = None;
+        self.exit_code = None;
+        self.current_command = None;
+        self.current_command_label = None;
+        self.health = None;
+        self.training = None;
+        self.coding_agent = None;
+        self.agent_state = None;
+        self.estimate = None;
+        self.dismissed_at = None;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -573,6 +605,42 @@ mod tests {
                     "{end:?} should not transition to {to:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_resumed_session_keeps_what_it_is_and_forgets_its_old_shell() {
+        let mut session = session_in(Running);
+        session.title = Some("Qwen Training".into());
+        session.group = Some("qwen/ft".into());
+        session.pid = Some(7);
+        session.process_started_at = Some(Timestamp(2));
+        session.transition(Failed, Timestamp(5)).unwrap();
+        session.exit_code = Some(3);
+        session.dismissed_at = Some(Timestamp(6));
+        let ended = session.clone();
+
+        session.resume(Some(9), true, Timestamp(8)).unwrap();
+
+        assert_eq!(session.validate(), Ok(()));
+        assert_eq!(session.state, Idle);
+        assert_eq!((session.pid, session.kept), (Some(9), true));
+        assert_eq!((session.exit_code, session.dismissed_at), (None, None));
+        assert_eq!(session.process_started_at, None);
+        assert_eq!(session.updated_at, Timestamp(8));
+        assert_eq!(session.id, ended.id);
+        assert_eq!(session.title, ended.title);
+        assert_eq!(session.group, ended.group);
+        assert_eq!(session.created_at, ended.created_at);
+    }
+
+    #[test]
+    fn a_live_session_cannot_be_resumed() {
+        for state in [Idle, Running, Waiting, Stalled, Disconnected] {
+            let mut session = session_in(state);
+            let before = session.clone();
+            assert!(session.resume(Some(9), true, Timestamp(8)).is_err());
+            assert_eq!(session, before);
         }
     }
 

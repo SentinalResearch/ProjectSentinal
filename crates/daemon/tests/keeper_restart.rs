@@ -595,3 +595,88 @@ async fn a_second_daemon_on_the_same_data_changes_nothing() {
     drop(daemon);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+async fn wait_finished(port: u16, id: SessionId) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !sessions(port)
+        .await
+        .iter()
+        .any(|session| session.id == id && session.state.is_finished())
+    {
+        assert!(Instant::now() < deadline, "the Session did not end");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+async fn resume(socket: &mut Socket, id: SessionId) -> Session {
+    send(socket, ClientRequest::ResumeSession { session_id: id }).await;
+    match expect(socket, |m| {
+        matches!(m, DaemonMessage::SessionUpdated { session: s } if s.id == id && !s.state.is_finished())
+            || matches!(m, DaemonMessage::Error { .. })
+    })
+    .await
+    {
+        DaemonMessage::SessionUpdated { session } => session,
+        other => panic!("not resumed: {other:?}"),
+    }
+}
+
+/// Stopped, resumed at once, then the daemon killed: one Session throughout,
+/// held by a new keeper, with every line it ever printed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_terminal_keeps_its_text_and_survives_a_crash() {
+    let dir = temp_dir("resume");
+    let _keepers = Keepers::of(&dir);
+    let mut daemon = Daemon::start(&dir);
+    let (mut socket, session) = create_and_attach(daemon.port, &dir).await;
+    let id = session.id;
+    // Left running by the first shell, with the first terminal still open.
+    type_line(
+        &mut socket,
+        id,
+        "(trap '' HUP; sleep 4; echo late-$((60+9))) &",
+    )
+    .await;
+    type_line(&mut socket, id, "GONE=yes; echo first-$((60+1))").await;
+    output_until(&mut socket, id, "first-61").await;
+    send(&mut socket, ClientRequest::Kill { session_id: id }).await;
+    wait_finished(daemon.port, id).await;
+
+    let mut socket = connect(daemon.port).await;
+    let resumed = resume(&mut socket, id).await;
+    assert!(resumed.kept, "the new shell has a keeper too");
+    assert_ne!(resumed.pid, session.pid, "a new shell");
+    assert_eq!(resumed.title, session.title);
+    attach(&mut socket, id).await;
+    let screen = output_until(&mut socket, id, "Resumed").await;
+    assert!(screen.contains("first-61"), "{screen}");
+    type_line(&mut socket, id, "echo second-$((60+2))-${GONE:-lost}").await;
+    output_until(&mut socket, id, "second-62-lost").await;
+    drop(socket);
+    // Before the new shell's first saved offset may have been written.
+    daemon.crash();
+
+    let daemon = Daemon::start(&dir);
+    let listed = sessions(daemon.port).await;
+    assert_eq!(listed.len(), 1, "one Session, not one per shell");
+    assert_eq!(
+        listed[0].pid, resumed.pid,
+        "the resumed shell was reclaimed"
+    );
+    let mut socket = connect(daemon.port).await;
+    attach(&mut socket, id).await;
+    let screen = output_until(&mut socket, id, "second-62-lost").await;
+    assert!(screen.contains("first-61"), "{screen}");
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    type_line(&mut socket, id, "echo third-$((60+3))").await;
+    output_until(&mut socket, id, "third-63").await;
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+
+    let log = log_text(&dir, id);
+    for text in ["first-61", "Resumed", "second-62-lost", "third-63"] {
+        assert_eq!(log.matches(text).count(), 1, "{text} once in:\n{log}");
+    }
+    assert!(!log.contains("late-69"), "the old shell has no say:\n{log}");
+    drop(daemon);
+    let _ = std::fs::remove_dir_all(dir);
+}

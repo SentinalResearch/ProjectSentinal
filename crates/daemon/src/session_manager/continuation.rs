@@ -40,7 +40,7 @@ impl SessionManager {
     }
 }
 
-fn require_continuable(session: &Session) -> Result<(), SessionManagerError> {
+pub(super) fn require_continuable(session: &Session) -> Result<(), SessionManagerError> {
     if session.capture != CaptureLevel::Full {
         return Err(SessionManagerError::ContinuationCapture {
             session_id: session.id,
@@ -56,7 +56,7 @@ fn require_continuable(session: &Session) -> Result<(), SessionManagerError> {
     Ok(())
 }
 
-fn validate_continuation_metadata(session: &Session) -> Result<(), SessionManagerError> {
+pub(super) fn validate_continuation_metadata(session: &Session) -> Result<(), SessionManagerError> {
     for (field, value, maximum) in [
         ("shell", session.shell.as_str(), MAX_PATH_BYTES),
         ("cwd", session.cwd.as_str(), MAX_PATH_BYTES),

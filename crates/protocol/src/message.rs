@@ -111,7 +111,14 @@ pub enum ClientRequest {
         #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
         sandbox: bool,
     },
-    /// Continue one finished FULL Session as a distinct generation.
+    /// Start a new shell in a finished FULL Session: the same Session goes on
+    /// with its saved text. Its programs and shell variables are gone.
+    ResumeSession {
+        /// Finished Session.
+        session_id: SessionId,
+    },
+    /// Continue one finished FULL Session as a distinct generation. Older
+    /// clients send this; newer ones send `RESUME_SESSION`.
     ContinueSession {
         /// Finished source Session.
         session_id: SessionId,
@@ -401,7 +408,10 @@ impl ClientRequest {
                 }
                 crate::session_env::validate_session_env(*origin, env.as_deref())
             }
-            ClientRequest::ContinueSession { session_id } if session_id.0 == 0 => {
+            ClientRequest::ContinueSession { session_id }
+            | ClientRequest::ResumeSession { session_id }
+                if session_id.0 == 0 =>
+            {
                 Err(ProtocolError::InvalidIdentifier {
                     field: "session_id",
                 })
@@ -1204,15 +1214,21 @@ mod tests {
 
     #[test]
     fn continuation_requires_a_nonzero_session_id() {
-        let request = ClientRequest::ContinueSession {
-            session_id: SessionId(0),
-        };
-        assert_eq!(
-            request.validate(),
-            Err(ProtocolError::InvalidIdentifier {
-                field: "session_id"
-            })
-        );
+        for request in [
+            ClientRequest::ContinueSession {
+                session_id: SessionId(0),
+            },
+            ClientRequest::ResumeSession {
+                session_id: SessionId(0),
+            },
+        ] {
+            assert_eq!(
+                request.validate(),
+                Err(ProtocolError::InvalidIdentifier {
+                    field: "session_id"
+                })
+            );
+        }
     }
 
     #[test]

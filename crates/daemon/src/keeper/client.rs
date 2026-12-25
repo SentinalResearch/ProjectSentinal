@@ -338,7 +338,10 @@ pub fn start(
         socket: socket.clone(),
         secret: wire::hex(&secret),
     };
-    let (mut child, scope_unit) = launch(socket_dir, request.session_id.0)?;
+    // Its own unit name: programs a resumed Session's earlier shell left
+    // running still hold that shell's scope.
+    let start = wire::hex(&secret[..4]);
+    let (mut child, scope_unit) = launch(socket_dir, request.session_id.0, &start)?;
     {
         let mut stdin = child
             .stdin
@@ -390,6 +393,7 @@ pub fn start(
 fn launch(
     socket_dir: &Path,
     session_id: u64,
+    start: &str,
 ) -> std::io::Result<(std::process::Child, Option<String>)> {
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
@@ -400,7 +404,7 @@ fn launch(
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        format!("sentinal-keeper-{name}-{session_id}")
+        format!("sentinal-keeper-{name}-{session_id}-{start}")
     });
     let mut command = match &unit {
         Some(unit) => {

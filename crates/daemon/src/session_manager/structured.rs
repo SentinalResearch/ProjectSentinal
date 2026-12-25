@@ -484,7 +484,7 @@ impl SessionManager {
         Ok(event)
     }
 
-    fn store(&self) -> Result<&Store, SessionManagerError> {
+    pub(super) fn store(&self) -> Result<&Store, SessionManagerError> {
         self.inner
             .store
             .as_deref()

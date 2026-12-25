@@ -37,32 +37,54 @@ pub(super) fn spawn_reader(
     let OutputLog {
         path: log_path,
         file: log_file,
-        mut kept,
+        kept,
     } = log;
     tokio::task::spawn_blocking(move || {
         // T5: independent zstd frames, so a crash loses at most the open one.
-        let mut encoder = match super::kept::FramedLog::new(log_file) {
+        let encoder = match super::kept::FramedLog::new(log_file) {
             Ok(encoder) => encoder,
             Err(error) => {
                 tracing::error!(session = session_id.0, path = %log_path.display(), %error, "failed to start compressed session log");
                 return;
             }
         };
-        let mut budget =
-            super::log_budget::LogBudget::new(super::log_budget::SESSION_LOG_CAP_BYTES);
         // The sizes the log is drawn at, so a replay can draw at them too.
-        let mut sizes = super::size_log::SizeLog::open(&log_path);
+        let sizes = super::size_log::SizeLog::open(&log_path);
+        handle.recording.open(super::recording::Recording {
+            encoder,
+            budget: super::log_budget::LogBudget::new(super::log_budget::SESSION_LOG_CAP_BYTES),
+            sizes,
+            kept,
+        });
         let mut buffer = [0_u8; 8192];
         // T1.5: viewers and the screen get whole sequences only.
         let mut boundary = super::sequence_boundary::SequenceBoundary::default();
         loop {
-            let count = match reader.read(&mut buffer) {
+            let read = reader.read(&mut buffer);
+            // Held while one read is handled, so a resume never falls inside it.
+            let mut recording = handle.recording.lock();
+            let Some(super::recording::Recording {
+                encoder,
+                budget,
+                sizes,
+                kept,
+            }) = recording.as_mut()
+            else {
+                drop(recording);
+                // A new shell has this Session now. Programs the old one left
+                // running may still print; keep reading so they do not block.
+                match read {
+                    Ok(count) if count > 0 => continue,
+                    _ => return,
+                }
+            };
+            let count = match read {
                 Ok(0) => {
                     let mut trailing = boundary.push(&osc.finish());
                     trailing.extend(boundary.finish());
                     if !trailing.is_empty() {
-                        note_size(&mut sizes, &handle);
-                        match save(&mut encoder, &mut budget, &trailing) {
+                        note_size(sizes, &handle);
+                        match save(encoder, budget, &trailing) {
                             Ok(written) => sizes.wrote(written),
                             Err(error) => {
                                 tracing::error!(session = session_id.0, path = %log_path.display(), %error, "failed to append trailing session log");
@@ -73,11 +95,13 @@ pub(super) fn spawn_reader(
                         apply_output(session_id, &handle, store.as_deref(), &trailing, clock());
                     }
                     finish_output(session_id, &handle, store.as_deref(), clock());
+                    recording.close();
                     return;
                 }
                 Ok(count) => count,
                 Err(error) => {
                     tracing::warn!(session = session_id.0, %error, "failed to read PTY output");
+                    recording.close();
                     return;
                 }
             };
@@ -88,17 +112,12 @@ pub(super) fn spawn_reader(
             let bytes = parsed.output.as_slice();
             if bytes.is_empty() {
                 if let Some(kept) = kept.as_mut() {
-                    kept.settle(
-                        &mut encoder,
-                        &handle.screen,
-                        osc.is_idle(),
-                        boundary.is_empty(),
-                    );
+                    kept.settle(encoder, &handle.screen, osc.is_idle(), boundary.is_empty());
                 }
                 continue;
             }
-            note_size(&mut sizes, &handle);
-            match save(&mut encoder, &mut budget, bytes) {
+            note_size(sizes, &handle);
+            match save(encoder, budget, bytes) {
                 Ok(written) => sizes.wrote(written),
                 Err(error) => {
                     crate::self_health::COUNTERS
@@ -119,12 +138,7 @@ pub(super) fn spawn_reader(
                 type_initial_command(session_id, &handle);
             }
             if let Some(kept) = kept.as_mut() {
-                kept.settle(
-                    &mut encoder,
-                    &handle.screen,
-                    osc.is_idle(),
-                    boundary.is_empty(),
-                );
+                kept.settle(encoder, &handle.screen, osc.is_idle(), boundary.is_empty());
             }
         }
     });
@@ -598,6 +612,9 @@ pub(super) fn spawn_exit_monitor(
     store: Option<Arc<Store>>,
 ) {
     tokio::spawn(async move {
+        // Set however this ends: a resume waits until the old shell's last
+        // word about the Session is stored.
+        let _settled = super::recording::Settle(handle.clone());
         loop {
             match try_wait() {
                 Ok(Some(code)) => {

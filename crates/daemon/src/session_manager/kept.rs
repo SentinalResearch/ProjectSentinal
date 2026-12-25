@@ -88,7 +88,7 @@ pub(super) fn read_offset(path: &Path) -> (u64, u64) {
         .unwrap_or((0, 0))
 }
 
-fn write_offset(path: &Path, offset: u64, log_length: u64) -> std::io::Result<()> {
+pub(super) fn write_offset(path: &Path, offset: u64, log_length: u64) -> std::io::Result<()> {
     let temporary = path.with_extension("offset.tmp");
     let mut file = crate::private_fs::private_file_options()
         .write(true)

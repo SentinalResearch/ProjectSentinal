@@ -17,7 +17,10 @@ mod log_budget;
 mod operations;
 mod reclaim;
 pub use reclaim::Reclaim;
+mod recording;
 mod replay;
+mod resume;
+mod saved_output;
 mod sequence_boundary;
 pub(crate) mod size_log;
 mod structured;
@@ -197,6 +200,11 @@ struct SessionHandle {
     kill: Arc<dyn Fn() -> Result<(), PtyError> + Send + Sync>,
     try_wait: Arc<dyn Fn() -> Result<Option<i32>, PtyError> + Send + Sync>,
     pty_closed: AtomicBool,
+    /// The saved output the PTY reader writes, until it ends or another
+    /// shell takes over this Session.
+    recording: recording::RecordingSlot,
+    /// The exit monitor is done with this Session's record.
+    settled: AtomicBool,
     /// The authoritative screen; it also publishes `output` (T2).
     screen: crate::screen::Screen,
     /// The question the Session is waiting on (T3.4, 4.N).

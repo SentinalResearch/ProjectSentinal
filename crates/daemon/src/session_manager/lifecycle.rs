@@ -41,27 +41,31 @@ pub(super) struct HandleParts {
     pub(super) initial_command: Option<Vec<u8>>,
 }
 
-struct PreparedSession {
-    session: Session,
-    handle: Arc<SessionHandle>,
+pub(super) struct PreparedSession {
+    pub(super) session: Session,
+    pub(super) handle: Arc<SessionHandle>,
     reader: Box<dyn Read + Send>,
-    log_path: PathBuf,
-    log_file: File,
+    pub(super) log_path: PathBuf,
+    pub(super) log_file: File,
+    /// The log's length before this shell; `None` when this shell began it.
+    log_before: Option<u64>,
     osc_nonce: String,
     /// The keeper holding the terminal, if one does (T5).
     keeper: Option<crate::pty::KeptPty>,
 }
 
 #[derive(Clone, Copy)]
-enum Persistence {
+pub(super) enum Persistence {
     Ordinary,
     Continuation(SessionId),
+    /// A new shell in a Session that is already stored.
+    Resume,
 }
 
 impl SessionManager {
     /// Spawn a shell and return its session in the idle state.
     pub async fn create(&self, request: CreateSession) -> Result<Session, SessionManagerError> {
-        let prepared = self.prepare(request, None, None, None)?;
+        let prepared = self.prepare(request, None, None, None, None)?;
         self.publish(prepared, Persistence::Ordinary)
     }
 
@@ -89,6 +93,7 @@ impl SessionManager {
             None,
             None,
             Some(command),
+            None,
         )?;
         self.publish(prepared, Persistence::Ordinary)
     }
@@ -114,16 +119,20 @@ impl SessionManager {
             source.project_id,
             Some(source_id),
             None,
+            None,
         )?;
         self.publish(prepared, Persistence::Continuation(source_id))
     }
 
-    fn prepare(
+    /// Start a shell for a new Session, or a new one in the finished Session
+    /// `resumed`, whose number and log it goes on with.
+    pub(super) fn prepare(
         &self,
         request: CreateSession,
         project_id: Option<ProjectId>,
         continued_from: Option<SessionId>,
         rendered_command: Option<Vec<u8>>,
+        resumed: Option<Session>,
     ) -> Result<PreparedSession, SessionManagerError> {
         validate_size(request.cols, request.rows)?;
         if !matches!(
@@ -184,7 +193,10 @@ impl SessionManager {
                 ShellLaunch::default()
             }
         };
-        let id = SessionId(self.inner.next_id.fetch_add(1, Ordering::Relaxed));
+        let id = match &resumed {
+            Some(session) => session.id,
+            None => SessionId(self.inner.next_id.fetch_add(1, Ordering::Relaxed)),
+        };
         if sandbox_folder {
             let folder = sandbox_dir(&self.inner.config.data_dir, id);
             ensure_private_dir(&folder).map_err(|source| SessionManagerError::File {
@@ -251,7 +263,8 @@ impl SessionManager {
         })?;
         let log_path = log_dir.join(format!("{}.log.zst", id.0));
         let log_file = private_file_options()
-            .create_new(true)
+            .create_new(resumed.is_none())
+            .create(true)
             .append(true)
             .open(&log_path)
             .map_err(|source| SessionManagerError::File {
@@ -259,6 +272,11 @@ impl SessionManager {
                 path: log_path.clone(),
                 source,
             })?;
+
+        let log_before = match &resumed {
+            Some(_) => Some(super::saved_output::length(&log_file, &log_path)?),
+            None => None,
+        };
 
         let spawned = match self.inner.backend.spawn(&PtySpawnRequest {
             session_id: id,
@@ -273,33 +291,46 @@ impl SessionManager {
             Ok(spawned) => spawned,
             Err(error) => {
                 crate::self_health::COUNTERS.error(protocol::observability::HealthLabel::ErrorPty);
-                drop(log_file);
-                remove_staged_log(&log_path);
+                undo_log(log_file, &log_path, log_before);
                 return Err(error.into());
             }
         };
-        let mut session = Session::new(
-            id,
-            self.inner.config.machine_id.clone(),
-            shell,
-            cwd.to_string_lossy(),
-            (self.inner.config.clock)(),
-        );
-        session.project_id = project_id.or_else(|| self.project_for(&session.cwd));
-        session.origin = request.origin;
-        session.capture = CaptureLevel::Full;
-        session.title = request.title;
-        session.sandbox = sandbox;
-        session.kept = spawned.keeper.is_some();
-        session.pid = spawned.root_pid;
-        session.continued_from = continued_from;
-        if let Err(error) = session
-            .validate()
-            .and_then(|()| session.transition(SessionState::Idle, (self.inner.config.clock)()))
-        {
-            abort_spawn(&spawned, log_file, &log_path);
-            return Err(error.into());
-        }
+        let now = (self.inner.config.clock)();
+        let kept = spawned.keeper.is_some();
+        let started = match resumed {
+            Some(mut session) => session
+                .resume(spawned.root_pid, kept, now)
+                .and_then(|()| session.validate())
+                .map(|()| session),
+            None => {
+                let mut session = Session::new(
+                    id,
+                    self.inner.config.machine_id.clone(),
+                    shell,
+                    cwd.to_string_lossy(),
+                    now,
+                );
+                session.project_id = project_id.or_else(|| self.project_for(&session.cwd));
+                session.origin = request.origin;
+                session.capture = CaptureLevel::Full;
+                session.title = request.title;
+                session.sandbox = sandbox;
+                session.kept = kept;
+                session.pid = spawned.root_pid;
+                session.continued_from = continued_from;
+                session
+                    .validate()
+                    .and_then(|()| session.transition(SessionState::Idle, now))
+                    .map(|()| session)
+            }
+        };
+        let session = match started {
+            Ok(session) => session,
+            Err(error) => {
+                abort_spawn(&spawned, log_file, &log_path, log_before);
+                return Err(error.into());
+            }
+        };
 
         let SpawnedPty {
             root_pid,
@@ -332,6 +363,7 @@ impl SessionManager {
             reader,
             log_path,
             log_file,
+            log_before,
             osc_nonce,
             keeper,
         })
@@ -378,6 +410,8 @@ impl SessionManager {
             kill,
             try_wait,
             pty_closed: AtomicBool::new(false),
+            recording: super::recording::RecordingSlot::default(),
+            settled: AtomicBool::new(false),
             screen,
             asked: Mutex::new(None),
             viewers: Mutex::new(viewers::Viewers::new(cols, rows)),
@@ -403,7 +437,7 @@ impl SessionManager {
         })
     }
 
-    fn publish(
+    pub(super) fn publish(
         &self,
         prepared: PreparedSession,
         persistence: Persistence,
@@ -425,6 +459,7 @@ impl SessionManager {
                 Persistence::Continuation(source_id) => {
                     store.insert_continuation(source_id, &prepared.session)
                 }
+                Persistence::Resume => store.update_session(&prepared.session),
             };
             if let Err(error) = result {
                 drop(sessions);
@@ -478,7 +513,10 @@ impl SessionManager {
             self.inner.config.clock.clone(),
             self.inner.store.clone(),
         );
-        if prepared.session.origin == SessionOrigin::AutoWrap {
+        // A resumed one was asked for by a person, not by a terminal opening.
+        if prepared.session.origin == SessionOrigin::AutoWrap
+            && !matches!(persistence, Persistence::Resume)
+        {
             self.spawn_auto_wrap_watchdog(id);
         }
         Ok(prepared.session)
@@ -510,20 +548,34 @@ impl SessionManager {
     }
 }
 
-fn abort_spawn(spawned: &SpawnedPty, log_file: File, log_path: &PathBuf) {
+fn abort_spawn(spawned: &SpawnedPty, log_file: File, log_path: &PathBuf, log_before: Option<u64>) {
     if let Err(error) = (spawned.kill)() {
         tracing::warn!(%error, "failed to kill rejected staged PTY");
     }
-    drop(log_file);
-    remove_staged_log(log_path);
+    undo_log(log_file, log_path, log_before);
 }
 
-fn rollback_prepared(prepared: PreparedSession) {
+/// Take back what a shell that never became a Session did to its log: cut a
+/// resumed Session's log to its earlier length, remove a new one.
+fn undo_log(log_file: File, log_path: &PathBuf, log_before: Option<u64>) {
+    match log_before {
+        Some(length) => {
+            if let Err(error) = log_file.set_len(length) {
+                tracing::warn!(path = %log_path.display(), %error, "failed to restore a Session log");
+            }
+        }
+        None => {
+            drop(log_file);
+            remove_staged_log(log_path);
+        }
+    }
+}
+
+pub(super) fn rollback_prepared(prepared: PreparedSession) {
     if let Err(error) = (prepared.handle.kill)() {
         tracing::warn!(session = prepared.session.id.0, %error, "failed to kill rolled-back PTY");
     }
-    drop(prepared.log_file);
-    remove_staged_log(&prepared.log_path);
+    undo_log(prepared.log_file, &prepared.log_path, prepared.log_before);
 }
 
 fn remove_staged_log(path: &PathBuf) {

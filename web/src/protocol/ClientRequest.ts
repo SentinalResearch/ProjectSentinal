@@ -57,6 +57,13 @@ export type ClientRequest =
     sandbox?: boolean;
   }
   | {
+    "type": "RESUME_SESSION";
+    /**
+     * Finished Session.
+     */
+    session_id: SessionId;
+  }
+  | {
     "type": "CONTINUE_SESSION";
     /**
      * Finished source Session.

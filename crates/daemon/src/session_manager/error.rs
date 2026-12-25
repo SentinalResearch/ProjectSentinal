@@ -68,6 +68,14 @@ pub enum SessionManagerError {
         /// Rejected state.
         state: SessionState,
     },
+    /// A finished Session could not take a new shell.
+    #[error("Session {session_id} could not be resumed: {reason}")]
+    Resume {
+        /// The Session.
+        session_id: SessionId,
+        /// Why.
+        reason: String,
+    },
     /// Only a finished Session can be hidden or deleted.
     #[error("Session {session_id} is {state:?}; stop it first: only a finished Session can be hidden or deleted")]
     NotDismissable {

@@ -452,6 +452,8 @@ impl SessionManager {
             message: "COMMANDS Sessions have no daemon-owned PTY".into(),
         };
         let handle = Arc::new(SessionHandle {
+            recording: super::recording::RecordingSlot::default(),
+            settled: std::sync::atomic::AtomicBool::new(true),
             id,
             root_pid: session.pid,
             session: Mutex::new(session),
