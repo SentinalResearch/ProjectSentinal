@@ -263,8 +263,8 @@ impl Jobs {
         let mut job = self.waiting(id)?;
         let all = self.store.jobs()?;
         job.spec.after.retain(|before| {
-            all.iter()
-                .any(|other| other.id == *before && !ended_badly(other))
+            !all.iter()
+                .any(|other| other.id == *before && ended_badly(other))
         });
         if let Some(checked) = self.look(vec![job.spec.clone()]).await?.pop() {
             job.code.clone_from(&checked.code);

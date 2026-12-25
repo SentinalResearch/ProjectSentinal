@@ -3,7 +3,10 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use protocol::{Event, EventId, EventKind, MachineId, Session, SessionId, SessionState, Timestamp};
+use protocol::{
+    Event, EventId, EventKind, Job, JobId, JobSpec, JobState, MachineId, Session, SessionId,
+    SessionState, Timestamp,
+};
 use store::Store;
 
 fn session(id: u64) -> Session {
@@ -312,4 +315,56 @@ fn a_push_delivery_from_a_newer_release_fails_instead_of_blocking_the_queue() {
         )
         .unwrap();
     assert_eq!(state, "PERMANENTLY_FAILED");
+}
+
+#[test]
+fn a_job_from_a_newer_release_is_skipped_not_fatal() {
+    let path = database("jobs");
+    let store = Store::open(&path).unwrap();
+    let job = |name: &str| Job {
+        id: JobId(0),
+        spec: JobSpec {
+            name: name.into(),
+            cwd: "/work".into(),
+            command: "true".into(),
+            inputs: Vec::new(),
+            after: Vec::new(),
+            gpu_memory_bytes: None,
+            proof: None,
+        },
+        state: JobState::Queued,
+        reasons: Vec::new(),
+        notes: Vec::new(),
+        code: None,
+        needs_accept: false,
+        session_id: None,
+        exit_code: None,
+        added_at: Timestamp(1),
+        started_at: None,
+        ended_at: None,
+        usual_ms: None,
+    };
+    for name in ["a", "b", "c"] {
+        store.insert_job(&job(name)).unwrap();
+    }
+    // As a newer release would store it: a state this build does not know.
+    let raw = rusqlite::Connection::open(&path).unwrap();
+    raw.execute(
+        "UPDATE jobs SET state='FUTURE', json=json_set(json, '$.state', 'FUTURE') WHERE id=2",
+        [],
+    )
+    .unwrap();
+
+    let names = |store: &Store| -> Vec<String> {
+        let jobs = store.jobs().unwrap();
+        jobs.into_iter().map(|job| job.spec.name).collect()
+    };
+    assert_eq!(names(&store), ["a", "c"]);
+    store.order_jobs(&[JobId(3), JobId(1)]).unwrap();
+    assert_eq!(names(&store), ["c", "a"]);
+    // It is still there for the newer release.
+    let kept: i64 = raw
+        .query_row("SELECT count(*) FROM jobs", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(kept, 3);
 }

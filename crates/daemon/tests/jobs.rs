@@ -458,6 +458,29 @@ async fn a_job_waits_for_the_ones_before_it_and_a_failed_one_blocks_it() {
 }
 
 #[tokio::test]
+async fn a_job_keeps_waiting_for_one_this_version_cannot_read() {
+    let s = setup("unreadable");
+    let data = s.add(spec("data")).await;
+    let train = s
+        .add(JobSpec {
+            after: vec![data],
+            ..spec("train")
+        })
+        .await;
+    // The store leaves out a Job a newer release wrote, so it is missing here.
+    s.store.delete_job(data).unwrap();
+    let waits = ["Waits for Job 1, which this version of Sentinal cannot read."];
+    assert_eq!(s.shown(train).reasons, waits);
+    assert!(s.jobs.start(train, &owner()).await.is_err());
+    s.jobs.accept(train, &owner()).await.unwrap();
+    assert_eq!(
+        s.shown(train).reasons,
+        waits,
+        "accepting does not forget it"
+    );
+}
+
+#[tokio::test]
 async fn the_owner_orders_cancels_and_removes() {
     let s = setup("order");
     let a = s.add(spec("a")).await;

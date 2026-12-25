@@ -53,16 +53,24 @@ impl Store {
             .transpose()
     }
 
-    /// Every Job in list order.
+    /// Every Job in list order. One this build cannot read, such as one written
+    /// by a newer release before a rollback, is skipped, logged and kept.
     pub fn jobs(&self) -> Result<Vec<Job>, StoreError> {
         let connection = self.lock()?;
         let mut statement = connection.prepare("SELECT json FROM jobs ORDER BY position, id")?;
         let rows = statement
             .query_map([], |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
-        rows.iter()
-            .map(|json| serde_json::from_str(json).map_err(StoreError::from))
-            .collect()
+        Ok(rows
+            .iter()
+            .filter_map(|json| match serde_json::from_str(json) {
+                Ok(job) => Some(job),
+                Err(error) => {
+                    tracing::warn!(%error, "skipped a stored Job this build cannot read");
+                    None
+                }
+            })
+            .collect())
     }
 
     /// Whether a Job is starting, running or finishing.

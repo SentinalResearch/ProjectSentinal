@@ -68,11 +68,21 @@ pub(super) fn failed_before(spec: &JobSpec, all: &[Job]) -> Vec<String> {
         .collect()
 }
 
-/// Jobs `job` waits for that are not over yet.
+/// Jobs `job` waits for that are not over yet. One that is not in the list was
+/// written by a newer release, and nobody knows here whether it is done: a Job
+/// that another one needs cannot be removed.
 pub(super) fn waits_for(job: &Job, all: &[Job]) -> Vec<String> {
-    all.iter()
-        .filter(|other| job.spec.after.contains(&other.id) && !other.state.is_finished())
-        .map(|other| format!("Waits for \"{}\".", other.spec.name))
+    job.spec
+        .after
+        .iter()
+        .filter_map(|id| match all.iter().find(|other| other.id == *id) {
+            Some(other) if other.state.is_finished() => None,
+            Some(other) => Some(format!("Waits for \"{}\".", other.spec.name)),
+            None => Some(format!(
+                "Waits for Job {}, which this version of Sentinal cannot read.",
+                id.0
+            )),
+        })
         .collect()
 }
 
