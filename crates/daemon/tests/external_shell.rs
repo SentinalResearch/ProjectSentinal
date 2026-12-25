@@ -623,3 +623,20 @@ async fn local_socket_requests_drive_the_session_and_store_no_output_or_input() 
     assert!(h.manager.scrollback(session.id).unwrap().is_empty());
     fs::remove_dir_all(&h.data_dir).unwrap();
 }
+
+#[test]
+fn the_running_command_is_listed_only_while_it_runs() {
+    let h = harness();
+    let id = register(&h).id;
+    assert!(h.manager.running_commands().unwrap().is_empty());
+    start(&h, id, 1, "python train.py", SHELL_STARTED.0 + 10);
+    let running = h.manager.running_commands().unwrap();
+    assert_eq!(running.len(), 1);
+    assert_eq!(running[0].session_id, id);
+    assert_eq!(running[0].text.as_deref(), Some("python train.py"));
+    assert_eq!(running[0].cwd, "/work/src");
+    assert_eq!(running[0].started_at, Timestamp(SHELL_STARTED.0 + 10));
+    assert!(!running[0].training);
+    finish(&h, id, 1, 0, SHELL_STARTED.0 + 20);
+    assert!(h.manager.running_commands().unwrap().is_empty());
+}

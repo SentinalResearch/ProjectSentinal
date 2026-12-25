@@ -27,6 +27,99 @@ pub struct MachineDetails {
     pub link: Option<ConnectionReport>,
     /// Latest sampled process tree of each live Session.
     pub processes: Vec<SessionProcesses>,
+    /// Who holds each GPU's memory (J1); empty without an NVIDIA GPU or from
+    /// an older daemon.
+    #[serde(default)]
+    pub gpus: Vec<GpuUse>,
+    /// Whether stopping each training or GPU Command now would lose its work (J1).
+    #[serde(default)]
+    pub pause_checks: Vec<PauseCheck>,
+}
+
+/// One GPU's memory and the processes holding it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct GpuUse {
+    /// Zero-based GPU index on the Machine.
+    pub index: u32,
+    /// Memory in use, in bytes, as the driver reports it.
+    pub vram_used_bytes: u64,
+    /// Total memory, in bytes.
+    pub vram_total_bytes: u64,
+    /// Processes using this GPU, largest known memory first.
+    pub holders: Vec<GpuHolder>,
+    /// Memory in use that no listed process accounts for. `None` when a
+    /// process's memory is not reported, so it cannot be worked out.
+    pub unexplained_bytes: Option<u64>,
+}
+
+/// One process using a GPU.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct GpuHolder {
+    /// Operating system process ID.
+    pub pid: u32,
+    /// Executable name, if the process is visible to the daemon.
+    pub name: Option<String>,
+    /// What was run, bounded, with secret-shaped values hidden.
+    pub command: Option<String>,
+    /// GPU memory in bytes, if the driver reports it.
+    pub mem_bytes: Option<u64>,
+    /// The Session this process belongs to, if any.
+    pub session_id: Option<SessionId>,
+}
+
+/// What stopping a running Command now would cost, from what Sentinal can see.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PauseVerdict {
+    /// A checkpoint was saved since it started and is no longer changing.
+    /// Whether the program can resume from it is not known.
+    CheckpointSaved,
+    /// The newest checkpoint is still being written.
+    CheckpointSaving,
+    /// No checkpoint was found since it started.
+    NoCheckpoint,
+    /// A model server, which has no progress to lose.
+    Server,
+    /// Sentinal could not look; `PauseCheck::unknown_reason` says why.
+    Unknown,
+}
+
+/// A checkpoint file or folder found on disk.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct CheckpointSeen {
+    /// Path below the Command's folder.
+    pub path: String,
+    /// When its newest file last changed.
+    pub saved_at: Timestamp,
+    /// Size of its model files, in bytes.
+    pub size_bytes: u64,
+}
+
+/// Whether one running Command could be stopped without losing its work.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct PauseCheck {
+    /// The Session running the Command.
+    pub session_id: SessionId,
+    /// What Sentinal can tell.
+    pub verdict: PauseVerdict,
+    /// Why the verdict is `UNKNOWN`.
+    pub unknown_reason: Option<String>,
+    /// When the Command started.
+    pub started_at: Timestamp,
+    /// The newest checkpoint since then, if one was found.
+    pub checkpoint: Option<CheckpointSeen>,
+    /// GPU memory its processes hold, which a plain freeze would keep.
+    pub gpu_mem_bytes: Option<u64>,
 }
 
 /// The busiest processes under one Session's root process.
@@ -40,7 +133,7 @@ pub struct SessionProcesses {
     pub processes: Vec<ProcessSummary>,
 }
 
-/// One process without its command line, which may contain secrets.
+/// One process under a Session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
@@ -57,6 +150,9 @@ pub struct ProcessSummary {
     pub rss_bytes: u64,
     /// GPU memory in bytes, if known.
     pub gpu_mem_bytes: Option<u64>,
+    /// What was run, bounded, with secret-shaped values hidden (F5).
+    #[serde(default)]
+    pub command: Option<String>,
 }
 
 /// How far back a Machine metrics history request reaches.
@@ -124,5 +220,18 @@ mod tests {
             let points = range.span_ms() / range.bucket_ms();
             assert!((200..=400).contains(&points), "{range:?}: {points}");
         }
+    }
+
+    #[test]
+    fn details_from_a_daemon_before_j1_still_read() {
+        let details: MachineDetails = serde_json::from_str(
+            r#"{"hostname":"pop-os","os_version":null,"kernel_version":null,
+                "daemon_version":"2.14.0","started_at":1,"bind":"127.0.0.1:1","link":null,
+                "processes":[{"session_id":1,"processes":[{"pid":2,"parent_pid":1,
+                "name":"python","cpu_percent":1.0,"rss_bytes":3,"gpu_mem_bytes":null}]}]}"#,
+        )
+        .unwrap();
+        assert!(details.gpus.is_empty() && details.pause_checks.is_empty());
+        assert_eq!(details.processes[0].processes[0].command, None);
     }
 }

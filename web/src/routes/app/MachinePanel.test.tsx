@@ -69,6 +69,30 @@ describe("Machine view", () => {
     expect(within(processes).getAllByText("worker").length).toBeGreaterThan(0);
   });
 
+  it("shows who holds the GPU memory, and what it cannot explain", async () => {
+    renderMachine("rtx");
+    const gpu = await screen.findByRole("region", { name: "GPU memory" }, { timeout: 5000 });
+    expect(within(gpu).getByText(/14\.5 GB of 16\.0 GB in use/)).toBeInTheDocument();
+    expect(within(gpu).getByText(/Qwen Training/)).toBeInTheDocument();
+    expect(within(gpu).getByText(/Not in a Sentinal Session/)).toBeInTheDocument();
+    expect(within(gpu).getByText(/something Sentinal cannot see/)).toBeInTheDocument();
+  });
+
+  it("says whether each GPU Command can be paused, and offers no control", async () => {
+    renderMachine("rtx");
+    const pause = await screen.findByRole("region", { name: "Can it be paused safely?" }, { timeout: 5000 });
+    expect(within(pause).getByText(/runs\/checkpoint-500 was saved 12m ago/)).toBeInTheDocument();
+    expect(within(pause).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("shows neither GPU card on a Machine without a GPU", async () => {
+    renderMachine("mini");
+    await screen.findByRole("region", { name: "Processes" }, { timeout: 5000 });
+    await waitFor(() => expect(screen.getAllByText("macOS 26.6.2").length).toBeGreaterThan(0), { timeout: 5000 });
+    expect(screen.queryByRole("region", { name: "GPU memory" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Can it be paused safely?" })).not.toBeInTheDocument();
+  });
+
   it("charts Machine history and switches range on request", async () => {
     const metrics = vi.spyOn(dataAdapter.machineInsights, "metrics");
     renderMachine("rtx");

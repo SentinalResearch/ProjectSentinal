@@ -45,3 +45,68 @@ pub fn redact_secrets(line: &str) -> String {
             regex.replace_all(&text, *replacement).into_owned()
         })
 }
+
+/// Longest [`command_line_shown`] result, in characters.
+pub const MAX_COMMAND_SHOWN_CHARS: usize = 200;
+
+/// A process's command line for the owner's eyes: secret-shaped values
+/// hidden, including the word after an option named like a secret
+/// (`--api-key abc`), control characters removed, and at most
+/// [`MAX_COMMAND_SHOWN_CHARS`]. `None` when there is nothing to show.
+///
+/// It cannot know that a value is secret when nothing about it says so
+/// (`-p hunter2`).
+pub fn command_line_shown(arguments: &[String]) -> Option<String> {
+    let mut hide_next = false;
+    let mut words = Vec::with_capacity(arguments.len());
+    for (index, argument) in arguments.iter().enumerate() {
+        let hidden = std::mem::replace(&mut hide_next, names_a_secret(argument));
+        words.push(if hidden && !argument.starts_with('-') {
+            REDACTED.to_string()
+        } else if index == 0 {
+            // The program by its file name; the folder is noise here.
+            argument.rsplit('/').next().unwrap_or(argument).to_string()
+        } else {
+            argument.clone()
+        });
+    }
+    let line = words
+        .join(" ")
+        .replace(|character: char| character.is_control(), " ");
+    let line = redact_secrets(line.trim());
+    if line.is_empty() {
+        return None;
+    }
+    if line.chars().count() <= MAX_COMMAND_SHOWN_CHARS {
+        return Some(line);
+    }
+    let mut short: String = line.chars().take(MAX_COMMAND_SHOWN_CHARS - 1).collect();
+    short.push('…');
+    Some(short)
+}
+
+/// An option such as `--api-key` whose value is the next word. Model options
+/// like `--max-tokens` and `--tokenizer` are not secrets.
+fn names_a_secret(argument: &str) -> bool {
+    if !argument.starts_with('-') || argument.contains('=') {
+        return false;
+    }
+    let name = argument.to_ascii_lowercase().replace('_', "-");
+    if name.contains("tokens") || name.contains("tokenizer") {
+        return false;
+    }
+    [
+        "password",
+        "passwd",
+        "secret",
+        "token",
+        "api-key",
+        "apikey",
+        "access-key",
+        "private-key",
+        "auth-key",
+        "credential",
+    ]
+    .iter()
+    .any(|word| name.contains(word))
+}

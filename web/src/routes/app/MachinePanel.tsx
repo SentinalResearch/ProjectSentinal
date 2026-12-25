@@ -6,7 +6,9 @@ import { dataAdapter } from "../../data";
 import { useIsPhone } from "../../hooks/useViewport";
 import type { Machine, MachineInsight, MachineMetricSample, MetricRangeKey, Session } from "../../data/types";
 import type { SessionOrigin } from "../../protocol/SessionOrigin";
+import { GpuUseCard, PauseChecksCard } from "./GpuUseCards";
 import styles from "./MachinePanel.module.css";
+import { gigabytes, since } from "./machineText";
 import { MetricsChart } from "./MetricsChart";
 import { useNewSession } from "./NewSession";
 
@@ -27,20 +29,6 @@ const ORIGIN_LABEL: Record<SessionOrigin, string> = {
   AUTO_WRAP: "Auto-wrapped shell",
   ADOPTED: "Adopted process",
 };
-
-function since(at: number | undefined, now: number): string {
-  if (at === undefined) return "—";
-  const seconds = Math.max(0, Math.round((now - at) / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  return hours < 48 ? `${hours}h ${minutes % 60}m` : `${Math.floor(hours / 24)}d ${hours % 24}h`;
-}
-
-function gigabytes(bytes: number): string {
-  return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
-}
 
 /**
  * The single-Machine view under a filtered Overview: host and daemon facts,
@@ -217,6 +205,9 @@ export function MachinePanel({ machine, sessions }: { machine: Machine; sessions
         )}
       </section>
 
+      <GpuUseCard gpus={insight?.gpus ?? []} sessions={sessions} />
+      <PauseChecksCard checks={insight?.pauseChecks ?? []} sessions={sessions} now={now} />
+
       <section className={styles.card} aria-label="Capture sources">
         <h2 className={styles.cardTitle}>Capture sources</h2>
         {live.length === 0 ? (
@@ -248,10 +239,13 @@ export function MachinePanel({ machine, sessions }: { machine: Machine; sessions
               <ul className={styles.list}>
                 {entry.processes.map((process) => (
                   <li key={process.pid} className={styles.listRow}>
-                    <span>{process.name}</span>
+                    <span className={styles.gpuCommand}>{process.command ?? process.name}</span>
                     <span className="mono">{process.pid}</span>
                     <span className="mono">{process.cpuPct.toFixed(1)} % CPU</span>
-                    <span className="mono">{gigabytes(process.rssBytes)}</span>
+                    <span className="mono">
+                      {gigabytes(process.rssBytes)}
+                      {process.gpuMemBytes ? ` · ${gigabytes(process.gpuMemBytes)} GPU` : ""}
+                    </span>
                   </li>
                 ))}
               </ul>

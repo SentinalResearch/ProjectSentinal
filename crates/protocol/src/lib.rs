@@ -87,7 +87,8 @@ pub use ids::{CommandId, EventId, MachineId, ProjectId, SessionId};
 pub use link::{MachineCapability, MachineRole, Secret};
 pub use machine::{Gpu, Machine, MachineStatus, Os};
 pub use machine_details::{
-    MachineDetails, MachineMetricPoint, MetricRange, ProcessSummary, SessionProcesses,
+    CheckpointSeen, GpuHolder, GpuUse, MachineDetails, MachineMetricPoint, MetricRange, PauseCheck,
+    PauseVerdict, ProcessSummary, SessionProcesses,
 };
 pub use message::{
     ClientRequest, DaemonMessage, Envelope, LocalErrorCode, LocalRequest, LocalResponse,

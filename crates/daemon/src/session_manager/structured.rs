@@ -232,6 +232,52 @@ impl SessionManager {
             .map_err(Into::into)
     }
 
+    /// The Command running in each live Session (J1). An adopted process is
+    /// one Command, from its own start.
+    pub fn running_commands(
+        &self,
+    ) -> Result<Vec<crate::checkpoints::RunningCommand>, SessionManagerError> {
+        let sessions = self
+            .inner
+            .sessions
+            .read()
+            .map_err(|_| SessionManagerError::Lock {
+                resource: "session map",
+                session_id: SessionId(0),
+            })?;
+        let mut running = Vec::new();
+        for handle in sessions.values() {
+            let command = handle
+                .tracker
+                .lock()
+                .ok()
+                .and_then(|tracker| tracker.current().cloned());
+            let session = lock_session(handle)?;
+            if session.state.is_finished() {
+                continue;
+            }
+            let training = session.training.is_some();
+            let (text, cwd, started_at) = match command {
+                Some(command) => (Some(command.text), command.cwd, command.started_at),
+                None if session.origin == protocol::SessionOrigin::Adopted => {
+                    let Some(started_at) = session.process_started_at else {
+                        continue;
+                    };
+                    (None, session.cwd.clone(), started_at)
+                }
+                None => continue,
+            };
+            running.push(crate::checkpoints::RunningCommand {
+                session_id: handle.id,
+                text,
+                cwd,
+                started_at,
+                training,
+            });
+        }
+        Ok(running)
+    }
+
     /// Return live Session root PIDs for process-tree aggregation.
     pub fn process_roots(&self) -> Result<Vec<(SessionId, u32)>, SessionManagerError> {
         let sessions = self

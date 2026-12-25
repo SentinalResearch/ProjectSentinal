@@ -320,8 +320,10 @@ up what went wrong. Tried again here with a two-model queue (one job fails).
       dashboard projection)
 - [x] F4 Short-lived workers of an adopted run flooded the Events: a child
       is reported once it has lived 5 s; its exit only if its start was
-- [ ] F5 Processes show only `python 100% 2.1 GB`: show the arguments, the
-      GPU (`CUDA_VISIBLE_DEVICES`) and its GPU memory
+- [x] F5 Processes show only `python 100% 2.1 GB`: show the arguments, the
+      GPU and its GPU memory. The Machine page has the command line with
+      secrets hidden, and a GPU memory card by process, from the driver's own
+      list and not `CUDA_VISIBLE_DEVICES` (J1)
 - [ ] F6 Lines like `exit=1` or a Traceback in a followed log never reach
       Health: let a Session define error and done patterns for its log
 - [x] F7 `sentinal status` now shows TIME (estimate), TASK and METRICS

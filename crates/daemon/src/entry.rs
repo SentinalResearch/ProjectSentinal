@@ -363,6 +363,7 @@ pub async fn run() -> Result<(), DaemonError> {
         insights.clone(),
         machine.cpu_cores,
     );
+    spawn_pause_checks(sessions.clone(), insights.clone());
     spawn_external_monitor(sessions.clone());
     let (recipes, recipe_diagnostics) =
         RecipeCatalog::load(Some(config.config_dir.join("recipes")));
@@ -879,6 +880,38 @@ fn spawn_external_monitor(sessions: SessionManager) {
     });
 }
 
+/// Look for checkpoints of running training and GPU Commands (J1). It reads
+/// folder listings off the async threads, and never two scans at once.
+fn spawn_pause_checks(sessions: SessionManager, insights: MachineInsights) {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(15));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            interval.tick().await;
+            let mut running = match sessions.running_commands() {
+                Ok(running) => running,
+                Err(error) => {
+                    tracing::warn!(%error, "failed to list running Commands");
+                    continue;
+                }
+            };
+            running.retain(|command| command.training || insights.uses_gpu(command.session_id));
+            running.sort_by_key(|command| command.session_id);
+            let checks = tokio::task::spawn_blocking(move || {
+                running
+                    .iter()
+                    .map(|command| crate::checkpoints::check(command, now()))
+                    .collect()
+            })
+            .await;
+            match checks {
+                Ok(checks) => insights.record_pause_checks(checks),
+                Err(error) => tracing::warn!(%error, "checkpoint search stopped"),
+            }
+        }
+    });
+}
+
 fn spawn_metric_sampler(
     sessions: SessionManager,
     store: Arc<Store>,
@@ -903,14 +936,17 @@ fn spawn_metric_sampler(
             let at = now();
             let snapshot = sampler.sample(at, &roots);
             let root_by_session = roots.into_iter().collect::<HashMap<_, _>>();
-            insights.record_processes(
-                root_by_session
-                    .iter()
-                    .map(|(session_id, root)| {
-                        (*session_id, process_tree(&snapshot.processes, *root))
-                    })
-                    .collect(),
-            );
+            let trees = root_by_session
+                .iter()
+                .map(|(session_id, root)| (*session_id, process_tree(&snapshot.processes, *root)))
+                .collect::<Vec<_>>();
+            insights.record_gpus(crate::gpu_use::gpu_use(
+                &snapshot.machine.gpus,
+                &snapshot.gpu_processes,
+                &snapshot.processes,
+                &trees,
+            ));
+            insights.record_processes(trees);
             let ram_total = snapshot.machine.ram_total_bytes;
             let ram_used = snapshot.machine.ram_used_bytes;
             let gpu_percent = snapshot

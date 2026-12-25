@@ -27,7 +27,40 @@ export function mockInsight(machineId: string): Promise<MachineInsight> {
         { pid: 4_201 + index * 10, name: "worker", cpuPct: 12.1, rssBytes: 536_870_912 },
       ],
     })),
+    ...mockGpu(machine.hardware.includes("RTX") ? running : []),
   });
+}
+
+const GB = 1024 ** 3;
+
+/** The first running Session trains and saves checkpoints. */
+function mockGpu(running: { id: string; command?: string }[]): Pick<MachineInsight, "gpus" | "pauseChecks"> {
+  if (running.length === 0) return { gpus: [], pauseChecks: [] };
+  const holders = running.slice(0, 2).map((session, index) => ({
+    pid: 4_200 + index * 10,
+    name: "python",
+    command: session.command,
+    memBytes: (index === 0 ? 9 : 3) * GB,
+    sessionId: session.id,
+  }));
+  return {
+    gpus: [{
+      index: 0,
+      usedBytes: 14.5 * GB,
+      totalBytes: 16 * GB,
+      holders: [...holders, { pid: 811, name: "ollama", command: "ollama runner", memBytes: 1.5 * GB }],
+      unexplainedBytes: (14.5 - 1.5) * GB - holders.reduce((sum, holder) => sum + holder.memBytes, 0),
+    }],
+    pauseChecks: holders.map((holder, index) => ({
+      sessionId: holder.sessionId,
+      verdict: index === 0 ? "CHECKPOINT_SAVED" as const : holder.command?.includes("vllm") ? "SERVER" as const : "NO_CHECKPOINT" as const,
+      startedAt: Date.now() - 6 * 3_600_000,
+      checkpoint: index === 0
+        ? { path: "runs/checkpoint-500", savedAt: Date.now() - 12 * 60_000, sizeBytes: 2 * GB }
+        : undefined,
+      gpuMemBytes: holder.memBytes,
+    })),
+  };
 }
 
 export function mockMetrics(machineId: string, range: MetricRangeKey): Promise<MachineMetricSample[]> {

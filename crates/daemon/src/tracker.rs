@@ -132,6 +132,11 @@ impl CommandTracker {
         Ok(TrackerUpdate::default())
     }
 
+    /// The Command running now, if any.
+    pub fn current(&self) -> Option<&Command> {
+        self.current.as_ref()
+    }
+
     /// Forget the running Command without finishing it (its end was never reported).
     pub fn abandon(&mut self) -> Option<Command> {
         self.command_text.clear();

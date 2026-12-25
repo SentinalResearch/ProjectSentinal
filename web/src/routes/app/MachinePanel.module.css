@@ -206,6 +206,27 @@
   white-space: nowrap;
 }
 
+.gpuRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.gpuCommand {
+  overflow-wrap: anywhere;
+}
+
+.pauseRow {
+  display: grid;
+  gap: 4px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+
 .processGroup {
   display: flex;
   flex-direction: column;

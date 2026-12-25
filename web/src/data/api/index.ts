@@ -172,7 +172,32 @@ function mapMachineInsight(machineId: string, details: WireMachineDetails): Mach
         cpuPct: process.cpu_percent,
         rssBytes: process.rss_bytes,
         gpuMemBytes: process.gpu_mem_bytes ?? undefined,
+        command: process.command ?? undefined,
       })),
+    })),
+    // Both are missing from a Machine still on a release before J1.
+    gpus: (details.gpus ?? []).map((gpu) => ({
+      index: gpu.index,
+      usedBytes: gpu.vram_used_bytes,
+      totalBytes: gpu.vram_total_bytes,
+      unexplainedBytes: gpu.unexplained_bytes ?? undefined,
+      holders: gpu.holders.map((holder) => ({
+        pid: holder.pid,
+        name: holder.name ?? undefined,
+        command: holder.command ?? undefined,
+        memBytes: holder.mem_bytes ?? undefined,
+        sessionId: holder.session_id === null ? undefined : compositeId(machineId, holder.session_id),
+      })),
+    })),
+    pauseChecks: (details.pause_checks ?? []).map((check) => ({
+      sessionId: compositeId(machineId, check.session_id),
+      verdict: check.verdict,
+      unknownReason: check.unknown_reason ?? undefined,
+      startedAt: check.started_at,
+      checkpoint: check.checkpoint
+        ? { path: check.checkpoint.path, savedAt: check.checkpoint.saved_at, sizeBytes: check.checkpoint.size_bytes }
+        : undefined,
+      gpuMemBytes: check.gpu_mem_bytes ?? undefined,
     })),
   };
 }

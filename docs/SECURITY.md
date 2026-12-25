@@ -69,7 +69,18 @@ checkbox are complete. The live remediation status is in `AUDIT_TRACKER.md`.
   files, and files owned by another user, and verify the opened handle is the
   file the path names. Unsafe changes stop the tail with a warning. An
   adopted process's argv is used in memory to choose a watcher adapter and
-  is never persisted or sent to clients.
+  is never persisted.
+- The Machine page shows the command line of Session processes and of any
+  process using a GPU, in the owner's reply to `GET_MACHINE_DETAILS` only
+  (F5, J1; approved by the owner 2026-12-24). It is cut to 200 characters,
+  and secret-shaped values are hidden, including the word after an option
+  named like a secret (`--api-key abc`). A secret that nothing marks as one
+  (`-p hunter2`) is not recognised and is shown. It is never stored, logged,
+  or projected to the control's read model.
+- The checkpoint search (J1) lists file names, sizes and times below a
+  running training or GPU Command's folder. It opens no file, follows no
+  symbolic link, and stops at 20,000 entries. Only the newest checkpoint's
+  relative path is sent, in the same reply.
 - Shell-integration signals (OSC 133 prompt/command marks and OSC 7420
   command text and cwd) count only when tagged `;sentinal=<nonce>`. Each FULL
   Session gets a fresh 128-bit nonce in `SENTINAL_OSC_NONCE`; the hook copies

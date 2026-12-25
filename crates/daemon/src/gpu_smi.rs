@@ -10,47 +10,49 @@ use std::{
 
 const TIMEOUT: Duration = Duration::from_millis(1_500);
 const MIB: u64 = 1024 * 1024;
+const GPU_QUERY: &str =
+    "--query-gpu=index,uuid,name,utilization.gpu,memory.used,memory.total,temperature.gpu";
 
-/// Utilisation and memory for every GPU, plus GPU memory per process ID.
+/// One process using one GPU.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GpuProcess {
+    /// Zero-based index of the GPU.
+    pub gpu_index: u32,
+    /// Operating system process ID.
+    pub pid: u32,
+    /// Its memory on that GPU; `None` when the driver does not say.
+    pub mem_bytes: Option<u64>,
+}
+
+/// Utilisation and memory for every GPU, plus the processes using each.
 /// Empty when `nvidia-smi` is missing, fails, or times out.
-pub fn snapshot() -> (Vec<GpuMetrics>, HashMap<u32, u64>) {
-    let Some(gpus) = run(&[
-        "--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu",
-        "--format=csv,noheader,nounits",
-    ]) else {
-        return (Vec::new(), HashMap::new());
+pub fn snapshot() -> (Vec<GpuMetrics>, Vec<GpuProcess>) {
+    let Some(text) = run(&[GPU_QUERY, "--format=csv,noheader,nounits"]) else {
+        return (Vec::new(), Vec::new());
     };
-    let apps = run(&[
-        "--query-compute-apps=pid,used_memory",
+    let gpus = parse_gpus(&text);
+    let processes = run(&[
+        "--query-compute-apps=gpu_uuid,pid,used_memory",
         "--format=csv,noheader,nounits",
     ])
-    .map(|text| parse_apps(&text))
+    .map(|text| parse_apps(&text, &gpus))
     .unwrap_or_default();
-    (
-        parse_gpus(&gpus)
-            .into_iter()
-            .map(|(metrics, _)| metrics)
-            .collect(),
-        apps,
-    )
+    (gpus.into_iter().map(|gpu| gpu.metrics).collect(), processes)
 }
 
 /// Each GPU's name and total memory, for the static Machine description.
 pub fn inventory() -> Vec<Gpu> {
-    run(&[
-        "--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu",
-        "--format=csv,noheader,nounits",
-    ])
-    .map(|text| {
-        parse_gpus(&text)
-            .into_iter()
-            .map(|(metrics, name)| Gpu {
-                name,
-                vram_bytes: Some(metrics.vram_total_bytes),
-            })
-            .collect()
-    })
-    .unwrap_or_default()
+    run(&[GPU_QUERY, "--format=csv,noheader,nounits"])
+        .map(|text| {
+            parse_gpus(&text)
+                .into_iter()
+                .map(|gpu| Gpu {
+                    name: gpu.name,
+                    vram_bytes: Some(gpu.metrics.vram_total_bytes),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn run(args: &[&str]) -> Option<String> {
@@ -78,40 +80,62 @@ fn run(args: &[&str]) -> Option<String> {
     String::from_utf8(output.stdout).ok()
 }
 
-/// `index, name, util %, used MiB, total MiB, temp °C` rows.
-fn parse_gpus(text: &str) -> Vec<(GpuMetrics, String)> {
+struct GpuRow {
+    metrics: GpuMetrics,
+    name: String,
+    uuid: String,
+}
+
+/// `index, uuid, name, util %, used MiB, total MiB, temp °C` rows.
+fn parse_gpus(text: &str) -> Vec<GpuRow> {
     text.lines()
         .filter_map(|line| {
             let fields: Vec<&str> = line.split(',').map(str::trim).collect();
-            let [index, name, util, used, total, temp] = fields.as_slice() else {
+            let [index, uuid, name, util, used, total, temp] = fields.as_slice() else {
                 return None;
             };
-            Some((
-                GpuMetrics {
+            Some(GpuRow {
+                metrics: GpuMetrics {
                     index: index.parse().ok()?,
                     util_percent: util.parse().unwrap_or(0.0),
                     vram_used_bytes: used.parse::<u64>().ok()?.saturating_mul(MIB),
                     vram_total_bytes: total.parse::<u64>().ok()?.saturating_mul(MIB),
                     temp_c: temp.parse().ok(),
                 },
-                (*name).to_owned(),
-            ))
+                name: (*name).to_owned(),
+                uuid: (*uuid).to_owned(),
+            })
         })
         .collect()
 }
 
-/// `pid, used MiB` rows; a process on several GPUs is summed.
-fn parse_apps(text: &str) -> HashMap<u32, u64> {
+/// `gpu uuid, pid, used MiB` rows. The memory is `[N/A]` where the driver does
+/// not report it by process, such as under Windows; the process is still listed.
+fn parse_apps(text: &str, gpus: &[GpuRow]) -> Vec<GpuProcess> {
+    text.lines()
+        .filter_map(|line| {
+            let mut fields = line.split(',').map(str::trim);
+            let (uuid, pid, used) = (fields.next()?, fields.next()?, fields.next()?);
+            Some(GpuProcess {
+                gpu_index: gpus.iter().find(|gpu| gpu.uuid == uuid)?.metrics.index,
+                pid: pid.parse().ok()?,
+                mem_bytes: used
+                    .parse::<u64>()
+                    .ok()
+                    .map(|used| used.saturating_mul(MIB)),
+            })
+        })
+        .collect()
+}
+
+/// Known GPU memory by process ID, summed over GPUs.
+pub fn memory_by_pid(processes: &[GpuProcess]) -> HashMap<u32, u64> {
     let mut by_pid = HashMap::new();
-    for line in text.lines() {
-        let mut fields = line.split(',').map(str::trim);
-        let (Some(pid), Some(used)) = (fields.next(), fields.next()) else {
-            continue;
-        };
-        let (Ok(pid), Ok(used)) = (pid.parse::<u32>(), used.parse::<u64>()) else {
-            continue;
-        };
-        *by_pid.entry(pid).or_insert(0_u64) += used.saturating_mul(MIB);
+    for process in processes {
+        if let Some(bytes) = process.mem_bytes {
+            let total = by_pid.entry(process.pid).or_insert(0_u64);
+            *total = total.saturating_add(bytes);
+        }
     }
     by_pid
 }
@@ -123,27 +147,49 @@ mod tests {
     #[test]
     fn parses_every_gpu_row_and_skips_unavailable_values() {
         let gpus = parse_gpus(
-            "0, NVIDIA GeForce RTX 5060 Ti, 95, 21914, 24576, 71\n\
-             1, NVIDIA GeForce RTX 5060 Ti, [N/A], 151, 8151, [N/A]\n\
+            "0, GPU-aa, NVIDIA GeForce RTX 5060 Ti, 95, 21914, 24576, 71\n\
+             1, GPU-bb, NVIDIA GeForce RTX 5060 Ti, [N/A], 151, 8151, [N/A]\n\
              garbage line\n",
         );
         assert_eq!(gpus.len(), 2);
-        let (first, name) = &gpus[0];
-        assert_eq!(name, "NVIDIA GeForce RTX 5060 Ti");
+        let first = &gpus[0].metrics;
+        assert_eq!(gpus[0].name, "NVIDIA GeForce RTX 5060 Ti");
         assert_eq!(first.index, 0);
         assert_eq!(first.util_percent, 95.0);
         assert_eq!(first.vram_used_bytes, 21_914 * MIB);
         assert_eq!(first.vram_total_bytes, 24_576 * MIB);
         assert_eq!(first.temp_c, Some(71.0));
-        assert_eq!(gpus[1].0.util_percent, 0.0);
-        assert_eq!(gpus[1].0.temp_c, None);
+        assert_eq!(gpus[1].metrics.util_percent, 0.0);
+        assert_eq!(gpus[1].metrics.temp_c, None);
     }
 
     #[test]
-    fn sums_a_process_across_gpus() {
-        let apps = parse_apps("2594, 128\n2594, 128\n77, 1024\nbad\n");
-        assert_eq!(apps.get(&2594), Some(&(256 * MIB)));
-        assert_eq!(apps.get(&77), Some(&(1024 * MIB)));
-        assert_eq!(apps.len(), 2);
+    fn processes_are_matched_to_their_gpu_and_summed_by_pid() {
+        let gpus = parse_gpus("0, GPU-aa, A, 0, 1, 2, 3\n1, GPU-bb, B, 0, 1, 2, 3\n");
+        let apps = parse_apps(
+            "GPU-aa, 2594, 128\nGPU-bb, 2594, 128\nGPU-bb, 77, [N/A]\nGPU-zz, 5, 1\nbad\n",
+            &gpus,
+        );
+        assert_eq!(
+            apps,
+            vec![
+                GpuProcess {
+                    gpu_index: 0,
+                    pid: 2594,
+                    mem_bytes: Some(128 * MIB)
+                },
+                GpuProcess {
+                    gpu_index: 1,
+                    pid: 2594,
+                    mem_bytes: Some(128 * MIB)
+                },
+                GpuProcess {
+                    gpu_index: 1,
+                    pid: 77,
+                    mem_bytes: None
+                },
+            ]
+        );
+        assert_eq!(memory_by_pid(&apps), HashMap::from([(2594, 256 * MIB)]));
     }
 }

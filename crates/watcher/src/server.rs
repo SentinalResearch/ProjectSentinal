@@ -16,6 +16,14 @@ pub struct ServerState {
     pub started: bool,
 }
 
+/// Whether a command line starts a model server this crate recognises.
+pub fn is_model_server(command: &str) -> bool {
+    let lower = command.to_ascii_lowercase();
+    ["vllm", "llama-server", "llama_server", "llama.cpp"]
+        .iter()
+        .any(|name| lower.contains(name))
+}
+
 /// Adapter for vLLM and llama.cpp server Commands.
 pub struct ServerAdapter {
     state: ServerState,
@@ -40,11 +48,7 @@ impl WatcherAdapter for ServerAdapter {
     }
 
     fn matches(&self, command: &Command) -> bool {
-        let lower = command.text.to_ascii_lowercase();
-        lower.contains("vllm")
-            || lower.contains("llama-server")
-            || lower.contains("llama_server")
-            || lower.contains("llama.cpp")
+        is_model_server(&command.text)
     }
 
     fn observe(&mut self, observation: &Observation) -> Vec<EventKind> {

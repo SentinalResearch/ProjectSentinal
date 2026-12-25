@@ -1,3 +1,4 @@
+import type { PauseVerdict } from "../protocol/PauseVerdict";
 import type { CaptureLevel } from "../protocol/CaptureLevel";
 import type { SessionLog } from "../protocol/SessionLog";
 import type { SessionOrigin } from "../protocol/SessionOrigin";
@@ -241,12 +242,34 @@ export interface AuthState {
   message?: string;
 }
 
-/** One process under a Session, without its command line. */
+/** One process under a Session. */
 export interface ProcessSummaryView {
   pid: number;
   name: string;
   cpuPct: number;
   rssBytes: number;
+  gpuMemBytes?: number;
+  /** What was run, with secrets hidden by the Machine. */
+  command?: string;
+}
+
+/** One GPU's memory and the processes holding it (J1). */
+export interface GpuUseView {
+  index: number;
+  usedBytes: number;
+  totalBytes: number;
+  holders: { pid: number; name?: string; command?: string; memBytes?: number; sessionId?: string }[];
+  /** In use with no process to explain it; undefined when it cannot be known. */
+  unexplainedBytes?: number;
+}
+
+/** Whether a running Command could be stopped without losing its work (J1). */
+export interface PauseCheckView {
+  sessionId: string;
+  verdict: PauseVerdict;
+  unknownReason?: string;
+  startedAt: number;
+  checkpoint?: { path: string; savedAt: number; sizeBytes: number };
   gpuMemBytes?: number;
 }
 
@@ -260,6 +283,8 @@ export interface MachineInsight {
   bind: string;
   link?: { state: string; controlUrl?: string; lastHeartbeatAt?: number; message?: string };
   processes: { sessionId: string; processes: ProcessSummaryView[] }[];
+  gpus: GpuUseView[];
+  pauseChecks: PauseCheckView[];
 }
 
 export type MetricRangeKey = "HOUR" | "DAY" | "WEEK";

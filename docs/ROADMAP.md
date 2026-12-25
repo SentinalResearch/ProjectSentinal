@@ -440,6 +440,8 @@ the recommended choices. J1 is next. J2 to J5 each need their own approval,
 and J3 waits for one to two weeks of use of J1.
 - [x] Approve the design and the word Job (2026-12-24)
 - [ ] J1 Watch: which processes hold each GPU's memory, with their arguments and Session (`docs/TASKS.md` F5); checkpoints seen; "can this be paused safely?" with the reason. Controls nothing
+      Built (2026-12-24): GPU memory and "Can it be paused safely?" on the web Machine page, for Commands
+      that use a GPU or look like training. Still open: a try on the owner's PC with a real training run
 - [ ] J2 List: Jobs, checks before accepting, order, the evening list; the owner starts each one
 - [ ] J3 Queue: approved lists run by themselves; states, crash recovery, retries, morning summary, Hands off
 - [ ] J4 Pause: stop after a checkpoint, freeze, and I'm using this

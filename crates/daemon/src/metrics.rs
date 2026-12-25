@@ -1,5 +1,6 @@
 //! System resource sampling and high-resource debounce logic.
 
+use crate::gpu_smi::{memory_by_pid, GpuProcess};
 use protocol::{
     tree_totals, GpuMetrics, MachineMetrics, Process, ProcessState, Resource, SessionId,
     SessionMetrics, Timestamp,
@@ -19,6 +20,8 @@ pub struct MetricsSnapshot {
     pub processes: Vec<Process>,
     /// Totals for each supplied Session root PID.
     pub sessions: Vec<SessionMetrics>,
+    /// Processes using each GPU.
+    pub gpu_processes: Vec<GpuProcess>,
 }
 
 /// Stateful `sysinfo` sampler; call it at the configured interval.
@@ -43,7 +46,8 @@ impl MetricsSampler {
     /// Refresh the host and aggregate process trees for Session root PIDs.
     pub fn sample(&mut self, at: Timestamp, roots: &[(SessionId, u32)]) -> MetricsSnapshot {
         self.system.refresh_all();
-        let (gpus, gpu_by_pid) = nvidia_snapshot();
+        let (gpus, gpu_processes) = nvidia_snapshot();
+        let gpu_by_pid = memory_by_pid(&gpu_processes);
         let processes = self
             .system
             .processes()
@@ -86,6 +90,7 @@ impl MetricsSampler {
             },
             processes,
             sessions,
+            gpu_processes,
         }
     }
 }
@@ -189,24 +194,24 @@ fn process_state(status: ProcessStatus) -> ProcessState {
 }
 
 #[cfg(not(feature = "nvidia"))]
-fn nvidia_snapshot() -> (Vec<GpuMetrics>, HashMap<u32, u64>) {
+fn nvidia_snapshot() -> (Vec<GpuMetrics>, Vec<GpuProcess>) {
     crate::gpu_smi::snapshot()
 }
 
 #[cfg(feature = "nvidia")]
-fn nvidia_snapshot() -> (Vec<GpuMetrics>, HashMap<u32, u64>) {
+fn nvidia_snapshot() -> (Vec<GpuMetrics>, Vec<GpuProcess>) {
     use nvml_wrapper::{
         enum_wrappers::device::TemperatureSensor, enums::device::UsedGpuMemory, Nvml,
     };
 
     let Ok(nvml) = Nvml::init() else {
-        return (Vec::new(), HashMap::new());
+        return (Vec::new(), Vec::new());
     };
     let Ok(count) = nvml.device_count() else {
-        return (Vec::new(), HashMap::new());
+        return (Vec::new(), Vec::new());
     };
     let mut metrics = Vec::new();
-    let mut gpu_by_pid = HashMap::<u32, u64>::new();
+    let mut gpu_processes = Vec::new();
     for index in 0..count {
         let Ok(device) = nvml.device_by_index(index) else {
             continue;
@@ -225,28 +230,32 @@ fn nvidia_snapshot() -> (Vec<GpuMetrics>, HashMap<u32, u64>) {
                 .ok()
                 .map(|value| value as f32),
         });
-        let mut device_by_pid = HashMap::<u32, u64>::new();
+        let mut device_by_pid = HashMap::<u32, Option<u64>>::new();
         for process in device
             .running_compute_processes()
             .unwrap_or_default()
             .into_iter()
             .chain(device.running_graphics_processes().unwrap_or_default())
         {
-            if let UsedGpuMemory::Used(bytes) = process.used_gpu_memory {
-                device_by_pid
-                    .entry(process.pid)
-                    .and_modify(|current| *current = (*current).max(bytes))
-                    .or_insert(bytes);
-            }
+            let bytes = match process.used_gpu_memory {
+                UsedGpuMemory::Used(bytes) => Some(bytes),
+                UsedGpuMemory::Unavailable => None,
+            };
+            // A process may be listed as both compute and graphics.
+            let known = device_by_pid.entry(process.pid).or_default();
+            *known = (*known).max(bytes);
         }
-        for (pid, bytes) in device_by_pid {
-            gpu_by_pid
-                .entry(pid)
-                .and_modify(|current| *current = current.saturating_add(bytes))
-                .or_insert(bytes);
-        }
+        gpu_processes.extend(
+            device_by_pid
+                .into_iter()
+                .map(|(pid, mem_bytes)| GpuProcess {
+                    gpu_index: index,
+                    pid,
+                    mem_bytes,
+                }),
+        );
     }
-    (metrics, gpu_by_pid)
+    (metrics, gpu_processes)
 }
 
 /// A Session's per-core CPU sum as a share of the whole Machine (0–100).

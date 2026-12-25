@@ -29,6 +29,7 @@ pub use generic::{GenericAdapter, GenericState};
 pub use health::HealthTracker;
 pub use observation::{MetricsObservation, Observation, ObservationKind, ProcessObservation};
 pub use progress::AgentLine;
+pub use server::is_model_server;
 
 /// The menu on a screen, read the way the watcher reads questions: its
 /// options and the one the selector is on (T3.4). Terminal text is data.

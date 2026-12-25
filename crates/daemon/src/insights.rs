@@ -2,8 +2,8 @@
 //! tree of each live Session, and Machine-wide metric history.
 
 use protocol::{
-    link::ConnectionReport, MachineDetails, MachineMetricPoint, MetricRange, Process,
-    ProcessSummary, SessionId, SessionProcesses, Timestamp,
+    link::ConnectionReport, GpuUse, MachineDetails, MachineMetricPoint, MetricRange, PauseCheck,
+    Process, ProcessSummary, SessionId, SessionProcesses, Timestamp,
 };
 use std::{
     collections::BTreeMap,
@@ -61,7 +61,15 @@ impl HostFacts {
 pub struct MachineInsights {
     host: HostFacts,
     store: Option<Arc<Store>>,
-    processes: Arc<RwLock<BTreeMap<SessionId, Vec<ProcessSummary>>>>,
+    sampled: Arc<RwLock<Sampled>>,
+}
+
+/// What the background samplers last saw.
+#[derive(Default)]
+struct Sampled {
+    processes: BTreeMap<SessionId, Vec<ProcessSummary>>,
+    gpus: Vec<GpuUse>,
+    pause_checks: Vec<PauseCheck>,
 }
 
 impl MachineInsights {
@@ -70,7 +78,7 @@ impl MachineInsights {
         MachineInsights {
             host,
             store,
-            processes: Arc::new(RwLock::new(BTreeMap::new())),
+            sampled: Arc::default(),
         }
     }
 
@@ -80,24 +88,60 @@ impl MachineInsights {
             .into_iter()
             .map(|(session_id, tree)| (session_id, summarize(tree)))
             .collect();
-        if let Ok(mut processes) = self.processes.write() {
-            *processes = next;
+        if let Ok(mut sampled) = self.sampled.write() {
+            sampled.processes = next;
         }
+    }
+
+    /// Replace who holds each GPU's memory.
+    pub fn record_gpus(&self, gpus: Vec<GpuUse>) {
+        if let Ok(mut sampled) = self.sampled.write() {
+            sampled.gpus = gpus;
+        }
+    }
+
+    /// Replace the pause checks.
+    pub fn record_pause_checks(&self, checks: Vec<PauseCheck>) {
+        if let Ok(mut sampled) = self.sampled.write() {
+            sampled.pause_checks = checks;
+        }
+    }
+
+    /// Whether one of this Session's processes was last seen using a GPU.
+    pub fn uses_gpu(&self, session_id: SessionId) -> bool {
+        self.sampled.read().is_ok_and(|sampled| {
+            sampled
+                .gpus
+                .iter()
+                .flat_map(|gpu| &gpu.holders)
+                .any(|holder| holder.session_id == Some(session_id))
+        })
     }
 
     /// Details for the Machine page.
     pub fn details(&self, link: Option<ConnectionReport>) -> MachineDetails {
-        let processes = self
-            .processes
+        let (processes, gpus, pause_checks) = self
+            .sampled
             .read()
-            .map(|processes| {
-                processes
+            .map(|sampled| {
+                let processes = sampled
+                    .processes
                     .iter()
                     .map(|(session_id, processes)| SessionProcesses {
                         session_id: *session_id,
                         processes: processes.clone(),
                     })
-                    .collect()
+                    .collect();
+                let pause_checks = sampled
+                    .pause_checks
+                    .iter()
+                    .cloned()
+                    .map(|check| PauseCheck {
+                        gpu_mem_bytes: gpu_memory_of(&sampled.gpus, check.session_id),
+                        ..check
+                    })
+                    .collect();
+                (processes, sampled.gpus.clone(), pause_checks)
             })
             .unwrap_or_default();
         MachineDetails {
@@ -109,6 +153,8 @@ impl MachineInsights {
             bind: self.host.bind.clone(),
             link,
             processes,
+            gpus,
+            pause_checks,
         }
     }
 
@@ -137,12 +183,22 @@ fn release_version(release_json: Option<&str>) -> String {
         .unwrap_or_else(|| format!("{} (development build)", crate::DAEMON_VERSION))
 }
 
-/// The busiest processes, without command lines (they may hold secrets).
+/// GPU memory a Session's processes hold on every GPU, if any is known.
+fn gpu_memory_of(gpus: &[GpuUse], session_id: SessionId) -> Option<u64> {
+    gpus.iter()
+        .flat_map(|gpu| &gpu.holders)
+        .filter(|holder| holder.session_id == Some(session_id))
+        .filter_map(|holder| holder.mem_bytes)
+        .reduce(u64::saturating_add)
+}
+
+/// The busiest processes, with secrets in their command lines hidden.
 fn summarize(mut tree: Vec<Process>) -> Vec<ProcessSummary> {
     tree.sort_by(|a, b| b.cpu_percent.total_cmp(&a.cpu_percent));
     tree.into_iter()
         .take(MAX_PROCESSES)
         .map(|process| ProcessSummary {
+            command: watcher::redact::command_line_shown(&process.cmdline),
             pid: process.pid,
             parent_pid: process.parent_pid,
             name: process.name,
@@ -156,7 +212,7 @@ fn summarize(mut tree: Vec<Process>) -> Vec<ProcessSummary> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use protocol::ProcessState;
+    use protocol::{GpuHolder, PauseVerdict, ProcessState};
     use store::RawMetricSample;
 
     fn process(pid: u32, cpu: f32) -> Process {
@@ -185,7 +241,7 @@ mod tests {
     }
 
     #[test]
-    fn details_keep_the_busiest_processes_without_command_lines() {
+    fn details_keep_the_busiest_processes_and_hide_their_secrets() {
         let insights = MachineInsights::new(facts(), None);
         let tree = (0..15).map(|pid| process(pid, pid as f32)).collect();
         insights.record_processes(vec![(SessionId(3), tree)]);
@@ -200,6 +256,47 @@ mod tests {
         assert_eq!(listed[0].pid, 14);
         let json = serde_json::to_string(&details).unwrap_or_default();
         assert!(!json.contains("secret-value"));
+        assert_eq!(
+            listed[0].command.as_deref(),
+            Some("train --token=[redacted]")
+        );
+    }
+
+    #[test]
+    fn a_pause_check_says_how_much_gpu_memory_a_freeze_would_keep() {
+        let insights = MachineInsights::new(facts(), None);
+        let holder = |pid, mem_bytes, session_id| GpuHolder {
+            pid,
+            name: None,
+            command: None,
+            mem_bytes,
+            session_id,
+        };
+        let session = Some(SessionId(4));
+        insights.record_gpus(vec![GpuUse {
+            index: 0,
+            vram_used_bytes: 100,
+            vram_total_bytes: 200,
+            holders: vec![
+                holder(1, Some(30), session),
+                holder(2, Some(20), session),
+                holder(3, Some(50), None),
+            ],
+            unexplained_bytes: Some(0),
+        }]);
+        insights.record_pause_checks(vec![PauseCheck {
+            session_id: SessionId(4),
+            verdict: PauseVerdict::NoCheckpoint,
+            unknown_reason: None,
+            started_at: Timestamp(1),
+            checkpoint: None,
+            gpu_mem_bytes: None,
+        }]);
+        assert!(insights.uses_gpu(SessionId(4)));
+        assert!(!insights.uses_gpu(SessionId(5)));
+        let details = insights.details(None);
+        assert_eq!(details.pause_checks[0].gpu_mem_bytes, Some(50));
+        assert_eq!(details.gpus[0].holders.len(), 3);
     }
 
     #[test]

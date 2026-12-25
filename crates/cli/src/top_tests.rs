@@ -41,6 +41,7 @@ fn snapshot(sessions: Vec<Session>) -> TopSnapshot {
                         cpu_percent: 97.5,
                         rss_bytes: 2 * 1024 * 1024 * 1024,
                         gpu_mem_bytes: None,
+                        command: None,
                     },
                     ProcessSummary {
                         pid: 4243,
@@ -49,9 +50,12 @@ fn snapshot(sessions: Vec<Session>) -> TopSnapshot {
                         cpu_percent: 2.5,
                         rss_bytes: 12 * 1024 * 1024,
                         gpu_mem_bytes: None,
+                        command: None,
                     },
                 ],
             }],
+            gpus: Vec::new(),
+            pause_checks: Vec::new(),
         },
         latest: Some(MachineMetricPoint {
             at: Timestamp(NOW),

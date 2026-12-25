@@ -314,7 +314,18 @@ class FakeSocket implements ApiSocket {
           link: null,
           processes: [{
             session_id: 1,
-            processes: [{ pid: 4242, parent_pid: 1, name: "python", cpu_percent: 97.5, rss_bytes: 1_073_741_824, gpu_mem_bytes: null }],
+            processes: [{ pid: 4242, parent_pid: 1, name: "python", cpu_percent: 97.5, rss_bytes: 1_073_741_824, gpu_mem_bytes: null, command: "python train.py" }],
+          }],
+          gpus: [{
+            index: 0, vram_used_bytes: 9, vram_total_bytes: 16, unexplained_bytes: null,
+            holders: [
+              { pid: 4242, name: "python", command: "python train.py", mem_bytes: 8, session_id: 1 },
+              { pid: 7, name: null, command: null, mem_bytes: null, session_id: null },
+            ],
+          }],
+          pause_checks: [{
+            session_id: 1, verdict: "CHECKPOINT_SAVED", unknown_reason: null, started_at: 5,
+            checkpoint: { path: "a.pt", saved_at: 6, size_bytes: 7 }, gpu_mem_bytes: 8,
           }],
         },
       };
@@ -1066,7 +1077,13 @@ describe("apiAdapter multi-Machine routing", () => {
       hostname: "worker-machine-host",
       osVersion: "macOS 26.6.2",
       daemonVersion: "0.1.9",
-      processes: [{ sessionId: "worker-machine:1", processes: [expect.objectContaining({ name: "python" })] }],
+      processes: [{ sessionId: "worker-machine:1", processes: [expect.objectContaining({ name: "python", command: "python train.py" })] }],
+      gpus: [{
+        index: 0,
+        unexplainedBytes: undefined,
+        holders: [{ sessionId: "worker-machine:1", memBytes: 8 }, { sessionId: undefined, memBytes: undefined }],
+      }],
+      pauseChecks: [{ sessionId: "worker-machine:1", verdict: "CHECKPOINT_SAVED", checkpoint: { path: "a.pt", savedAt: 6 } }],
     });
     expect(history).toEqual([
       { at: 1_700_000_000_000, cpuPct: 42.5, ramPct: 25, gpuPct: undefined, vramPct: undefined },

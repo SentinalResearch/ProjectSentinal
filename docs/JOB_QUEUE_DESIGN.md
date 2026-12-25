@@ -1,7 +1,8 @@
 # Job queue: decide what runs next, and step aside when you need the Machine
 
 Status: **approved 2026-12-24** with the six recommended decisions (at the
-end). **Nothing is built yet.** Milestone 4.J in `docs/ROADMAP.md`. Points
+end). **J1 is built** and waits for a try on the owner's PC; nothing else
+is. Milestone 4.J in `docs/ROADMAP.md`. Points
 marked *(agreed)* came from the owner directly in the design conversation.
 
 ## The idea in one paragraph
@@ -339,6 +340,23 @@ Each step is useful alone, and each needs its own approval.
 | **J4 Pause** | Methods A and B, **I'm using this** | pauses Jobs |
 | **J5 Both Machines** | One board with a lane for each Machine; "any" | same as J4 |
 | **JX** | Test of C and D on the owner's PC, at any time | a test Job only |
+
+**What J1 does (2026-12-24).** The Machine page has two new cards:
+
+- *GPU memory*: each GPU, the processes using it with their command lines
+  (secrets hidden), their Session if any, and memory that no visible process
+  explains. NVIDIA only.
+- *Can it be paused safely?*, for running Commands that use a GPU or look like
+  training. Every 15 s it looks below the Command's folder for model files
+  (`.pt`, `.pth`, `.ckpt`, `.safetensors`, `.keras`) changed since the Command
+  started. Files in a `checkpoint-N` folder are one checkpoint, and one is
+  called saved after 10 s without a change.
+
+Its limits, to watch for during the trial: checkpoints saved outside the
+Command's folder are not found and read as "No"; a model file that is not a
+checkpoint counts as one; a Command started in the home folder is "Unknown";
+and it never knows whether a program can resume, so the best answer is
+"Probably".
 
 After J1, use it for one to two weeks before building J3. It should answer:
 
