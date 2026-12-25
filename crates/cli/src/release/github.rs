@@ -10,7 +10,11 @@ use std::{
     process::{Command, Stdio},
 };
 
-const MAX_API_BYTES: &str = "262144";
+/// 30 releases are about 500 KB with short notes. A list over the limit cannot
+/// be read at all, and only an update fixes that, so this leaves much room.
+const MAX_API_BYTES: &str = "4194304";
+/// curl's exit code for a reply over `--max-filesize`.
+const CURL_TOO_LONG: i32 = 63;
 const MAX_SUMS_BYTES: &str = "65536";
 const MAX_SIGNATURE_BYTES: &str = "8192";
 const TARGETS: [&str; 3] = [
@@ -45,11 +49,20 @@ pub(crate) fn check(
         "https://api.github.com/repos/{}/releases?per_page=30",
         context.repo
     );
-    if !curl_to_file(&url, &list, MAX_API_BYTES, false) {
-        return Err(ReleaseError::Refused(format!(
-            "could not reach GitHub releases for {}; the last check result was kept",
-            context.repo
-        )));
+    match curl(&url, &list, MAX_API_BYTES, false) {
+        Some(0) => {}
+        Some(CURL_TOO_LONG) => {
+            return Err(ReleaseError::Refused(format!(
+                "GitHub's release list for {} is too long for this version to read; the last check result was kept. Update with: sentinal release update --version X.Y.Z",
+                context.repo
+            )))
+        }
+        _ => {
+            return Err(ReleaseError::Refused(format!(
+                "could not reach GitHub releases for {}; the last check result was kept",
+                context.repo
+            )))
+        }
     }
     let text = std::fs::read_to_string(&list).unwrap_or_default();
     let releases: Vec<Value> = serde_json::from_str(&text)
@@ -150,6 +163,12 @@ fn verify_signature(allowed: &Path, sums: &Path, signature: &Path) -> bool {
 
 /// Fetch `url` into `output` over HTTPS (GitHub downloads redirect).
 pub(crate) fn curl_to_file(url: &str, output: &Path, max_bytes: &str, follow: bool) -> bool {
+    curl(url, output, max_bytes, follow) == Some(0)
+        && std::fs::metadata(output).is_ok_and(|metadata| metadata.len() > 0)
+}
+
+/// Run that request and return curl's exit code, if it ran to an end.
+fn curl(url: &str, output: &Path, max_bytes: &str, follow: bool) -> Option<i32> {
     let mut command = Command::new("curl");
     command.args([
         "--proto",
@@ -176,8 +195,8 @@ pub(crate) fn curl_to_file(url: &str, output: &Path, max_bytes: &str, follow: bo
         .arg(url)
         .stderr(Stdio::null())
         .status()
-        .is_ok_and(|status| status.success())
-        && std::fs::metadata(output).is_ok_and(|metadata| metadata.len() > 0)
+        .ok()?
+        .code()
 }
 
 /// Print one check result as text or JSON.

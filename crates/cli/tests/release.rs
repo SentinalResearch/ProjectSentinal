@@ -137,15 +137,17 @@ impl Fixture {
                 r#"#!/bin/sh
 output=''
 url=''
+limit=''
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --max-filesize) limit="$2"; shift 2 ;;
     --output|-o) output="$2"; shift 2 ;;
     http://*|https://*) url="$1"; shift ;;
     *) shift ;;
   esac
 done
 printf '%s\n' "$url" >>'{root}/curl.log'
-emit() {{ if [ -n "$output" ]; then cp "$1" "$output"; else cat "$1"; fi; }}
+emit() {{ [ -z "$limit" ] || [ "$(wc -c <"$1")" -le "$limit" ] || exit 63; if [ -n "$output" ]; then cp "$1" "$output"; else cat "$1"; fi; }}
 case "$url" in
   https://api.github.com/repos/example/sentinal/releases*) emit '{root}/api.json' ;;
   https://github.com/example/sentinal/releases/download/*)
@@ -293,6 +295,29 @@ fn check_offers_only_the_newest_owner_signed_release_on_the_channel() {
     let json: serde_json::Value = serde_json::from_slice(&beta.stdout).unwrap();
     assert_eq!(json["available"]["version"], "0.1.19", "{}", text(&beta));
     assert_eq!(json["channel"], "beta");
+}
+
+/// Each release adds 12 to 17 KB to GitHub's list, more with long notes. At
+/// 2.15.0 it passed the old 256 KB limit, and every check failed.
+#[test]
+fn check_reads_a_long_release_list_and_says_when_one_is_too_long() {
+    let fixture = Fixture::new(true);
+    fixture.github_release("0.1.18", Some(&fixture.key));
+    fixture.api(&[("0.1.18", false, false)]);
+    let list = fixture.root.join("api.json");
+    let releases = fs::read_to_string(&list).unwrap();
+
+    // Thirty releases with 20 KB each. JSON allows the spaces.
+    fs::write(&list, format!("{releases}{}", " ".repeat(30 * 20 * 1024))).unwrap();
+    let long = fixture.run(&["check"], &[]);
+    assert!(long.status.success(), "{}", text(&long));
+    assert!(text(&long).contains("0.1.18 available"), "{}", text(&long));
+
+    fs::write(&list, format!("{releases}{}", " ".repeat(5 * 1024 * 1024))).unwrap();
+    let too_long = fixture.run(&["check"], &[]);
+    assert!(!too_long.status.success());
+    assert!(text(&too_long).contains("too long"), "{}", text(&too_long));
+    assert!(!text(&too_long).contains("could not reach"));
 }
 
 #[test]
