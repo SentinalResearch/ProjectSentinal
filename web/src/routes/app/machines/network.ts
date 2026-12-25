@@ -59,25 +59,40 @@ export interface NetworkLayout {
   orbit: number;
 }
 
-/** Desktop: you at the left, the control in the middle, the others fanned out around it. */
-export function wideLayout(count: number): NetworkLayout {
+/** Room for two lines of a name, the Sessions and the load, when one of those wraps too. */
+const WORDS_HEIGHT = 112;
+/** From the middle of the control down to the words below it. */
+export const WORDS_BELOW = 78;
+
+const between = (low: number, value: number, high: number) => Math.min(high, Math.max(low, value));
+
+/**
+ * Desktop, in real pixels for a map this wide: you at the left, then the
+ * control with its words below, then one row for each linked Machine with its
+ * words beside it. The words do not shrink with the map, so each has its room.
+ */
+export function wideLayout(count: number, width: number): NetworkLayout & { controlWords: number; linkedWords: number } {
   const linked = Math.max(0, count - 1);
-  const width = 1200;
-  const height = linked <= 1 ? 360 : linked <= 2 ? 480 : linked <= 5 ? 640 : 120 * linked;
-  const middle = height / 2 - 24;
-  const control = { x: linked === 0 ? 640 : 520, y: middle };
-  const reach = middle - 110;
-  // Few Machines fan out to the right; more spread above and below as well.
-  const span = linked <= 1 ? 0 : Math.min(84, 40 + (linked - 2) * 12);
-  const top = Math.sin((span * Math.PI) / 180) || 1;
-  const others = Array.from({ length: linked }, (_, index) => {
-    const part = linked === 1 ? 0 : (2 * index) / (linked - 1) - 1;
-    const angle = (part * span * Math.PI) / 180;
-    // Many Machines stand in two columns, by turns, so names never touch.
-    if (linked > 5) return { x: control.x + (index % 2 === 0 ? 520 : 330), y: middle + part * reach };
-    return { x: control.x + 520 * Math.max(0.35, Math.cos(angle)), y: middle + (Math.sin(angle) / top) * reach };
-  });
-  return { width, height, you: { x: 90, y: middle }, nodes: count === 0 ? [] : [control, ...others], ring: 42, orbit: 58 };
+  const ring = 42;
+  const orbit = 58;
+  const row = 2 * orbit + 24;
+  const linkedWords = between(170, width * 0.25, 320);
+  const column = width - linkedWords - orbit - 14;
+  const you = between(52, width * 0.08, 90);
+  const control = linked === 0 ? width / 2 : you + (column - you) * 0.44;
+  const middle = Math.max(orbit + 14, (row * linked) / 2);
+  const height = Math.max(row * linked, middle + WORDS_BELOW + WORDS_HEIGHT);
+  const others = Array.from({ length: linked }, (_, index) => ({ x: column, y: middle + row * (index - (linked - 1) / 2) }));
+  return {
+    width,
+    height,
+    you: { x: you, y: middle },
+    nodes: count === 0 ? [] : [{ x: control, y: middle }, ...others],
+    ring,
+    orbit,
+    controlWords: 2 * between(92, (column - you) * 0.2, 125),
+    linkedWords,
+  };
 }
 
 /** Phone: a tree read from the top. */
@@ -105,9 +120,34 @@ export function straight(from: Point, to: Point, fromGap: number, toGap: number)
   return `M${at(fromGap)}L${at(length - toGap)}`;
 }
 
-/** Down from the control, then across to a linked Machine; `gap` keeps clear of both. */
+/** Space between two dots of a link (`stroke-dasharray` in NetworkMap.module.css). */
+const DOT_STEP = 14;
+
+/**
+ * The level run all links share, from the control until past its words, which
+ * end `words` from its middle. A whole number of dots, so each link carries on
+ * from it in step.
+ */
+export function trunk(from: Point, gap: number, words: number): { d: string; end: Point } {
+  const end = { x: from.x + gap + DOT_STEP * Math.max(0, Math.ceil((words - gap) / DOT_STEP)), y: from.y };
+  return { d: end.x > from.x + gap ? `M${(from.x + gap).toFixed(1)} ${from.y}H${end.x.toFixed(1)}` : "", end };
+}
+
+/** From the end of that run to a linked Machine. Past the control's words, so it never runs through any. */
+export function bend(from: Point, to: Point, gap: number): string {
+  const end = to.x - gap;
+  const half = ((from.x + end) / 2).toFixed(1);
+  return `M${from.x.toFixed(1)} ${from.y}C${half} ${from.y} ${half} ${to.y} ${end.toFixed(1)} ${to.y}`;
+}
+
+/** Phone: the run all links share, down from the control to the last linked Machine. */
+export function stem(from: Point, last: Point, gap: number): string {
+  return `M${from.x} ${from.y + gap}V${last.y}`;
+}
+
+/** Phone: across from that run to one linked Machine. */
 export function branch(from: Point, to: Point, gap: number): string {
-  return `M${from.x} ${from.y + gap}V${to.y}H${to.x - gap}`;
+  return `M${from.x} ${to.y}H${to.x - gap}`;
 }
 
 /** Dots on a circle, clockwise from the top. */

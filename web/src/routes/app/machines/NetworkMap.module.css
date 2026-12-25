@@ -1,4 +1,4 @@
-/* The Machines map. The drawing and the names share one box, so both scale together. */
+/* The Machines map. On a desktop it is laid out in real pixels, so the words keep their room. */
 .map {
   position: relative;
   width: 100%;
@@ -90,16 +90,31 @@
 /* The button covers the drawing of its Machine and the words under it. */
 .node {
   position: absolute;
-  width: 250px;
-  margin: -70px 0 0 -125px;
+  width: var(--control-words);
+  margin: -70px 0 0 calc(var(--control-words) / -2);
   padding: 148px 0 0;
   border: 0;
   background: transparent;
   color: var(--text-1);
   text-align: center;
 }
+/* A linked Machine's words sit beside its drawing (58 px around its middle). */
+.node[data-place="linked"] {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: calc(130px + var(--linked-words));
+  height: 124px;
+  margin: -62px 0 0 -58px;
+  padding: 0 0 0 130px;
+  text-align: left;
+}
+/* Two lines at most; the full name is in its tooltip and below the map. */
 .name {
-  display: block;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   font-size: 24px;
   line-height: 28px;
   font-weight: 700;
@@ -154,16 +169,22 @@
 
 /* Phone: the words sit beside the drawing. */
 .map[data-phone] .node {
+  display: block;
   width: auto;
+  height: auto;
   right: 0;
   min-height: 104px;
   margin: -48px 0 0 -48px;
   padding: 18px 0 0 106px;
   text-align: left;
 }
+.map[data-narrow] .name {
+  font-size: 19px;
+  line-height: 23px;
+}
 .map[data-phone] .name {
-  font-size: 20px;
-  line-height: 24px;
+  font-size: 18px;
+  line-height: 22px;
 }
 .key {
   margin: 0;
