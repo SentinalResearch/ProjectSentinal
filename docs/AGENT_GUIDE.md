@@ -166,6 +166,21 @@ End each part with `::sentinal state value=done` (or let the Command exit).
 `sentinal ls --all` lists everything. `sentinal status <id>` shows the
 time left, the task and the program's own metrics.
 
+## Jobs: the owner's list of work
+
+A Job is work waiting for its turn on a Machine. The owner adds and starts
+Jobs, on the Jobs page or in their own terminal. You can read them:
+
+```sh
+sentinal job ls --json
+sentinal job status 4 --json
+sentinal job wait 4
+```
+
+`wait` exits 0 when the Job is done and 1 when it failed, was cancelled, or
+is held for the owner. Without a terminal every change is refused, so do not
+try to add or start one. Suggest the command to the owner instead.
+
 ## Session states
 
 | State | Meaning | What to do |

@@ -12,6 +12,8 @@ import type { MachineMetricPoint } from "../../protocol/MachineMetricPoint";
 import type { HealthIncidents } from "../../protocol/HealthIncidents";
 import type { HealthSummary } from "../../protocol/HealthSummary";
 import type { MachinePing } from "../../protocol/MachinePing";
+import type { Job } from "../../protocol/Job";
+import type { JobView, MachineJobs } from "../jobs";
 import type { Recipe as WireRecipe } from "../../protocol/Recipe";
 import type { RegistryMachine } from "../../protocol/RegistryMachine";
 import type { Session as WireSession } from "../../protocol/Session";
@@ -236,6 +238,10 @@ function mapRegistryMachine(row: RegistryMachine, now: number): Machine {
     capabilities: row.capabilities,
     credentialStatus,
   };
+}
+
+function mapJob(machineId: string, { session_id, ...job }: Job): JobView {
+  return { ...job, sessionId: session_id === null ? undefined : compositeId(machineId, session_id) };
 }
 
 export function mapSession(session: WireSession): Session {
@@ -1518,6 +1524,30 @@ export function createApiAdapter(options: ApiAdapterOptions = {}): DataAdapter {
         { type: "SAVE_RECIPE", recipe: wire },
         (message) => message.type === "RECIPES",
       );
+    },
+    async getJobs() {
+      await ensureInitialized();
+      const targets = [...connections.values()].filter((connection) => connection.machine.status === "ONLINE");
+      return mapConcurrent(targets, QUERY_CONCURRENCY, async (connection): Promise<MachineJobs> => {
+        try {
+          const reply = await connection.transport.request({ type: "LIST_JOBS" }, (message) => message.type === "JOBS");
+          const jobs = reply.type === "JOBS" ? reply.jobs.map((job) => mapJob(connection.id, job)) : [];
+          return { machineId: connection.id, jobs };
+        } catch (error) {
+          const older = error instanceof Error && error.message.includes("unknown variant `LIST_JOBS`");
+          return { machineId: connection.id, jobs: [], problem: older ? "OLDER" : "UNREACHABLE" };
+        }
+      });
+    },
+    async changeJobs(targetMachineId, change) {
+      await ensureInitialized();
+      const connection = connections.get(targetMachineId);
+      if (!connection) throw daemonError(`unknown Machine '${targetMachineId}'`);
+      if (connection.machine.status !== "ONLINE") {
+        throw daemonError(`Machine '${targetMachineId}' is not live; its Jobs were not changed`);
+      }
+      const reply = await connection.transport.request(change, (message) => message.type === "JOBS");
+      return reply.type === "JOBS" ? reply.jobs.map((job) => mapJob(targetMachineId, job)) : [];
     },
     registry,
     agents,

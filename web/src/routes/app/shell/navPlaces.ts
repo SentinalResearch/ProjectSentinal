@@ -7,6 +7,7 @@ export interface NavPlace {
 export const NAV_PLACES: NavPlace[] = [
   { label: "Sessions", to: "/app/overview" },
   { label: "Agents", to: "/app/agents" },
+  { label: "Jobs", to: "/app/jobs" },
   { label: "Machines", to: "/app/machines" },
   { label: "History", to: "/app/history" },
   { label: "Recipes", to: "/app/recipes" },

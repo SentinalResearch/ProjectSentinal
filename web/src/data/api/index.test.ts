@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { decodeTerminalFrame } from "../../frame";
+import type { Job } from "../../protocol/Job";
 import type { ClientRequest } from "../../protocol/ClientRequest";
 import type { DaemonMessage } from "../../protocol/DaemonMessage";
 import type { Envelope } from "../../protocol/Envelope";
@@ -71,6 +72,13 @@ const command: Command = {
   finished_at: 1_700_000_031_000,
   exit_code: 0,
   class: "ML_TRAINING",
+};
+
+const WIRE_JOB: Job = {
+  id: 4,
+  spec: { name: "train", cwd: "~/work", command: "make", inputs: [], after: [], gpu_memory_bytes: null, proof: null },
+  state: "RUNNING", reasons: [], notes: [], code: null, needs_accept: false, session_id: 128, exit_code: null,
+  added_at: 1, started_at: 2, ended_at: null, usual_ms: null,
 };
 
 class MemoryStorage {
@@ -308,6 +316,10 @@ class FakeSocket implements ApiSocket {
           params: [{ name: "arguments", default: "--workspace", description: null }],
         }],
       };
+    } else if (request.type === "LIST_JOBS" && this.machineId === "worker-machine") {
+      payload = { type: "ERROR", message: "invalid request: unknown variant `LIST_JOBS`, expected one of" };
+    } else if (request.type === "LIST_JOBS" || request.type === "START_JOB") {
+      payload = { type: "JOBS", jobs: [WIRE_JOB] };
     } else if (request.type === "GET_MACHINE_DETAILS") {
       payload = {
         type: "MACHINE_DETAILS",
@@ -989,6 +1001,22 @@ describe("apiAdapter multi-Machine routing", () => {
     expect(worker.requests).toContainEqual(expect.objectContaining({
       type: "SET_NOTIFICATION_RULE", session_id: null,
     }));
+  });
+
+  it("reads each Machine's Jobs, and says which Machine is too old to have them", async () => {
+    const { adapter, server } = setup();
+    server.registryMachines = [workerRegistry()];
+    await adapter.auth.login("correct horse battery staple");
+    await adapter.getMachines();
+    const lists = await adapter.getJobs();
+    const own = lists.find((list) => list.machineId === "test-machine")!;
+    expect(own.jobs[0]).toMatchObject({ id: 4, state: "RUNNING", sessionId: "test-machine:128" });
+    expect(own.problem).toBeUndefined();
+    expect(lists.find((list) => list.machineId === "worker-machine")).toEqual({
+      machineId: "worker-machine", jobs: [], problem: "OLDER",
+    });
+    await expect(adapter.changeJobs("test-machine", { type: "START_JOB", job_id: 4 })).resolves.toHaveLength(1);
+    await expect(adapter.changeJobs("no-such-machine", { type: "CHECK_JOBS" })).rejects.toThrow("unknown Machine");
   });
 
   it("starts a new Session on the chosen worker through the control", async () => {

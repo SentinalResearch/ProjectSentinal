@@ -11,6 +11,7 @@ const PAGES: Array<[RegExp, string]> = [
   [/^\/app\/overview\/?$/, "Sessions"],
   [/^\/app\/split\/?$/, "Split view"],
   [/^\/app\/agents\/?$/, "Agents"],
+  [/^\/app\/jobs\/?$/, "Jobs"],
   [/^\/app\/machines\/?$/, "Machines"],
   [/^\/app\/history\/?$/, "History"],
   [/^\/app\/recipes(\/.*)?$/, "Recipes"],

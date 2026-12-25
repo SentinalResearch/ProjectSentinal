@@ -1,4 +1,4 @@
-//! Metadata-only audit records for pairing, registry, and link events.
+//! Metadata-only audit records for pairing, registry, link, and Job events.
 //!
 //! Records never contain pairing codes, credentials, hashes, Authorization
 //! headers, or request bodies.
@@ -70,8 +70,13 @@ impl LinkAudit {
 
     /// Append one record; failures are logged, never fatal.
     pub fn append(&self, record: &LinkAuditRecord<'_>) {
+        self.append_line(record);
+    }
+
+    /// Append any record as one line; failures are logged, never fatal.
+    pub fn append_line(&self, record: &impl Serialize) {
         if let Err(error) = self.try_append(record) {
-            tracing::warn!(path = %self.path.display(), %error, "failed to append link audit");
+            tracing::warn!(path = %self.path.display(), %error, "failed to append an audit line");
         }
     }
 
@@ -84,7 +89,7 @@ impl LinkAudit {
         });
     }
 
-    fn try_append(&self, record: &LinkAuditRecord<'_>) -> Result<(), String> {
+    fn try_append(&self, record: &impl Serialize) -> Result<(), String> {
         let _guard = self
             .lock
             .lock()

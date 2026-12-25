@@ -119,6 +119,7 @@ function places(index: PromptIndex): Place[] {
     { name: "dashboard", keys: ["dashboard", "overview", "home"], to: "/app/overview", detail: "everything at a glance" },
     { name: "split", keys: ["split", "split view", "terminals"], to: "/app/split", detail: "terminals side by side" },
     { name: "agents", keys: ["agents", "agent progress"], to: "/app/agents", detail: "every agent: task, steps, time left" },
+    { name: "jobs", keys: ["jobs", "queue", "job queue", "scheduler"], to: "/app/jobs", detail: "work waiting for its turn" },
     { name: "machines", keys: ["machines", "network", "network map"], to: "/app/machines", detail: "how your Machines are linked" },
     { name: "history", keys: ["history", "commands"], to: "/app/history", detail: "every Command" },
     { name: "hidden", keys: ["hidden", "hidden sessions"], to: "/app/sessions/hidden", detail: "Sessions you hid" },

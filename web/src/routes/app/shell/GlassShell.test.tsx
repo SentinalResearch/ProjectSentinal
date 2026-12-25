@@ -140,6 +140,7 @@ describe("glass shell prompt (GLASS_SPEC.md §5)", () => {
     expect(places.getAllByRole("link").map((link) => link.textContent?.replace(/\d.*/, ""))).toEqual([
       "Sessions",
       "Agents",
+      "Jobs",
       "Machines",
       "History",
       "Recipes",

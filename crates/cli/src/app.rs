@@ -359,6 +359,20 @@ async fn dispatch(
         Command::Logout => {
             return Ok(exit_code(crate::login::logout(&token_file, out, err).await));
         }
+        Command::Job(args) => {
+            let place = crate::job_command::Place {
+                urls: &urls,
+                token_file: &token_file,
+                here: std::env::current_dir()
+                    .ok()
+                    .map(|dir| dir.to_string_lossy().into_owned()),
+                terminal: std::io::stdin().is_terminal()
+                    || std::io::stdout().is_terminal()
+                    || std::io::stderr().is_terminal(),
+                now: crate::hook_report::now,
+            };
+            return Ok(crate::job_command::run(args, &place, out, err).await);
+        }
         command => {
             return run_with_daemon(
                 Cli {
@@ -579,6 +593,7 @@ async fn run_with_daemon(
             }
         }
         Command::Watch { .. }
+        | Command::Job(_)
         | Command::Complete { .. }
         | Command::Doctor { .. }
         | Command::Setup { .. }

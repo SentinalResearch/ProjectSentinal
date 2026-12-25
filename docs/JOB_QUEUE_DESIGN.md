@@ -1,8 +1,8 @@
 # Job queue: decide what runs next, and step aside when you need the Machine
 
 Status: **approved 2026-12-24** with the six recommended decisions (at the
-end). **J1 is built** and waits for a try on the owner's PC; nothing else
-is. Milestone 4.J in `docs/ROADMAP.md`. Points
+end). **J1 and J2 are built** and wait for a try on the owner's PC; nothing
+else is. Milestone 4.J in `docs/ROADMAP.md`. Points
 marked *(agreed)* came from the owner directly in the design conversation.
 
 ## The idea in one paragraph
@@ -357,6 +357,42 @@ Command's folder are not found and read as "No"; a model file that is not a
 checkpoint counts as one; a Command started in the home folder is "Unknown";
 and it never knows whether a program can resume, so the best answer is
 "Probably".
+
+**What J2 does (2026-12-25).** The Jobs page (`/app/jobs`) lists each online
+Machine's Jobs under *Running now*, *Ready*, *Needs attention* and *Finished*.
+That page is the evening list. Nothing starts without a press on Start.
+
+- A Job is a command, a folder, and if wanted: GPU memory, files it needs, a
+  file that proves it worked, and Jobs that must be done first.
+- Checked when added, on *Check again*, and once more at Start: the folder,
+  the program, the inputs, 5 GB of free disk, and the git commit. Changed
+  code holds a Job until the owner accepts it.
+- At Start its GPU memory must be free, or the holder is named. One Job runs
+  at a time on each Machine.
+- It runs in an ordinary Session. It is `STARTING` until the shell reports
+  that the command began, `FINISHING` while a process it left still runs, and
+  `DONE` only with exit code 0 and its proof file. In a pipeline any failure
+  counts.
+- A start cut short by a restart is held and never repeated by itself. A
+  running Job survives a restart, as its Session does.
+
+**From the terminal:** `sentinal job` does the same on this Machine, or with
+`--machine` on another one through the control (`docs/CLI.md`, *job*). Without
+a terminal it only reads, so a coding agent does not add or start a Job by
+mistake (D3). That is a guard, not a security boundary: a program running as
+the owner can open a terminal of its own.
+
+Its limits:
+
+- No 9 pm reminder and no automatic start; both belong to J3. `retries`,
+  `time_limit`, `resume` and `checkpoints` are left out until something uses
+  them, and so is the optional one-minute trial.
+- A program found only by the interactive shell (conda, an alias) is a note,
+  not a stop: Sentinal cannot know before running it.
+- Changes in untracked files are not seen as changed code.
+- On a Mac, one of Apple's own programs that also left its terminal session
+  is not seen as still running.
+- fish Jobs cannot use a pipeline, because fish hides an early failure in it.
 
 After J1, use it for one to two weeks before building J3. It should answer:
 

@@ -4,6 +4,7 @@ import type { PairingCodeStatus } from "../protocol/PairingCodeStatus";
 import type { RegistryMachine } from "../protocol/RegistryMachine";
 import type { ChatEntry } from "../protocol/ChatEntry";
 import type { Completion } from "../protocol/Completion";
+import type { JobChange, JobView, MachineJobs } from "./jobs";
 import type { SearchQuery, SearchResults } from "./search";
 import type {
   AuthState,
@@ -151,6 +152,11 @@ export interface DataAdapter {
 
   runRecipe(recipeId: string, params: Record<string, string>, machineId: string): Promise<{ sessionId: string }>;
   saveRecipe(machineId: string, recipe: Recipe): Promise<void>;
+
+  /** The Jobs of every Machine that is online (J2). */
+  getJobs(): Promise<MachineJobs[]>;
+  /** Change one Machine's Jobs; the answer is its list afterwards. Refusals say why. */
+  changeJobs(machineId: string, change: JobChange): Promise<JobView[]>;
 
   /**
    * The control Machine's registry. Throws `RegistryError` with code

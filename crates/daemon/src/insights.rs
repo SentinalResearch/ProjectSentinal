@@ -107,6 +107,14 @@ impl MachineInsights {
         }
     }
 
+    /// Who last held each GPU's memory.
+    pub fn gpus(&self) -> Vec<GpuUse> {
+        self.sampled
+            .read()
+            .map(|sampled| sampled.gpus.clone())
+            .unwrap_or_default()
+    }
+
     /// Whether one of this Session's processes was last seen using a GPU.
     pub fn uses_gpu(&self, session_id: SessionId) -> bool {
         self.sampled.read().is_ok_and(|sampled| {

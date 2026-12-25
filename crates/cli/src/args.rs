@@ -70,6 +70,8 @@ pub enum Command {
         /// Session ID.
         id: u64,
     },
+    /// Queue work on a Machine, start it, and follow it: `sentinal job add -- COMMAND`.
+    Job(crate::job_args::JobArgs),
     /// Print the guide for AI agents using Sentinal on this Machine.
     AgentGuide,
     /// Alias for `agent-guide`, so `sentinal help agents` prints the guide.

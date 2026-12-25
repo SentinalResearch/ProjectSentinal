@@ -15,6 +15,7 @@
 //! - [`event`]    — structured things that happened (the system's common language)
 //! - [`health`]   — deterministic current Session assessment
 //! - [`recipe`]   — reusable command templates
+//! - [`job`]      — work waiting for its turn on a Machine
 //! - [`process`]  — OS processes and aggregate resource use
 //! - [`metric`]   — machine and session resource measurements
 //! - [`message`]  — what travels over the WebSocket, wrapped in an [`Envelope`]
@@ -40,6 +41,7 @@ pub mod evidence;
 pub mod health;
 pub mod health_report;
 pub mod ids;
+pub mod job;
 pub mod link;
 pub mod local;
 pub mod machine;
@@ -83,7 +85,8 @@ pub use event::{
 pub use health::{
     Health, HealthLevel, HealthOverall, MAX_HEALTH_EVIDENCE, MAX_HEALTH_EVIDENCE_BYTES,
 };
-pub use ids::{CommandId, EventId, MachineId, ProjectId, SessionId};
+pub use ids::{CommandId, EventId, JobId, MachineId, ProjectId, SessionId};
+pub use job::{CodeVersion, Job, JobSpec, JobState};
 pub use link::{MachineCapability, MachineRole, Secret};
 pub use machine::{Gpu, Machine, MachineStatus, Os};
 pub use machine_details::{

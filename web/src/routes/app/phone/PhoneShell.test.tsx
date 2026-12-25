@@ -82,7 +82,7 @@ describe("phone shell (MOBILE_GLASS_SPEC.md §1)", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Menu" }));
     const menu = within(screen.getByRole("dialog", { name: "Menu" }));
-    expect(menu.getAllByRole("link").map((link) => link.textContent)).toEqual(["Sessions", "Agents", "Machines", "History", "Recipes", "Settings"]);
+    expect(menu.getAllByRole("link").map((link) => link.textContent)).toEqual(["Sessions", "Agents", "Jobs", "Machines", "History", "Recipes", "Settings"]);
     expect(menu.getByRole("link", { name: "Sessions" })).toHaveAttribute("aria-current", "page");
     expect(menu.getByRole("radio", { name: "Light" })).toBeInTheDocument();
     // The page under it cannot be reached meanwhile.

@@ -4,6 +4,7 @@ mod complete;
 mod error;
 pub mod health;
 mod history_retention;
+mod jobs;
 mod lineage;
 mod log_cursors;
 mod machine_instances;
@@ -71,6 +72,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (16, include_str!("../migrations/016_session_keepers.sql")),
     (17, include_str!("../migrations/017_history_retention.sql")),
     (18, include_str!("../migrations/018_apns_devices.sql")),
+    (19, include_str!("../migrations/019_jobs.sql")),
 ];
 
 /// The first Event ID never used, even by a deleted Session's Events.

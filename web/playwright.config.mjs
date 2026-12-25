@@ -115,8 +115,10 @@ export default defineConfig({
     { name: "agents", testMatch: "agents.spec.ts", dependencies: ["diagnostics"] },
     // Milestone 6.4: an agent reports itself from inside a sandbox Session.
     { name: "agent-state", testMatch: "agent-state.spec.ts", dependencies: ["agents"] },
+    // Milestone 4.J: a Job is added, started and stopped on the Jobs page.
+    { name: "jobs", testMatch: "jobs.spec.ts", dependencies: ["agent-state"] },
     // Milestone 4.I: an accessibility audit of every page (axe-core).
-    { name: "accessibility", testMatch: "accessibility.spec.ts", dependencies: ["agent-state"] },
+    { name: "accessibility", testMatch: "accessibility.spec.ts", dependencies: ["jobs"] },
     // Milestone 4.D.1 acceptance: disconnects worker B, so it runs last.
     { name: "projection-acceptance", testMatch: "projection-acceptance.spec.ts", dependencies: ["accessibility"] },
   ],

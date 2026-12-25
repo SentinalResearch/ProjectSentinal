@@ -54,6 +54,7 @@ const PAGES = [
   "/app/overview",
   "/app/split",
   "/app/agents",
+  "/app/jobs",
   "/app/machines",
   "/app/history",
   "/app/recipes",

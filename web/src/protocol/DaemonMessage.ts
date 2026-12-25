@@ -3,6 +3,7 @@ import type { ChatEntry } from "./ChatEntry";
 import type { Command } from "./Command";
 import type { Completion } from "./Completion";
 import type { Event } from "./Event";
+import type { Job } from "./Job";
 import type { Machine } from "./Machine";
 import type { MachineDetails } from "./MachineDetails";
 import type { MachineMetricPoint } from "./MachineMetricPoint";
@@ -33,6 +34,12 @@ export type DaemonMessage = {
    * All sessions on this machine.
    */
   sessions: Array<Session>;
+} | {
+  "type": "JOBS";
+  /**
+   * The Jobs.
+   */
+  jobs: Array<Job>;
 } | {
   "type": "SESSIONS_DELETED";
   /**

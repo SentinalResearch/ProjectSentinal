@@ -1,0 +1,41 @@
+import { expect, test } from "@playwright/test";
+import { currentPage, expectSignedIn } from "./support/shell";
+
+// The Jobs page against real daemons (J2). Their terminals are fake, so a Job
+// runs until it is stopped; how Jobs end is tested in crates/daemon/tests/jobs.rs.
+
+test("a Job is checked, starts only on a press, and is stopped", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("Password", { exact: true }).fill("test-password-for-playwright");
+  await page.getByRole("button", { name: /Sign in/ }).click();
+  await expectSignedIn(page);
+  await page.goto("/app/jobs");
+  const jobs = currentPage(page);
+
+  const add = async (name: string, folder: string) => {
+    await jobs.getByRole("button", { name: "Add a job" }).click();
+    const form = jobs.getByRole("form", { name: "Add a job" });
+    await form.getByLabel("Command").fill("ls -la | cat");
+    await form.getByLabel("Folder").fill(folder);
+    await form.getByLabel("Name").fill(name);
+    await form.getByRole("button", { name: "Add to the list" }).click();
+    await expect(form).toHaveCount(0);
+  };
+  await add("e2e list", "/tmp");
+  await add("e2e lost", "/tmp/no-such-folder-for-sentinal");
+
+  await expect(jobs.getByRole("region", { name: "Needs attention" })).toContainText("Folder not found: /tmp/no-such-folder-for-sentinal");
+  const ready = jobs.getByRole("region", { name: "Ready" });
+  await expect(ready).toContainText("e2e list");
+  await expect(jobs.getByRole("region", { name: "Running now" })).toHaveCount(0);
+
+  await ready.getByRole("button", { name: /^Start: e2e list/ }).click();
+  const running = jobs.getByRole("region", { name: "Running now" });
+  await expect(running.getByRole("link", { name: "e2e list" })).toHaveAttribute("href", /\/app\/sessions\//);
+  await running.getByRole("button", { name: /^Stop: e2e list/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Stop the job" }).click();
+  const finished = jobs.getByRole("region", { name: "Finished" });
+  await expect(finished).toContainText("Cancelled");
+  await finished.getByRole("button", { name: /^Remove: e2e list/ }).click();
+  await expect(finished).toHaveCount(0);
+});

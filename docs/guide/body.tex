@@ -246,6 +246,7 @@ Conventions: enums are \texttt{SCREAMING\_\allowbreak{}SNAKE\_\allowbreak{}CASE}
 \texttt{projection.\allowbreak{}rs} & The privacy-minimised Session summaries a worker uploads to the control. \\
 \texttt{notification.\allowbreak{}rs} & Notification rules, intents, facts and the delivery journal. \\
 \texttt{recipe.\allowbreak{}rs} & Recipe templates and parameter validation. \\
+\texttt{job.\allowbreak{}rs} & \texttt{Job}, \texttt{JobSpec} and \texttt{JobState}: work waiting for its turn on a Machine. \\
 \texttt{search.\allowbreak{}rs}, \texttt{complete.\allowbreak{}rs} & Search requests, hits and the shared ranking formula; completion and frecency. \\
 \texttt{agent.\allowbreak{}rs}, \texttt{coding\_\allowbreak{}agent.\allowbreak{}rs} & Agent tokens, levels, attribution and activity; summaries of coding agents (Claude Code, Codex) inside a Session. \\
 \texttt{observability.\allowbreak{}rs} & Sentinal's own health: typing delay, terminal open time, link round trips. \\
@@ -284,9 +285,9 @@ Capture is a security capability. The daemon enforces it for every client, inclu
 
 \section{\texorpdfstring{Messages}{Messages}}
 
-Browser and CLI clients send \texttt{ClientRequest} values over the WebSocket: \texttt{GetMachine}, \texttt{ListSessions}, \texttt{CreateSession}, \texttt{ContinueSession}, \texttt{Attach}, \texttt{Detach}, \texttt{Resize}, \texttt{Kill}, \texttt{GetHistory}, \texttt{GetEvents}, \texttt{Search}, \texttt{SearchCommands}, \texttt{Complete}, \texttt{DismissSession}, \texttt{SetOutputSearch}, \texttt{ListRecipes}, \texttt{RunRecipe}, \texttt{SaveRecipe}, notification-rule requests, and Machine details and metrics.
+Browser and CLI clients send \texttt{ClientRequest} values over the WebSocket: \texttt{GetMachine}, \texttt{ListSessions}, \texttt{CreateSession}, \texttt{ContinueSession}, \texttt{Attach}, \texttt{Detach}, \texttt{Resize}, \texttt{Kill}, \texttt{GetHistory}, \texttt{GetEvents}, \texttt{Search}, \texttt{SearchCommands}, \texttt{Complete}, \texttt{DismissSession}, \texttt{SetOutputSearch}, \texttt{ListRecipes}, \texttt{RunRecipe}, \texttt{SaveRecipe}, the Job requests (\texttt{ListJobs}, \texttt{AddJob}, \texttt{StartJob} and others), notification-rule requests, and Machine details and metrics.
 
-The daemon answers and pushes \texttt{DaemonMessage} values: \texttt{Machine}, \texttt{Sessions}, \texttt{SessionUpdated}, \texttt{CommandUpdated}, \texttt{Event}, \texttt{Events}, \texttt{MachineMetrics}, \texttt{SessionMetrics}, \texttt{History}, \texttt{Completions}, \texttt{SearchResults}, \texttt{Recipes}, \texttt{NotificationRules}, \texttt{MachineDetails}, \texttt{MachineMetricsHistory}, \texttt{NotificationJournal} and \texttt{Error}. Terminal bytes travel as binary frames, not JSON.
+The daemon answers and pushes \texttt{DaemonMessage} values: \texttt{Machine}, \texttt{Sessions}, \texttt{SessionUpdated}, \texttt{CommandUpdated}, \texttt{Event}, \texttt{Events}, \texttt{MachineMetrics}, \texttt{SessionMetrics}, \texttt{History}, \texttt{Completions}, \texttt{SearchResults}, \texttt{Recipes}, \texttt{Jobs}, \texttt{NotificationRules}, \texttt{MachineDetails}, \texttt{MachineMetricsHistory}, \texttt{NotificationJournal} and \texttt{Error}. Terminal bytes travel as binary frames, not JSON.
 
 Shell hooks use the smaller \texttt{LocalRequest} set over the local socket: \texttt{RegisterShell}, \texttt{Shell\allowbreak{}Command\allowbreak{}Started}, \texttt{Shell\allowbreak{}Command\allowbreak{}Finished}, \texttt{Complete} and the Watch and adoption requests.
 
@@ -435,6 +436,7 @@ On the control, a second loopback-only listener serves verified releases and the
 \texttt{metrics.\allowbreak{}rs}, \texttt{gpu\_\allowbreak{}smi.\allowbreak{}rs} & Sample system resources; debounce the ResourceHigh Event. \\
 \texttt{insights.\allowbreak{}rs} & Facts for the Machine page: host, daemon, latest processes. \\
 \texttt{projects.\allowbreak{}rs}, \texttt{recipes.\allowbreak{}rs} & Load Projects (longest root wins) and Recipes (rendered safely on the daemon). \\
+\texttt{jobs/\allowbreak{}} & The Job list: checks, order, one start at a time on the owner's press, and how each Job ended. \\
 \texttt{search.\allowbreak{}rs}, \texttt{search\_\allowbreak{}output.\allowbreak{}rs}, \texttt{complete.\allowbreak{}rs} & One Machine's search, opt-in output search, and completion (Chapter 11). \\
 \texttt{storage.\allowbreak{}rs}, \texttt{scrollback.\allowbreak{}rs} & Retention for compressed logs; bounded in-memory scrollback. \\
 \texttt{identity.\allowbreak{}rs} & The immutable Machine ID, created once and never silently replaced. \\
@@ -464,6 +466,7 @@ On the control, a second loopback-only listener serves verified releases and the
 \texttt{sessions/\allowbreak{}*.\allowbreak{}log.\allowbreak{}zst} & Compressed output of each \texttt{FULL} Session. \\
 \texttt{audit.\allowbreak{}jsonl} & Every remote terminal input, append-only. \\
 \texttt{link-{}\allowbreak{}audit.\allowbreak{}jsonl}, \texttt{pairing-{}\allowbreak{}audit.\allowbreak{}jsonl}, \texttt{security-{}\allowbreak{}audit.\allowbreak{}jsonl} & Metadata-only audit of links, pairing and rejected local peers. \\
+\texttt{job-{}\allowbreak{}audit.\allowbreak{}jsonl} & Who added, started, cancelled or removed each Job, without its command. \\
 \texttt{run/\allowbreak{}} & The private local socket. \\
 \texttt{packages/\allowbreak{}} & Releases served by the control. \\
 \texttt{release-{}\allowbreak{}watch.\allowbreak{}json}, \texttt{release-{}\allowbreak{}notified.\allowbreak{}json} & Release watch state. \\
@@ -475,7 +478,7 @@ Configuration and secrets live separately, in \texttt{\textasciitilde{}/\allowbr
 
 \section{\texorpdfstring{Migrations}{Migrations}}
 
-Migrations are numbered SQL files in \texttt{crates/\allowbreak{}store/\allowbreak{}migrations/\allowbreak{}}, applied in order on open. The schema version is 15.
+Migrations are numbered SQL files in \texttt{crates/\allowbreak{}store/\allowbreak{}migrations/\allowbreak{}}, applied in order on open. The schema version is 19.
 
 \begin{small}
 \begin{longtable}{>{\raggedright\arraybackslash}p{0.288\dimexpr \linewidth-4\tabcolsep\relax}>{\raggedright\arraybackslash}p{0.712\dimexpr \linewidth-4\tabcolsep\relax}}
@@ -500,6 +503,10 @@ Migrations are numbered SQL files in \texttt{crates/\allowbreak{}store/\allowbre
 \texttt{013\_\allowbreak{}complete} & \texttt{commands\_\allowbreak{}text} index for prefix ranges in completion. \\
 \texttt{014\_\allowbreak{}session\_\allowbreak{}delete} & \texttt{id\_\allowbreak{}floors}, so the IDs of a deleted Session, its Commands and Events are never reused. \\
 \texttt{015\_\allowbreak{}machine\_\allowbreak{}instances} & \texttt{machine\_\allowbreak{}instances} on the control: install ID, build commit and last beat per Machine. \\
+\texttt{016\_\allowbreak{}session\_\allowbreak{}keepers} & What a restarted daemon needs to take back each Session's terminal. \\
+\texttt{017\_\allowbreak{}history\_\allowbreak{}retention} & Indexes that keep the age limit's deletes fast. \\
+\texttt{018\_\allowbreak{}apns\_\allowbreak{}devices} & iPhone app devices beside browser push subscriptions. \\
+\texttt{019\_\allowbreak{}jobs} & \texttt{jobs}: a Machine's Jobs and their order. \\
 \bottomrule
 \end{longtable}
 \end{small}
@@ -656,6 +663,7 @@ Ordinary output (hashes, paths, numbers, loss values) is left alone, and tests c
 \texttt{sentinal\ status\ \textless{}id\textgreater{}\ [-{}\allowbreak{}-{}\allowbreak{}json]} & One Session's progress, training numbers, health, processes and Events. \\
 \texttt{sentinal\ new}, \texttt{attach\ \textless{}id\textgreater{}}, \texttt{kill\ \textless{}id\textgreater{}} & Create, attach to, or end a Session. \\
 \texttt{sentinal\ watch\ [-{}\allowbreak{}-{}\allowbreak{}\ CMD\ .\allowbreak{}.\allowbreak{}.\allowbreak{}]} & Run this terminal inside a persistent \texttt{FULL} Session and attach. With a command, it runs once and the shell stays open. Detach with Ctrl+J; closing the window also only detaches. \\
+\texttt{sentinal\ job\ [ls/\allowbreak{}add/\allowbreak{}start/\allowbreak{}wait/\allowbreak{}.\allowbreak{}.\allowbreak{}.\allowbreak{}]} & A Machine's Jobs: add, order, start, follow and cancel them. \texttt{-{}\allowbreak{}-{}\allowbreak{}machine} uses another Machine's list. Without a terminal it only reads. \\
 \texttt{sentinal\ auto\ on/\allowbreak{}off/\allowbreak{}status} & Opt-in auto-wrap: new interactive terminals start inside a \texttt{FULL} Session. \\
 \texttt{sentinal\ adopt\ \textless{}pid\textgreater{}} & Observe an existing process read-only (\texttt{ADOPTED} / \texttt{PROCESS}): metrics and exit only, never signals or input. \\
 \texttt{sentinal\ hook\ install/\allowbreak{}uninstall/\allowbreak{}zsh/\allowbreak{}bash/\allowbreak{}fish} & Report Commands from ordinary terminals (\texttt{SHELL\_\allowbreak{}HOOK} / \texttt{COMMANDS}). \\
@@ -768,7 +776,7 @@ The main places are Sessions, Agents, Machines, History, Recipes and Settings (\
 
 \section{\texorpdfstring{Routes}{Routes}}
 
-Public: \texttt{/\allowbreak{}} (landing), \texttt{/\allowbreak{}login}, \texttt{/\allowbreak{}setup}. Behind login, under \texttt{/\allowbreak{}app/\allowbreak{}}: \texttt{overview}, \texttt{sessions/\allowbreak{}:\allowbreak{}id}, \texttt{sessions/\allowbreak{}:\allowbreak{}id/\allowbreak{}terminal}, \texttt{split}, \texttt{projects/\allowbreak{}:\allowbreak{}id}, \texttt{agents}, \texttt{machines}, \texttt{history}, \texttt{recipes}, \texttt{recipes/\allowbreak{}:\allowbreak{}id}, \texttt{settings}, \texttt{settings/\allowbreak{}:\allowbreak{}tab}. Unknown paths go to the overview.
+Public: \texttt{/\allowbreak{}} (landing), \texttt{/\allowbreak{}login}, \texttt{/\allowbreak{}setup}. Behind login, under \texttt{/\allowbreak{}app/\allowbreak{}}: \texttt{overview}, \texttt{sessions/\allowbreak{}:\allowbreak{}id}, \texttt{sessions/\allowbreak{}:\allowbreak{}id/\allowbreak{}terminal}, \texttt{split}, \texttt{projects/\allowbreak{}:\allowbreak{}id}, \texttt{agents}, \texttt{jobs}, \texttt{machines}, \texttt{history}, \texttt{recipes}, \texttt{recipes/\allowbreak{}:\allowbreak{}id}, \texttt{settings}, \texttt{settings/\allowbreak{}:\allowbreak{}tab}. Unknown paths go to the overview.
 
 \section{\texorpdfstring{The prompt}{The prompt}}
 
@@ -800,6 +808,7 @@ On a phone, the terminal is full screen with Sentinal's own keyboard (\texttt{te
 \endhead
 Overview & Needs you (failed, waiting, stalled), Machines and their Sessions; filtered by Machine it adds the Machine panel with host facts, metric charts, capture sources, processes, and "New terminal on \textbackslash{}\textless{}Machine\textgreater{}". \\
 Machines & \texttt{/\allowbreak{}app/\allowbreak{}machines}: a map of this browser, the control and the Machines linked to it (\texttt{machines/\allowbreak{}NetworkMap.\allowbreak{}tsx}). A ring of dots shows memory in use, each outer dot is an open Session and blue ones need you; a link moves while updates arrive. The chosen Machine opens below with its Sessions, host facts, charts and processes. \\
+Jobs & \texttt{/\allowbreak{}app/\allowbreak{}jobs}: what runs now, what is ready, what needs attention and what finished, on every online Machine. A Job starts only on a press. \\
 Agents & Every agent: its task, steps and time left, and an answer to its question. \\
 Session & State, capture, health, progress and metrics, Events, last output for failures, ``See how it passed last time'', Open terminal and Stop; Hide, Restore and Delete for a finished Session. \\
 Hidden Sessions & \texttt{/\allowbreak{}app/\allowbreak{}sessions/\allowbreak{}hidden}: Sessions hidden from every list, with Restore, Delete and Delete all. \\

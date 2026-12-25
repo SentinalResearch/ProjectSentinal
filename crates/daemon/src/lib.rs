@@ -22,6 +22,7 @@ pub mod gpu_use;
 pub mod identity;
 pub mod insights;
 pub mod instance;
+pub mod jobs;
 pub mod keeper;
 pub mod link;
 pub mod link_audit;

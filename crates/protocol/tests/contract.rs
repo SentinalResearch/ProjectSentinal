@@ -259,6 +259,15 @@ fn every_client_request_has_a_fixture() {
         "DISMISS_SESSION",
         "RESTORE_SESSION",
         "DELETE_SESSION",
+        "RESUME_SESSION",
+        "LIST_JOBS",
+        "ADD_JOB",
+        "CHECK_JOBS",
+        "START_JOB",
+        "ACCEPT_JOB",
+        "MOVE_JOB",
+        "CANCEL_JOB",
+        "REMOVE_JOB",
     ];
     let requests = load("client_requests.json");
     let present: Vec<&str> = requests
@@ -295,6 +304,7 @@ fn every_daemon_message_has_a_fixture() {
         "NOTIFICATION_JOURNAL",
         "MACHINE_DETAILS",
         "MACHINE_METRICS_HISTORY",
+        "JOBS",
         "ERROR",
     ];
     let messages = load("daemon_messages.json");

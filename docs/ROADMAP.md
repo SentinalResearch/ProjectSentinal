@@ -458,13 +458,14 @@ top, and watch the next one take its place without a double tap answering it.
 
 ## Milestone 4.J — Job queue
 Design: `docs/JOB_QUEUE_DESIGN.md`. Approved by the owner on 2026-12-24 with
-the recommended choices. J1 is next. J2 to J5 each need their own approval,
+the recommended choices. J1 and J2 are built. J3 to J5 each need their own approval,
 and J3 waits for one to two weeks of use of J1.
 - [x] Approve the design and the word Job (2026-12-24)
 - [ ] J1 Watch: which processes hold each GPU's memory, with their arguments and Session (`docs/TASKS.md` F5); checkpoints seen; "can this be paused safely?" with the reason. Controls nothing
       Built (2026-12-24): GPU memory and "Can it be paused safely?" on the web Machine page, for Commands
       that use a GPU or look like training. Still open: a try on the owner's PC with a real training run
 - [ ] J2 List: Jobs, checks before accepting, order, the evening list; the owner starts each one
+      Built (2026-12-25): the Jobs page on web and phone, and `sentinal job` in the terminal. Still open: a try on the owner's PC with a GPU Job
 - [ ] J3 Queue: approved lists run by themselves; states, crash recovery, retries, morning summary, Hands off
 - [ ] J4 Pause: stop after a checkpoint, freeze, and I'm using this
 - [ ] J5 Both Machines on one board
@@ -473,3 +474,7 @@ and J3 waits for one to two weeks of use of J1.
 **Demo (J1):** start a training run by hand on the PC; the Machine page names
 the process holding the GPU, its Session and its memory, and says whether it
 could be paused without losing progress, and why.
+
+**Demo (J2):** add two Jobs, one with a missing input; the Jobs page shows one
+ready and one needing attention. Start the ready one, restart Sentinal while
+it runs, and see it end as done or failed with its exit code.

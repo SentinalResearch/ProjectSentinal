@@ -81,6 +81,16 @@ checkbox are complete. The live remediation status is in `AUDIT_TRACKER.md`.
   running training or GPU Command's folder. It opens no file, follows no
   symbolic link, and stops at 20,000 entries. Only the newest checkpoint's
   relative path is sent, in the same reply.
+- Jobs (J2) are added, started and changed only by the owner's clients, over
+  the same authenticated API as Sessions. The agent API and the local socket
+  have no Job request. Adding or checking a Job runs only `git` (`rev-parse`
+  and `diff`) in its folder and the login shell that reads `PATH`. Every
+  change is written to `job-audit.jsonl` with the Job's ID and who asked,
+  never its command. A Job's command is stored on its own Machine and is not
+  projected to the control's read model.
+- `sentinal job` uses that same API with this Machine's token, or the owner's
+  sign-in for another Machine. It refuses changes without a terminal. This
+  stops mistakes by scripts and agents, not a program that runs as the owner.
 - Shell-integration signals (OSC 133 prompt/command marks and OSC 7420
   command text and cwd) count only when tagged `;sentinal=<nonce>`. Each FULL
   Session gets a fresh 128-bit nonce in `SENTINAL_OSC_NONCE`; the hook copies

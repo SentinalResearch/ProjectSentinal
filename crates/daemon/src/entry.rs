@@ -365,6 +365,20 @@ pub async fn run() -> Result<(), DaemonError> {
     );
     spawn_pause_checks(sessions.clone(), insights.clone());
     spawn_external_monitor(sessions.clone());
+    let jobs = crate::jobs::Jobs::new(
+        store.clone(),
+        sessions.clone(),
+        crate::jobs::JobHost::system(
+            Arc::new(now),
+            insights.clone(),
+            config.local_socket.display().to_string(),
+        ),
+        crate::link_audit::LinkAudit::new(&config.data_dir, "job-audit.jsonl"),
+    );
+    if let Err(error) = jobs.recover() {
+        tracing::error!(%error, "could not look for a Job whose start was cut short");
+    }
+    spawn_jobs(jobs.clone());
     let (recipes, recipe_diagnostics) =
         RecipeCatalog::load(Some(config.config_dir.join("recipes")));
     for diagnostic in recipe_diagnostics {
@@ -610,6 +624,7 @@ pub async fn run() -> Result<(), DaemonError> {
     };
     let mut state = AppState::new(sessions, machine, auth)
         .with_insights(insights)
+        .with_jobs(jobs)
         .with_origins(origins)
         .with_control(control)
         .with_link(link)
@@ -907,6 +922,20 @@ fn spawn_pause_checks(sessions: SessionManager, insights: MachineInsights) {
             match checks {
                 Ok(checks) => insights.record_pause_checks(checks),
                 Err(error) => tracing::warn!(%error, "checkpoint search stopped"),
+            }
+        }
+    });
+}
+
+/// Notice when a started Job ends. It never starts one (J2).
+fn spawn_jobs(jobs: crate::jobs::Jobs) {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(2));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            interval.tick().await;
+            if let Err(error) = jobs.tick().await {
+                tracing::warn!(%error, "could not catch up with a started Job");
             }
         }
     });

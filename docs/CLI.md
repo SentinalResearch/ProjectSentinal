@@ -330,6 +330,12 @@ sentinal watch -t TITLE -- COMMAND [ARG...]
 sentinal watch --detach [-t TITLE] -- COMMAND [ARG...]
 sentinal agent-guide
 
+sentinal job [ls] [--all]
+sentinal job add [-n NAME] [--cwd DIR] [--gpu GB] [--needs PATH]... [--after JOB]... [--proof PATH] -- COMMAND [ARG...]
+sentinal job status|wait|start|accept|cancel|rm JOB
+sentinal job move JOB (--before JOB | --last)
+sentinal job check
+
 sentinal hook zsh|bash|fish
 sentinal hook install [zsh|bash|fish] [--rc PATH]
 sentinal hook uninstall [zsh|bash|fish] [--rc PATH]
@@ -510,6 +516,39 @@ Exit status:
 | `1` | not an interactive terminal (without `--detach`), invalid arguments, daemon unavailable, or creation rejected — the Command never runs outside Sentinal |
 | `1` | the Session was created but attaching failed — the Command runs inside that Session; the error names the ID to reattach |
 
+### `job`
+
+A Machine's Jobs from the terminal: the same list as the Jobs page
+(`docs/JOB_QUEUE_DESIGN.md`).
+
+```console
+$ sentinal job add -n train --gpu 20 --proof out.pt -- python train.py
+Job 4 · train · Ready · time not known
+Start it with: sentinal job start 4
+$ sentinal job start 4
+$ sentinal job wait 4 && echo finished
+```
+
+- `add` checks the Job and puts it at the end of the list. It starts nothing.
+  Several words after `--` stay separate words; one quoted argument is a line
+  of shell, so a pipeline works: `-- 'python eval.py | tee eval.log'`.
+- `start` starts one Job, if its checks pass and no other Job runs.
+- `wait` returns when the Job is over, and outlives a restart of Sentinal.
+- `accept` takes a held Job as it is now, e.g. after its code changed.
+- `--machine NAME` uses another Machine's list through the control, after
+  `sentinal login`. `add` then needs `--cwd` with a folder on that Machine;
+  quote `'~/work'` so that this shell leaves it alone.
+- `--json` prints the API's `Job` (`ls`, `check`, `move`, `rm`: an array).
+- Changes need a terminal, because only the owner decides what runs. A script
+  or a coding agent without one can use `ls`, `status` and `wait`.
+
+| Exit | Meaning |
+|---|---|
+| 0 | it worked; for `wait`, the Job is done |
+| 1 | refused; for `wait`, the Job failed, was cancelled, or is held |
+| 2 | wrong use, no terminal, or no such Machine |
+| 3 | Sentinal or the control could not be reached, or not signed in |
+
 ### `hook`
 
 Reports Commands from ordinary terminals as `SHELL_HOOK` / `COMMANDS`
@@ -622,7 +661,8 @@ sentinal logout
 ```
 
 `login` signs this terminal in to the control as the owner, so `watch` can
-list and pick up Sessions on your other Machines. It reads the owner
+list and pick up Sessions on your other Machines and `job --machine` can use
+their Jobs. It reads the owner
 password from the terminal with echo off (never from arguments, a pipe, or
 the environment) and gets the same sign-in a browser gets: 24 hours, ended
 by "sign out everywhere" or a password change. `CONTROL_URL` defaults to the

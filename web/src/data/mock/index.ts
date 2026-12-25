@@ -5,6 +5,7 @@ import { previewTemplate } from "../recipeTemplate";
 import type { AuthState, NotificationRuleSet, Session } from "../types";
 import { mockInsight, mockMetrics } from "./insights";
 import { acquireLiveUpdates, resolvePrompt } from "./live";
+import { mockChangeJobs, mockJobs } from "./jobs";
 import { mockComplete, mockSearch } from "./search";
 import { delay, emit, findSession, store, subscribe as subscribeStore, updateSession, appendEvent } from "./store";
 
@@ -203,6 +204,9 @@ export const mockAdapter: DataAdapter = {
     setTimeout(() => updateSession(id, { state: "RUNNING" }), 1200);
     return { sessionId: id };
   },
+
+  getJobs: mockJobs,
+  changeJobs: mockChangeJobs,
 
   async saveRecipe(machineId: string, recipe: import("../types").Recipe) {
     await delay(undefined, 100, 200);

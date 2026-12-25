@@ -15,6 +15,7 @@ describe("activePlace", () => {
     ["/app/settings", "Settings"],
     ["/app/settings/account", "Settings"],
     ["/app/history/", "History"],
+    ["/app/jobs", "Jobs"],
     ["/app/recipes/run-tests", "Recipes"],
   ])("%s belongs to %s", (path, label) => {
     expect(activePlace(path)?.label).toBe(label);

@@ -55,6 +55,7 @@ pub struct AppState {
     push: Option<PushGateway>,
     release: Option<crate::control::ControlRelease>,
     insights: Option<MachineInsights>,
+    jobs: Option<crate::jobs::Jobs>,
     worker_updater: Option<crate::worker_update::WorkerUpdater>,
 }
 
@@ -80,6 +81,7 @@ impl AppState {
             push: None,
             release: None,
             insights: None,
+            jobs: None,
             worker_updater: None,
         }
     }
@@ -135,6 +137,12 @@ impl AppState {
     /// Install the Machine page's host facts, process trees, and history.
     pub fn with_insights(mut self, insights: MachineInsights) -> Self {
         self.insights = Some(insights);
+        self
+    }
+
+    /// Install this Machine's Jobs (J2).
+    pub fn with_jobs(mut self, jobs: crate::jobs::Jobs) -> Self {
+        self.jobs = Some(jobs);
         self
     }
 
@@ -479,6 +487,20 @@ impl AppState {
                     recipes: self.recipes.list(),
                 }),
                 Err(error) => error_action(error),
+            },
+            request @ (ClientRequest::ListJobs
+            | ClientRequest::AddJob { .. }
+            | ClientRequest::CheckJobs
+            | ClientRequest::StartJob { .. }
+            | ClientRequest::AcceptJob { .. }
+            | ClientRequest::MoveJob { .. }
+            | ClientRequest::CancelJob { .. }
+            | ClientRequest::RemoveJob { .. }) => match &self.jobs {
+                Some(jobs) => match jobs.answer(request, &connection.source()).await {
+                    Ok(jobs) => WsAction::Reply(DaemonMessage::Jobs { jobs }),
+                    Err(error) => error_action(error),
+                },
+                None => error_action("Jobs are not available on this daemon"),
             },
             ClientRequest::GetNotificationRules => match &self.notifications {
                 Some(notifications) => WsAction::Reply(DaemonMessage::NotificationRules {

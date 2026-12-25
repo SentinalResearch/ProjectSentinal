@@ -18,6 +18,10 @@ pub enum ProtocolError {
     #[error("invalid answer: {0}")]
     InvalidAnswer(&'static str),
 
+    /// A Job cannot be added as written.
+    #[error("invalid job: {0}")]
+    InvalidJob(&'static str),
+
     /// `finish` was called on a command that already has an exit code.
     #[error("command {0:?} is already finished")]
     CommandAlreadyFinished(CommandId),

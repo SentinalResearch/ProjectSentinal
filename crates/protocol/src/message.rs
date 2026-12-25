@@ -304,6 +304,43 @@ pub enum ClientRequest {
         /// Recipe definition to persist.
         recipe: Recipe,
     },
+    /// List this Machine's Jobs. Every other Job request is answered the same
+    /// way, with `JOBS`.
+    ListJobs,
+    /// Check a Job and put it at the end of the list. It starts nothing.
+    AddJob {
+        /// What to run.
+        spec: crate::JobSpec,
+    },
+    /// Check every waiting Job again.
+    CheckJobs,
+    /// Start one waiting Job now, if its checks pass and nothing else runs.
+    StartJob {
+        /// The Job.
+        job_id: crate::JobId,
+    },
+    /// The owner looked at a Job with `needs_accept`: it may start as it is now.
+    AcceptJob {
+        /// The Job.
+        job_id: crate::JobId,
+    },
+    /// Move a waiting Job before another one, or to the end.
+    MoveJob {
+        /// The Job to move.
+        job_id: crate::JobId,
+        /// The waiting Job it goes before; `None` is the end.
+        before: Option<crate::JobId>,
+    },
+    /// Cancel a Job that is not finished; one that runs is stopped.
+    CancelJob {
+        /// The Job.
+        job_id: crate::JobId,
+    },
+    /// Take a finished Job off the list. Its Session stays.
+    RemoveJob {
+        /// The Job.
+        job_id: crate::JobId,
+    },
     /// Read default and per-Session notification rules.
     GetNotificationRules,
     /// Replace the default rule or one Session override.
@@ -415,6 +452,15 @@ impl ClientRequest {
                 Err(ProtocolError::InvalidIdentifier {
                     field: "session_id",
                 })
+            }
+            ClientRequest::AddJob { spec } => spec.validate(),
+            ClientRequest::StartJob { job_id }
+            | ClientRequest::AcceptJob { job_id }
+            | ClientRequest::CancelJob { job_id }
+            | ClientRequest::RemoveJob { job_id } => crate::job::validate_id(*job_id),
+            ClientRequest::MoveJob { job_id, before } => {
+                crate::job::validate_id(*job_id)?;
+                before.map_or(Ok(()), crate::job::validate_id)
             }
             ClientRequest::SetGroup { session_id, group } => {
                 if session_id.0 == 0 {
@@ -982,6 +1028,12 @@ pub enum DaemonMessage {
     Sessions {
         /// All sessions on this machine.
         sessions: Vec<Session>,
+    },
+    /// This Machine's Jobs (reply to every Job request): those that wait in
+    /// their order, then the rest, newest first.
+    Jobs {
+        /// The Jobs.
+        jobs: Vec<crate::Job>,
     },
     /// These Sessions were permanently erased (reply to `DELETE_SESSION`).
     SessionsDeleted {

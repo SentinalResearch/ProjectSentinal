@@ -26,6 +26,7 @@ const PAGES: Record<string, { url: string; prompt: string; to: RegExp }> = {
   split: { url: "/app/split", prompt: "go split", to: /^\/app\/split$/ },
   "projects/:id": { url: "/app/projects/tim", prompt: "go #tim", to: /^\/app\/projects\/[^/]+$/ },
   agents: { url: "/app/agents", prompt: "go agents", to: /^\/app\/agents$/ },
+  jobs: { url: "/app/jobs", prompt: "go jobs", to: /^\/app\/jobs$/ },
   machines: { url: "/app/machines", prompt: "go machines", to: /^\/app\/machines$/ },
   history: { url: "/app/history", prompt: "go history", to: /^\/app\/history$/ },
   recipes: { url: "/app/recipes", prompt: "go recipes", to: /^\/app\/recipes$/ },
