@@ -459,7 +459,8 @@ top, and watch the next one take its place without a double tap answering it.
 ## Milestone 4.J — Job queue
 Design: `docs/JOB_QUEUE_DESIGN.md`. Approved by the owner on 2026-12-24 with
 the recommended choices. J1 and J2 are built. J3 to J5 each need their own approval,
-and J3 waits for one to two weeks of use of J1.
+and J3 waits for one to two weeks of use of J1. Their detailed design,
+`docs/JOB_QUEUE_J3_J5_DESIGN.md`, was approved on 2026-12-26.
 - [x] Approve the design and the word Job (2026-12-24)
 - [ ] J1 Watch: which processes hold each GPU's memory, with their arguments and Session (`docs/TASKS.md` F5); checkpoints seen; "can this be paused safely?" with the reason. Controls nothing
       Built (2026-12-24): GPU memory and "Can it be paused safely?" on the web Machine page, for Commands
