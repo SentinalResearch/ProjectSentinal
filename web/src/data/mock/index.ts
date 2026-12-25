@@ -291,6 +291,16 @@ export const mockAdapter: DataAdapter = {
       entry.credential = null;
       entry.endpoint = null;
     },
+
+    async remove(machineId: string) {
+      await delay(undefined, 150, 300);
+      const index = store.registry.findIndex((machine) => machine.machine_id === machineId);
+      if (index < 0) throw new RegistryError("NOT_FOUND", "unknown Machine");
+      if (store.registry[index].status !== "REVOKED") {
+        throw new RegistryError("INVALID_REQUEST", "revoke this Machine before deleting it");
+      }
+      store.registry.splice(index, 1);
+    },
   },
 
   agents: {

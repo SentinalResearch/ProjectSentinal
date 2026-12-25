@@ -1014,6 +1014,40 @@ fn revoking_one_worker_leaves_the_other_and_the_control_untouched() {
 }
 
 #[test]
+fn a_revoked_worker_is_deleted_and_still_learns_it_was_revoked() {
+    let h = harness();
+    let a = h.pair(WORKER_A, "A");
+    let b = h.pair(WORKER_B, "B");
+    let id = MachineId(WORKER_A.into());
+    let refused = |id: &str| {
+        let error = h.control.remove_revoked(&MachineId(id.into()));
+        error.unwrap_err().failure.code
+    };
+
+    assert_eq!(refused(WORKER_A), LinkFailureCode::InvalidRequest);
+    assert_eq!(refused(CONTROL), LinkFailureCode::InvalidRequest);
+    h.control.revoke(&id).unwrap();
+    h.control.remove_revoked(&id).unwrap();
+
+    let listed: Vec<_> = h.control.registry().unwrap().machines;
+    assert_eq!(listed.len(), 2);
+    assert!(listed.iter().all(|machine| machine.machine_id != id));
+    assert_eq!(refused(WORKER_A), LinkFailureCode::NotFound);
+    assert!(h.audit().contains("\"DELETED\""));
+    // It was away when the owner revoked and deleted it.
+    assert_eq!(
+        h.heartbeat(&a, WORKER_A, 1),
+        Err(LinkFailureCode::LinkRevoked)
+    );
+    assert_eq!(h.heartbeat(&b, WORKER_B, 1), Ok(()));
+
+    h.pair(WORKER_A, "A again");
+    let machines = h.control.registry().unwrap().machines;
+    let back = machines.iter().find(|m| m.machine_id == id).unwrap();
+    assert_eq!(back.display_name, "A again");
+}
+
+#[test]
 fn rename_validates_and_never_changes_identity() {
     let h = harness();
     h.pair(WORKER_A, "RTX PC");

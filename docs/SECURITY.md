@@ -166,6 +166,10 @@ vendor cloud. The approved design is recorded in
 - **Revocation** removes one Machine's links and control credential; its
   next heartbeat gets `LINK_REVOKED` and the worker deletes its credentials.
   Other Machines, browser Sessions, and local Sessions are untouched.
+- **Deleting a revoked Machine** (owner only; refused for any other) clears its
+  name, address and health history on the control and is audited as `DELETED`.
+  Its ID and the SHA-256 hashes of its revoked credentials stay, unlisted, so a
+  worker that was away still gets `LINK_REVOKED`.
 - **Origins.** Every HTTP route and the WebSocket upgrade enforce an exact
   `allowed_origins` list. Requests without `Origin` (CLI, worker links) are
   allowed; `Origin: null` never is; an empty list admits no browser; `*`,

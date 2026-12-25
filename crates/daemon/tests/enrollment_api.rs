@@ -389,6 +389,32 @@ async fn origins_are_enforced_on_every_route_including_websocket_upgrades() {
 }
 
 #[tokio::test]
+async fn only_the_owner_deletes_a_machine_and_never_the_control_itself() {
+    let d = daemon(true, false, "100.64.0.2:5000");
+    let session = d.owner_session().await;
+    let list = d
+        .send("GET", "/api/v1/machines", Some(&session), &[], None)
+        .await;
+    let control = list.body["machines"][0]["machine_id"].as_str().unwrap();
+    let path = format!("/api/v1/machines/{control}/delete");
+
+    let stranger = d.send("POST", &path, None, &[], None).await;
+    assert_eq!(stranger.status, StatusCode::UNAUTHORIZED);
+    let refused = d.send("POST", &path, Some(&session), &[], None).await;
+    assert_eq!(refused.status, StatusCode::CONFLICT);
+    let unknown = d
+        .send(
+            "POST",
+            "/api/v1/machines/01J9NOBODY0000000000000000/delete",
+            Some(&session),
+            &[],
+            None,
+        )
+        .await;
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn changing_the_owner_password_cancels_outstanding_codes() {
     let d = daemon(true, false, "100.64.0.2:5000");
     let session = d.owner_session().await;

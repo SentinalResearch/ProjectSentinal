@@ -15,6 +15,7 @@ const registry = vi.hoisted(() => ({
   cancelCode: vi.fn(),
   rename: vi.fn(),
   revoke: vi.fn(),
+  remove: vi.fn(),
 }));
 
 vi.mock("../../data", async () => {
@@ -233,6 +234,26 @@ describe("MachinesTab (control registry)", () => {
     const after = await machineRows();
     await waitFor(() => expect(within(after[1]).getByText("Revoked")).toBeInTheDocument());
     expect(within(after[2]).getByText(/Online/)).toBeInTheDocument();
+  });
+
+  it("deletes only a revoked Machine, after a confirmation", async () => {
+    registry.list.mockResolvedValue([control, { ...workerA, status: "REVOKED", credential: null, endpoint: null }, workerB]);
+    registry.remove.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<MachinesTab pollMs={10} />);
+    const rows = await machineRows();
+    for (const row of [rows[0], rows[2]]) expect(within(row).queryByRole("button", { name: "Delete…" })).not.toBeInTheDocument();
+    expect(within(rows[1]).queryByRole("button", { name: "Revoke…" })).not.toBeInTheDocument();
+
+    await user.click(within(rows[1]).getByRole("button", { name: "Delete…" }));
+    expect(within(rows[1]).getByText("Delete RTX PC?")).toBeInTheDocument();
+    expect(registry.remove).not.toHaveBeenCalled();
+    registry.list.mockResolvedValue([control, workerB]);
+    await user.click(within(rows[1]).getByRole("button", { name: "Delete" }));
+
+    expect(registry.remove).toHaveBeenCalledWith(workerA.machine_id);
+    expect(registry.revoke).not.toHaveBeenCalled();
+    await waitFor(async () => expect(await machineRows()).toHaveLength(2));
   });
 
   it("reload shows the registry the control persisted", async () => {

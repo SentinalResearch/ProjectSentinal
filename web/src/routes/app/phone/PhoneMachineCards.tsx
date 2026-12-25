@@ -15,20 +15,23 @@ const STATUS: Record<RegistryMachine["status"], string> = {
   REVOKED: "Revoked",
 };
 
-/** E2 · Machine cards on phones; Revoke always goes through a confirmation sheet. */
+/** What ends a Machine: a revoked one is deleted from the list, any other is revoked. */
+const ending = (machine: RegistryMachine | null) => (machine?.status === "REVOKED" ? "Delete" : "Revoke");
+
+/** E2 · Machine cards on phones; Revoke and Delete always go through a confirmation sheet. */
 export function PhoneMachineCards({ machines, onChanged }: { machines: RegistryMachine[]; onChanged: () => Promise<void> }) {
-  const [revoking, setRevoking] = useState<RegistryMachine | null>(null);
+  const [asking, setAsking] = useState<RegistryMachine | null>(null);
   const [details, setDetails] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const live = useLiveData();
 
-  async function confirmRevoke() {
-    if (!revoking) return;
-    const target = revoking;
-    setRevoking(null);
+  async function confirm() {
+    if (!asking) return;
+    const target = asking;
+    setAsking(null);
     setError(null);
     try {
-      await dataAdapter.registry.revoke(target.machine_id);
+      await dataAdapter.registry[target.status === "REVOKED" ? "remove" : "revoke"](target.machine_id);
       await onChanged();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "The control refused the change.");
@@ -61,9 +64,9 @@ export function PhoneMachineCards({ machines, onChanged }: { machines: RegistryM
                   {expanded ? "Hide details" : "Load and processes"}
                 </button>
               )}
-              {machine.role === "WORKER" && machine.status !== "REVOKED" && (
-                <button type="button" className={styles.destructiveText} onClick={() => setRevoking(machine)}>
-                  Revoke…
+              {machine.role === "WORKER" && (
+                <button type="button" className={styles.destructiveText} onClick={() => setAsking(machine)}>
+                  {ending(machine)}…
                 </button>
               )}
             </div>
@@ -73,14 +76,16 @@ export function PhoneMachineCards({ machines, onChanged }: { machines: RegistryM
           </article>
         );
       })}
-      <BottomSheet open={revoking !== null} title={`Revoke ${revoking?.display_name ?? ""}?`} onClose={() => setRevoking(null)}>
+      <BottomSheet open={asking !== null} title={`${ending(asking)} ${asking?.display_name ?? ""}?`} onClose={() => setAsking(null)}>
         <p className={styles.sheetText}>
-          Its token stops working immediately. Other Machines are not affected. To use it again, pair it with a new code.
+          {asking?.status === "REVOKED"
+            ? "It leaves this list with its health history here. Nothing on the Machine itself is deleted. To use it again, pair it with a new code."
+            : "Its token stops working immediately. Other Machines are not affected. To use it again, pair it with a new code."}
         </p>
-        <button type="button" className={styles.destructiveButton} onClick={() => void confirmRevoke()}>
-          Revoke
+        <button type="button" className={styles.destructiveButton} onClick={() => void confirm()}>
+          {ending(asking)}
         </button>
-        <button type="button" className={styles.outlineButton} onClick={() => setRevoking(null)}>
+        <button type="button" className={styles.outlineButton} onClick={() => setAsking(null)}>
           Cancel
         </button>
       </BottomSheet>

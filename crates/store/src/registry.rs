@@ -299,7 +299,8 @@ impl Store {
     pub fn registry_machines(&self) -> Result<Vec<RegistryRow>, StoreError> {
         let connection = self.lock()?;
         let mut statement = connection.prepare(&format!(
-            "{REGISTRY_SELECT} ORDER BY role = 'CONTROL' DESC, paired_at, machine_id"
+            "{REGISTRY_SELECT} WHERE removed_at IS NULL
+             ORDER BY role = 'CONTROL' DESC, paired_at, machine_id"
         ))?;
         let rows = statement.query_map([], raw_registry_row)?;
         rows.map(|row| registry_row(row?)).collect()
@@ -312,7 +313,7 @@ impl Store {
     ) -> Result<Option<RegistryRow>, StoreError> {
         self.lock()?
             .query_row(
-                &format!("{REGISTRY_SELECT} WHERE machine_id = ?1"),
+                &format!("{REGISTRY_SELECT} WHERE machine_id = ?1 AND removed_at IS NULL"),
                 [&machine_id.0],
                 raw_registry_row,
             )
@@ -328,7 +329,8 @@ impl Store {
         display_name: &str,
     ) -> Result<bool, StoreError> {
         Ok(self.lock()?.execute(
-            "UPDATE registry_machines SET display_name = ?2 WHERE machine_id = ?1",
+            "UPDATE registry_machines SET display_name = ?2
+             WHERE machine_id = ?1 AND removed_at IS NULL",
             params![machine_id.0, display_name],
         )? == 1)
     }
@@ -360,7 +362,8 @@ impl Store {
         let mut connection = self.lock()?;
         let transaction = connection.transaction()?;
         let updated = transaction.execute(
-            "UPDATE registry_machines SET state = ?2 WHERE machine_id = ?1 AND role = 'WORKER'",
+            "UPDATE registry_machines SET state = ?2
+             WHERE machine_id = ?1 AND role = 'WORKER' AND removed_at IS NULL",
             params![machine_id.0, state.as_str()],
         )?;
         if updated == 0 {
@@ -574,10 +577,13 @@ pub(crate) fn write_link(
              capabilities_json, endpoint_json, state, paired_at, last_seen, last_sequence)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, 0)
          ON CONFLICT(machine_id) DO UPDATE SET
-             display_name = CASE WHEN ?10 THEN excluded.display_name ELSE display_name END,
+             display_name = CASE WHEN ?10 OR removed_at IS NOT NULL
+                 THEN excluded.display_name ELSE display_name END,
              os = excluded.os, daemon_version = excluded.daemon_version,
              capabilities_json = excluded.capabilities_json, endpoint_json = excluded.endpoint_json,
-             state = excluded.state, last_sequence = 0",
+             state = excluded.state, last_sequence = 0,
+             paired_at = CASE WHEN removed_at IS NULL THEN paired_at ELSE excluded.paired_at END,
+             removed_at = NULL",
         params![
             machine_id,
             machine.display_name,

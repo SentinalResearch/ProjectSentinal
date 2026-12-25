@@ -63,5 +63,6 @@ export function createRegistryApi(options: RegistryApiOptions): DataAdapter["reg
         body: JSON.stringify({ display_name: displayName }),
       }),
     revoke: (machineId) => request<void>(machinePath(machineId), { method: "DELETE" }),
+    remove: (machineId) => request<void>(`${machinePath(machineId)}/delete`, { method: "POST" }),
   };
 }

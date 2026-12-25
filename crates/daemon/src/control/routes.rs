@@ -111,6 +111,7 @@ impl ControlRoutes {
                 "/api/v1/machines/{machine_id}",
                 axum::routing::patch(rename).delete(revoke),
             )
+            .route("/api/v1/machines/{machine_id}/delete", post(delete_revoked))
             .route("/api/v1/link/exchange", post(exchange))
             .route("/api/v1/link/heartbeat", post(heartbeat))
             .route("/api/v1/link/refresh", post(refresh))
@@ -271,6 +272,17 @@ async fn revoke(
 ) -> Response {
     match routes.owner(&headers) {
         Ok(control) => no_content(control.revoke(&MachineId(machine_id))),
+        Err(failure) => failure_response(failure),
+    }
+}
+
+async fn delete_revoked(
+    State(routes): State<ControlRoutes>,
+    headers: HeaderMap,
+    Path(machine_id): Path<String>,
+) -> Response {
+    match routes.owner(&headers) {
+        Ok(control) => no_content(control.remove_revoked(&MachineId(machine_id))),
         Err(failure) => failure_response(failure),
     }
 }

@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -62,6 +62,13 @@ describe("E2–E4 · phone settings", () => {
     await user.click(within(card).getByRole("button", { name: "Revoke…" }));
     await user.click(screen.getByRole("button", { name: "Revoke" }));
     expect(revoke).toHaveBeenCalledWith("rtx");
+    // Once revoked it can be deleted, again only through the sheet.
+    const remove = vi.spyOn(dataAdapter.registry, "remove");
+    await user.click(await within(card).findByRole("button", { name: "Delete…" }, { timeout: 5000 }));
+    expect(screen.getByRole("dialog", { name: "Delete RTX-PC?" })).toHaveTextContent("Nothing on the Machine itself is deleted");
+    expect(remove).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByRole("article", { name: "RTX-PC" })).not.toBeInTheDocument(), { timeout: 5000 });
   });
 
   it("E4: password change and sign-out on this browser", async () => {

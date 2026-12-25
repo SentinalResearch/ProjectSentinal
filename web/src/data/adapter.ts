@@ -170,6 +170,8 @@ export interface DataAdapter {
     cancelCode(codeId: string): Promise<void>;
     rename(machineId: string, displayName: string): Promise<RegistryMachine>;
     revoke(machineId: string): Promise<void>;
+    /** Delete a revoked Machine from the control's list; refused for any other. */
+    remove(machineId: string): Promise<void>;
   };
 
   /**

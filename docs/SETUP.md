@@ -486,6 +486,10 @@ display names may repeat. Revoking one Machine never affects another, the
 owner's browser Session, or the revoked Machine's local Sessions. A revoked
 or disconnected worker reconnects with a new code and keeps its ID and name.
 
+A revoked Machine can then be deleted: Settings → Machines → Delete. It leaves
+the list, and its health history on the control goes with it. Nothing on the
+Machine itself is deleted. If it is paired again later, it is listed as new.
+
 The Machine ID is created once, at the daemon's first start, in
 `~/.config/terminal-agent/machine-id.json` (mode 0600). Reinstall and update
 never replace it. If it is corrupt, the daemon keeps serving local Sessions,

@@ -8,7 +8,7 @@ use protocol::{
 };
 use store::{
     registry::{ExchangeRecord, LinkRow, PairingCodeRow, RegistryRow, RegistryState},
-    Store,
+    MachineRemoval, Store,
 };
 
 const WORKER: &str = "01J9Z3K8V6Q2T7M4X5C0RNB8DA";
@@ -238,6 +238,61 @@ fn revoking_one_machine_leaves_the_other_untouched() {
             .unwrap(),
         None
     );
+}
+
+#[test]
+fn only_a_revoked_machine_is_deleted_and_its_credential_stays_known_as_revoked() {
+    let store = Store::open_in_memory().unwrap();
+    let worker = MachineId(WORKER.into());
+    for (hmac, id, name, link_id, hash) in [
+        ("h1", WORKER, "RTX", "lk_1", "s1"),
+        ("h2", OTHER, "Other", "lk_2", "s2"),
+    ] {
+        store.insert_pairing_code(&code(hmac, hmac, 100)).unwrap();
+        let record = exchange(hmac, id, name, link_id, hash);
+        store.complete_exchange(&record).unwrap().unwrap();
+    }
+    let remove = |id: &str| {
+        store
+            .remove_revoked_machine(&MachineId(id.into()), Timestamp(30))
+            .unwrap()
+    };
+
+    assert_eq!(remove(WORKER), MachineRemoval::NotRevoked);
+    assert_eq!(
+        remove("01J9NOBODY0000000000000000"),
+        MachineRemoval::Unknown
+    );
+    store
+        .rename_registry_machine(&worker, "Owner name")
+        .unwrap();
+    store
+        .revoke_registry_machine(&worker, Timestamp(20))
+        .unwrap();
+    assert_eq!(remove(WORKER), MachineRemoval::Removed);
+
+    let left = store.registry_machines().unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].machine_id.0, OTHER);
+    assert!(store.registry_machine(&worker).unwrap().is_none());
+    assert!(!store.rename_registry_machine(&worker, "Back").unwrap());
+    assert!(store
+        .revoke_registry_machine(&worker, Timestamp(31))
+        .unwrap()
+        .is_none());
+    assert_eq!(remove(WORKER), MachineRemoval::Unknown);
+    let old = store.link_by_hash("s1").unwrap().unwrap();
+    assert_eq!(old.revoked_at, Some(Timestamp(20)));
+
+    // Pairing it again lists it as new, without the owner's earlier name.
+    store.insert_pairing_code(&code("h3", "h3", 100)).unwrap();
+    store
+        .complete_exchange(&exchange("h3", WORKER, "RTX again", "lk_3", "s3"))
+        .unwrap()
+        .unwrap();
+    let again = store.registry_machine(&worker).unwrap().unwrap();
+    assert_eq!(again.display_name, "RTX again");
+    assert_eq!(again.state, RegistryState::Active);
 }
 
 #[test]

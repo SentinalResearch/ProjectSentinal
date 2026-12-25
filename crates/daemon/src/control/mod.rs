@@ -25,6 +25,7 @@ mod release;
 pub mod release_actions;
 mod release_routes;
 pub mod release_watch;
+mod removal;
 pub mod routes;
 mod secrets;
 mod timing;

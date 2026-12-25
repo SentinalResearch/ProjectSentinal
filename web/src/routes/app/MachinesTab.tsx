@@ -28,7 +28,8 @@ type Load =
 /**
  * The control Machine's registry. Rows are keyed and acted on by the
  * immutable Machine ID; the display name is only a label. Revoke uses the
- * inline Revoke?/Revoke/Keep confirm from the design, never one click.
+ * inline Revoke?/Revoke/Keep confirm from the design, never one click. A
+ * revoked Machine can be deleted from the list, with the same confirm.
  */
 export function MachinesTab({ pollMs }: MachinesTabProps) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
@@ -138,7 +139,8 @@ function RegistryRow({
   const now = Date.now();
   const status: StatusText =
     delayed && projected ? { label: machineStatusLabel(projected, now) } : statusLabel(machine, now);
-  const canRevoke = machine.role === "WORKER" && machine.status !== "REVOKED";
+  const revoked = machine.status === "REVOKED";
+  const ending = revoked ? "Delete" : "Revoke";
 
   async function act(action: () => Promise<unknown>) {
     setBusy(true);
@@ -227,14 +229,14 @@ function RegistryRow({
       <div className={styles.machineActions} role="cell">
         {confirming ? (
           <>
-            <span className={styles.revokeConfirmLabel}>Revoke {machine.display_name}?</span>
+            <span className={styles.revokeConfirmLabel}>{ending} {machine.display_name}?</span>
             <button
               type="button"
               className={styles.revokeBtn}
               disabled={busy}
-              onClick={() => void act(() => dataAdapter.registry.revoke(machine.machine_id))}
+              onClick={() => void act(() => dataAdapter.registry[revoked ? "remove" : "revoke"](machine.machine_id))}
             >
-              Revoke
+              {ending}
             </button>
             <button type="button" className={styles.keepBtn} onClick={() => setConfirming(false)}>
               Keep
@@ -242,7 +244,7 @@ function RegistryRow({
           </>
         ) : (
           <>
-            {!renaming && machine.status !== "REVOKED" && (
+            {!renaming && !revoked && (
               <button
                 type="button"
                 className={styles.rotateBtn}
@@ -254,14 +256,14 @@ function RegistryRow({
                 Rename
               </button>
             )}
-            {!online && machine.status !== "REVOKED" && (
+            {!online && !revoked && (
               <button type="button" className={styles.rotateBtn} disabled={busy} onClick={() => void onChanged()}>
                 Reconnect
               </button>
             )}
-            {canRevoke && (
+            {machine.role === "WORKER" && (
               <button type="button" className={styles.revokeEntry} onClick={() => setConfirming(true)}>
-                Revoke…
+                {ending}…
               </button>
             )}
           </>

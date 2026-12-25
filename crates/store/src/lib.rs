@@ -15,6 +15,7 @@ pub mod pairing_requests;
 mod projection;
 mod records;
 pub mod registry;
+mod registry_removal;
 mod search;
 mod session_changes;
 mod session_delete;
@@ -44,6 +45,7 @@ pub use native_push::{
 };
 pub use notification_deliveries::{NewNotificationDelivery, NotificationDelivery};
 pub use projection::{ControlProjectionRevision, ControlProjectionState, ProjectionOutboxLimits};
+pub use registry_removal::MachineRemoval;
 pub use search::{event_search_text, SearchCandidateQuery, SearchCandidates, RECENT_SEARCH_WINDOW};
 pub use session_changes::StoredSessionChanges;
 
@@ -73,6 +75,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (17, include_str!("../migrations/017_history_retention.sql")),
     (18, include_str!("../migrations/018_apns_devices.sql")),
     (19, include_str!("../migrations/019_jobs.sql")),
+    (20, include_str!("../migrations/020_machine_removal.sql")),
 ];
 
 /// The first Event ID never used, even by a deleted Session's Events.

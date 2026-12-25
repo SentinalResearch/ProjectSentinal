@@ -173,6 +173,14 @@ test("two workers enroll, rename, and revoke independently with no secret in the
     [workerA, workerB].map((socket) => JSON.parse(sentinal(socket, ["connection", "status", "--json"]).stdout).state);
   await expect.poll(statuses, { timeout: 10_000 }).toEqual(expect.arrayContaining(["REVOKED", "ACTIVE"]));
 
+  // Now it can be deleted from the list, and stays gone after a reload.
+  await renamed.getByRole("button", { name: "Delete…" }).click();
+  await renamed.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(renamed).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("row").filter({ hasText: "RTX PC" })).toHaveCount(1);
+  await expect(renamed).toHaveCount(0);
+
   // No code, worker credential, or Machine token ever reached browser storage.
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
   const secrets = [

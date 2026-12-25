@@ -66,6 +66,9 @@ describe("registry API client", () => {
     const api = createRegistryApi({ baseUrl: "/api/v1", fetcher, storage: storage("s") });
     await expect(api.cancelCode("pc_1")).resolves.toBeUndefined();
     await expect(api.revoke("01J")).resolves.toBeUndefined();
+    await expect(api.remove("01J")).resolves.toBeUndefined();
     expect((fetcher.mock.calls[1] as [string, RequestInit])[1].method).toBe("DELETE");
+    // DELETE on the Machine itself revokes it, so deleting has its own path.
+    expect(fetcher.mock.calls[2]).toEqual(["/api/v1/machines/01J/delete", expect.objectContaining({ method: "POST" })]);
   });
 });
