@@ -28,7 +28,7 @@ describe("B3/B4/B5 · phone Session screens", () => {
     renderAt("/app/sessions/qwen", routes);
     expect(await screen.findByRole("heading", { name: "Qwen Training" }, { timeout: 5000 })).toBeInTheDocument();
     const grid = screen.getByRole("list", { name: "Metrics" });
-    for (const label of ["LOSS", "GPU", "VRAM", "LAST ACTIVITY"]) {
+    for (const label of ["Loss", "GPU", "VRAM", "Last activity"]) {
       expect(within(grid).getByText(label)).toBeInTheDocument();
     }
     expect(screen.getByRole("link", { name: "Open terminal" })).toHaveAttribute("href", "/app/sessions/qwen/terminal");
@@ -39,8 +39,8 @@ describe("B3/B4/B5 · phone Session screens", () => {
     renderAt("/app/sessions/vllm", routes);
     expect(await screen.findByRole("heading", { name: "vLLM" }, { timeout: 5000 })).toBeInTheDocument();
     const grid = screen.getByRole("list", { name: "Metrics" });
-    expect(within(grid).getByText("LAST ACTIVITY")).toBeInTheDocument();
-    for (const label of ["LOSS", "GPU", "VRAM"]) {
+    expect(within(grid).getByText("Last activity")).toBeInTheDocument();
+    for (const label of ["Loss", "GPU", "VRAM"]) {
       expect(within(grid).queryByText(label)).not.toBeInTheDocument();
     }
   });
@@ -81,7 +81,7 @@ describe("B3/B4/B5 · phone Session screens", () => {
     const sendInput = vi.spyOn(dataAdapter, "sendInput").mockResolvedValue();
     renderAt("/app/sessions/npm", routes);
     expect(await screen.findByText("Continue? [y/N]", {}, { timeout: 5000 })).toBeInTheDocument();
-    expect(screen.getByText(/WAITING FOR INPUT/)).toBeInTheDocument();
+    expect(screen.getByText("Waiting for input")).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "n" }));
     expect(sendInput).toHaveBeenCalledWith("npm", "n\r");
   });
@@ -91,8 +91,8 @@ describe("B3/B4/B5 · phone Session screens", () => {
     renderAt("/app/sessions/pytest", routes);
     expect(await screen.findByText(/✕ FAILED · RTX-PC/, {}, { timeout: 5000 })).toBeInTheDocument();
     const stats = screen.getByRole("list", { name: "Result" });
-    expect(within(stats).getByText("FAILED")).toBeInTheDocument();
-    expect(within(stats).getByText("PASSED")).toBeInTheDocument();
+    expect(within(stats).getByText("Failed")).toBeInTheDocument();
+    expect(within(stats).getByText("Passed")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "See how it passed last time" })).not.toBeInTheDocument();
   });
 
@@ -118,7 +118,7 @@ describe("B3/B4/B5 · phone Session screens", () => {
     renderAt("/app/sessions/rtx:999", routes);
     expect(await screen.findByText(/RTX-PC · Session missing/, {}, { timeout: 5000 })).toBeInTheDocument();
     // The island picks the back target up from the screen after it renders.
-    expect(await screen.findByRole("button", { name: "Back to Overview" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Back to Sessions" })).toBeInTheDocument();
   });
 
   it("says when a deep link's Machine is offline or no longer enrolled", async () => {
@@ -152,7 +152,7 @@ describe("C1/C2 · phone terminal", () => {
     // inputmode="none" on xterm's textarea is checked in the browser (e2e/mobile.spec.ts):
     // jsdom has no xterm textarea.
     // The keyboard owns the bottom edge: no prompt pill here.
-    expect(screen.queryByRole("button", { name: /^Open the prompt/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Search or type a command/ })).not.toBeInTheDocument();
   });
 
   it("^C on a long job opens the confirmation sheet instead of sending (§5)", async () => {

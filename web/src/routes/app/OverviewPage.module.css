@@ -1,10 +1,10 @@
 .page {
+  composes: enter from "./page/Page.module.css";
   max-width: 1200px;
   padding: 40px 48px 80px;
   display: flex;
   flex-direction: column;
   gap: 48px;
-  animation: tg-page-in 0.25s var(--ease-out);
 }
 
 .header {
@@ -188,6 +188,7 @@
   width: 7px;
   height: 7px;
   flex: none;
+  border-radius: 50%;
 }
 
 .machineHw {

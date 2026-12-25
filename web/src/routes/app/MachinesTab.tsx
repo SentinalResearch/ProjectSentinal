@@ -98,10 +98,10 @@ function RegistryTable({ machines, onChanged }: { machines: RegistryMachine[]; o
   return (
     <div className={styles.tableScroll} role="table" aria-label="Machines">
       <div className={styles.machineHeadRow} role="row">
-        <span role="columnheader">MACHINE</span>
-        <span role="columnheader">ROLE</span>
-        <span role="columnheader">STATUS</span>
-        <span role="columnheader">ADDRESS</span>
+        <span role="columnheader">Machine</span>
+        <span role="columnheader">Role</span>
+        <span role="columnheader">Status</span>
+        <span role="columnheader">Address</span>
         <span role="columnheader" aria-label="Actions" />
       </div>
       {machines.map((machine) => (

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { useTheme } from "../../../context/ThemeContext";
 import { dataAdapter } from "../../../data";
@@ -36,9 +36,9 @@ const GROUP_LABEL: Record<PromptGroup, string> = {
 };
 
 /**
- * The prompt (GLASS_SPEC.md §5): bottom centre, deterministic grammar, the
- * page dimmed behind. It only proposes; the shell performs the chosen action
- * with the same confirmations the rest of the app uses.
+ * Search and commands: the blue pill opened across the page, with a
+ * deterministic grammar. It only proposes; the shell performs the chosen
+ * action with the same confirmations the rest of the app uses.
  */
 export function PromptBar({
   initialText,
@@ -49,7 +49,7 @@ export function PromptBar({
   initialText: string;
   onClose: () => void;
   onChoose: (suggestion: PromptSuggestion, options: { split: boolean }) => void;
-  /** Phones (MOBILE_GLASS_SPEC §3): a bottom sheet typed on the built-in keyboard. */
+  /** Phones: the whole page, typed on the built-in keyboard. */
   sheet?: boolean;
 }) {
   const { machines, terminals } = useLiveData();
@@ -59,6 +59,7 @@ export function PromptBar({
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [found, setFound] = useState<{ query: string; results: SearchResult[] }>();
   const input = useRef<HTMLInputElement>(null);
+  const pill = useRef<HTMLLabelElement>(null);
   const listId = useId();
 
   // Search every Machine once typing settles; a reply for older text is dropped.
@@ -84,6 +85,21 @@ export function PromptBar({
     return () => {
       live = false;
     };
+  }, []);
+
+  // The field starts where the search pill is on the page, at its size.
+  useLayoutEffect(() => {
+    const to = pill.current;
+    const from = document.querySelector("[data-search-pill]");
+    if (!to || !from) return;
+    delete to.dataset.grow; // Measured at rest, also when React runs this twice.
+    const start = from.getBoundingClientRect();
+    const end = to.getBoundingClientRect();
+    to.style.setProperty("--from-width", `${start.width}px`);
+    to.style.setProperty("--from-height", `${start.height}px`);
+    to.style.setProperty("--from-x", `${start.left - end.left}px`);
+    to.style.setProperty("--from-y", `${start.top - end.top}px`);
+    to.dataset.grow = "";
   }, []);
 
   useEffect(() => {
@@ -164,14 +180,14 @@ export function PromptBar({
   const optionId = (index: number) => `${listId}-option-${index}`;
 
   return (
-    <div className={styles.layer} role="presentation" data-sheet={sheet || undefined}>
+    <div className={styles.layer} role="presentation" data-prompt data-sheet={sheet || undefined}>
       <div className={styles.scrim} aria-hidden="true" onMouseDown={onClose} />
       <div className={styles.dock} role="dialog" aria-modal="true" aria-label="Prompt">
         {suggestions.length > 0 && (
           <div className={styles.panel}>
             <div id={listId} role="listbox" aria-label="Suggestions" className={styles.list}>
               {groups.map(({ group, items }) => (
-                <div key={group} role="group" aria-labelledby={`${listId}-${group}`}>
+                <div key={group} className={styles.group} role="group" aria-labelledby={`${listId}-${group}`}>
                   <div id={`${listId}-${group}`} className={styles.groupLabel} role="presentation">
                     {GROUP_LABEL[group]}
                   </div>
@@ -215,9 +231,9 @@ export function PromptBar({
             )}
           </div>
         )}
-        <label className={styles.inputPill}>
+        <label ref={pill} className={styles.inputPill}>
           <span className={styles.caret} aria-hidden="true">
-            ❯
+            /
           </span>
           <span className={styles.field}>
             <input

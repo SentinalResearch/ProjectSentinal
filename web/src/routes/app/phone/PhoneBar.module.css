@@ -1,0 +1,102 @@
+.bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 42;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 12px 24px calc(var(--safe-bottom) + 16px);
+  background: var(--bg-app);
+}
+
+.word {
+  flex: none;
+  min-width: 44px;
+  min-height: 52px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.word:last-child:not(:first-child) {
+  text-align: right;
+}
+
+.search {
+  flex: 1;
+  min-width: 0;
+  height: 52px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 15px;
+  text-align: left;
+}
+
+.bar button:focus-visible {
+  outline: 2px solid var(--accent-fg);
+  outline-offset: 3px;
+}
+
+/* The menu: the whole page, words as big as they fit, near the thumb. */
+.menu {
+  position: fixed;
+  inset: 0;
+  z-index: 41;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: calc(var(--safe-top) + 24px) 24px calc(var(--safe-bottom) + 96px);
+  background: var(--bg-app);
+}
+
+/* An auto margin, not flex-end: the top stays reachable when it scrolls. */
+.places {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.place {
+  padding: 2px 0;
+  color: var(--text-2);
+  font-size: clamp(36px, min(16vw, 8.4vh), 64px);
+  line-height: 1.08;
+  letter-spacing: -0.06em;
+  text-decoration: none;
+}
+
+.place[aria-current="page"] {
+  color: var(--text-1);
+  font-weight: 800;
+}
+
+.place[aria-current="page"]::after {
+  content: "";
+  display: inline-block;
+  width: 0.19em;
+  height: 0.19em;
+  margin-left: 0.05em;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.place:focus-visible {
+  outline: 2px solid var(--accent-fg);
+  outline-offset: 2px;
+}
+
+.theme {
+  padding-top: 24px;
+}

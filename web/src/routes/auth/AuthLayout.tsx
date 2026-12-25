@@ -1,66 +1,49 @@
 import type { ReactNode } from "react";
 
-import { DotField, type DotSignal } from "../../components/DotField";
-import { useAuth } from "../../context/AuthContext";
-import { useSequentialTyping } from "../../hooks/useTypedText";
-import { AuthIsland, type IslandTone } from "./AuthIsland";
+import { SentinalMark } from "../../components/SentinalMark";
+import { ThemeChoice } from "../../components/ThemeSwitch";
 import styles from "./AuthLayout.module.css";
-import { AUTH_COPY, type AuthMode } from "./copy";
+import { AuthMark, dotFor, type AuthMarkProps } from "./AuthMark";
+import { AUTH_COPY, serverHost } from "./copy";
 
-export interface AuthLayoutProps {
-  mode: AuthMode;
-  mark: ReactNode;
-  /** What the live island says about this screen, e.g. "Signed out" or "Locked · 04:52". */
-  island: { tone: IslandTone; status: ReactNode };
-  /** Small print under the right column; omitted when the screen has none. */
+export interface AuthLayoutProps extends AuthMarkProps {
+  /** Small print at the bottom; omitted when the page has none. */
   foot?: string;
-  children: ReactNode;
-  /** True while the success (grow) mark animation plays, so the ×140 scale can't cause scrollbar jank. */
-  hideOverflow?: boolean;
-  /** What the background dots show: checking, a wrong attempt, success. */
-  signal?: DotSignal;
+  children?: ReactNode;
 }
 
 /**
- * The startup and sign-in frame: flat ground, the mark and a typed headline on
- * the left, the form or checks on the right, and the live island on top.
+ * The frame of every page before sign-in: a big title and what to do on the
+ * left, the mark on the right showing how it is going. On a phone the mark sits
+ * above the title. Nothing about Machines or Sessions is shown here.
  */
-export function AuthLayout({ mode, mark, island, foot, children, hideOverflow = false, signal = "idle" }: AuthLayoutProps) {
-  const { latencyMs, reachable } = useAuth();
+export function AuthLayout({ mode, busy = false, ok = false, shaking = false, foot, children }: AuthLayoutProps) {
   const copy = AUTH_COPY[mode];
-  // No resetKey: the hook already restarts when the copy text itself changes,
-  // and login/wrong share identical copy so a wrong attempt doesn't re-trigger typing.
-  const { revealed, done } = useSequentialTyping([copy.overline.toLowerCase(), copy.title], 45);
-  const [overTyped, titleTyped] = revealed;
+  const dot = busy || ok ? "var(--accent)" : dotFor(mode);
 
   return (
-    <div className={styles.root} style={{ overflowY: hideOverflow ? "hidden" : "auto" }}>
-      <DotField signal={signal} />
-      <AuthIsland tone={island.tone} status={island.status} latencyMs={reachable ? latencyMs : null} />
+    <div className={styles.root}>
+      <header className={styles.head}>
+        <span className={styles.logo}>
+          <SentinalMark size={26} accent={dot} />
+        </span>
+        <ThemeChoice />
+      </header>
       <main className={styles.main}>
-        <div className={styles.frame}>
-          <div className={styles.left}>
-            <div className={styles.markSlot} data-dots-origin>
-              {mark}
-            </div>
-            <div className={styles.copy}>
-              <span className={styles.overline} style={{ color: copy.overlineColor }}>
-                {"> "}
-                {overTyped}
-              </span>
-              <h1 className={styles.title} aria-label={copy.title}>
-                {titleTyped}
-                <span className={`${styles.cursor} tg-motion`} aria-hidden="true" />
-              </h1>
-              <p className={styles.body} style={{ opacity: done ? 1 : 0 }}>
-                {copy.body}
-              </p>
-            </div>
-          </div>
-          <div className={styles.right}>
-            {children}
-            {foot !== undefined && <span className={styles.foot}>{foot}</span>}
-          </div>
+        <div className={styles.copy}>
+          <h1 className={styles.title}>
+            <span className={styles.heavy}>
+              {copy.heavy}
+              <i className={styles.dot} style={{ background: dot }} aria-hidden="true" />
+            </span>{" "}
+            <span className={styles.light}>{copy.light}</span>
+          </h1>
+          <p className={styles.body} role="status">{copy.body(serverHost())}</p>
+          {children}
+          {foot !== undefined && <p className={styles.foot}>{foot}</p>}
+        </div>
+        <div className={styles.mark} data-ok={ok || undefined}>
+          <AuthMark mode={mode} busy={busy} ok={ok} shaking={shaking} />
         </div>
       </main>
     </div>

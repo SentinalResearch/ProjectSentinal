@@ -234,7 +234,7 @@ Conventions: enums are \texttt{SCREAMING\_\allowbreak{}SNAKE\_\allowbreak{}CASE}
 \textbf{Module} & \textbf{Defines} \\
 \midrule
 \endhead
-\texttt{session.\allowbreak{}rs} & \texttt{Session}, \texttt{SessionState}, \texttt{SessionOrigin}, \texttt{CaptureLevel}, Session creation and continuation. \\
+\texttt{session.\allowbreak{}rs} & \texttt{Session}, \texttt{SessionState}, \texttt{SessionOrigin}, \texttt{CaptureLevel}, Session creation, resuming and continuation. \\
 \texttt{command.\allowbreak{}rs}, \texttt{command\_\allowbreak{}line.\allowbreak{}rs} & \texttt{Command} (text, cwd, start, finish, exit code); rendering a structured argv as one safe shell input line. \\
 \texttt{event.\allowbreak{}rs} & \texttt{Event} and \texttt{EventKind}, the common language of the system. \\
 \texttt{evidence.\allowbreak{}rs} & Which Events and health claims each capture level can support. \\
@@ -346,7 +346,8 @@ A signal handler shuts them down in order on SIGTERM or SIGINT.
 \texttt{adopt.\allowbreak{}rs}, \texttt{adopted\_\allowbreak{}log.\allowbreak{}rs} & Read-only adoption of an existing process, and tailing its log file. \\
 \texttt{replay.\allowbreak{}rs}, \texttt{log\_\allowbreak{}budget.\allowbreak{}rs} & Bounded replay of saved output; a size cap on one Session's saved log. \\
 \texttt{structured.\allowbreak{}rs} & Command queries, search, completion, output-search toggle, Dismiss. \\
-\texttt{continuation.\allowbreak{}rs} & Continue a finished Session as a new one with \texttt{continued\_\allowbreak{}from} (at most one successor, enforced in SQLite). \\
+\texttt{resume.\allowbreak{}rs} & Start a new shell in a finished Session, which keeps its ID, name and text (\texttt{RESUME\_\allowbreak{}SESSION}). \texttt{saved\_\allowbreak{}output.\allowbreak{}rs} reads and repairs the log; \texttt{recording.\allowbreak{}rs} shuts out the earlier shell. \\
+\texttt{continuation.\allowbreak{}rs} & For older clients: continue a finished Session as a new one with \texttt{continued\_\allowbreak{}from} (at most one successor, enforced in SQLite). \\
 \texttt{local\_\allowbreak{}dispatch.\allowbreak{}rs} & Answers validated requests from the local socket. \\
 \bottomrule
 \end{longtable}
@@ -608,7 +609,6 @@ Coding agents draw their questions as menus and redraw them many times a second.
 
 Escape replies (\texttt{\textasciicircum{}[]11;rgb:...}) and box-drawing rows are never taken as a question, and a yes/no answer is offered only for real yes/no questions, never for a password prompt. Answering sends the option's digit to the Session, audit-logged like any other input.
 
-
 \section{\texorpdfstring{Capture limits}{Capture limits}}
 
 \texttt{EventEngine} is told the Session's capture level and limits its Events and health claims to what that level can support (\texttt{protocol:\allowbreak{}:\allowbreak{}evidence}). A \texttt{PROCESS} Session, for example, has no output, so it can never produce an ErrorDetected Event from text.
@@ -753,22 +753,22 @@ Every screen reads data through one interface, \texttt{DataAdapter} (\texttt{dat
 \textbf{} & \textbf{Glass shell (desktop)} & \textbf{Phone shell} \\
 \midrule
 \endhead
-Top & Live island: page name, one live item, needs-you count & Mobile island; on detail screens it shows back, the title and a screen control; docked flat over the terminal \\
-Bottom & Prompt bar & Prompt pill (hidden on the terminal, where the keyboard owns the edge) \\
-Navigation & Back-history sheets stacked over the dashboard & No tab bar or menu: the prompt does what menus used to \\
-Dashboard & \texttt{GlassDashboard} with Needs you, Machines, feed and sparklines & \texttt{PhoneOverview} with Needs you cards (with Dismiss) and Machine cards \\
+Top & Menu bar: the mark, every place, needs-you count, search, unread count, theme, New session & The mark and the unread count; on detail screens back, the title and a screen control; docked over the terminal \\
+Bottom & Nothing; the prompt opens under the menu bar & Menu, search and New (hidden on the terminal, where the keyboard owns the edge) \\
+Navigation & Back-history sheets stacked over the dashboard & Menu opens every place as a full page \\
+Dashboard & \texttt{SessionsDashboard}: Needs you, Running, Machines, Idle, Done and While you were away & The same component in one column, without the feed \\
 Terminals & Split View with several panes & \texttt{PhoneTerminals} list, then a full-screen \texttt{PhoneTerminal} \\
 \bottomrule
 \end{longtable}
 \end{small}
 
-\section{Places menu}
+\section{Menu}
 
-The page name in the island drops down the main places: Overview, Terminals, Machines, History, Recipes and Settings (\texttt{shell/\allowbreak{}PlacesMenu.\allowbreak{}tsx}, \texttt{navPlaces.\allowbreak{}ts}). It opens on hover on a desktop, on a tap on a phone, and with Enter from the keyboard; it takes no space until it is wanted. Each place shows the prompt word that reaches it, so the menu also teaches the fast path. A rail and a bottom bar were tried and rejected for the space they use.
+The main places are Sessions, Agents, Machines, History, Recipes and Settings (\texttt{shell/\allowbreak{}navPlaces.\allowbreak{}ts}). A desktop shows them as words in the top bar (\texttt{shell/\allowbreak{}TopBar.\allowbreak{}tsx}); a phone shows them as a full page behind Menu in the bottom bar (\texttt{phone/\allowbreak{}PhoneBar.\allowbreak{}tsx}, \texttt{phone/\allowbreak{}PhoneMenu.\allowbreak{}tsx}). Split view opens from Running on the Sessions page or with \texttt{go split}.
 
 \section{\texorpdfstring{Routes}{Routes}}
 
-Public: \texttt{/\allowbreak{}} (landing), \texttt{/\allowbreak{}login}, \texttt{/\allowbreak{}setup}. Behind login, under \texttt{/\allowbreak{}app/\allowbreak{}}: \texttt{overview}, \texttt{sessions/\allowbreak{}:\allowbreak{}id}, \texttt{sessions/\allowbreak{}:\allowbreak{}id/\allowbreak{}terminal}, \texttt{split}, \texttt{projects/\allowbreak{}:\allowbreak{}id}, \texttt{history}, \texttt{recipes}, \texttt{recipes/\allowbreak{}:\allowbreak{}id}, \texttt{settings}, \texttt{settings/\allowbreak{}:\allowbreak{}tab}. Unknown paths go to the overview.
+Public: \texttt{/\allowbreak{}} (landing), \texttt{/\allowbreak{}login}, \texttt{/\allowbreak{}setup}. Behind login, under \texttt{/\allowbreak{}app/\allowbreak{}}: \texttt{overview}, \texttt{sessions/\allowbreak{}:\allowbreak{}id}, \texttt{sessions/\allowbreak{}:\allowbreak{}id/\allowbreak{}terminal}, \texttt{split}, \texttt{projects/\allowbreak{}:\allowbreak{}id}, \texttt{agents}, \texttt{machines}, \texttt{history}, \texttt{recipes}, \texttt{recipes/\allowbreak{}:\allowbreak{}id}, \texttt{settings}, \texttt{settings/\allowbreak{}:\allowbreak{}tab}. Unknown paths go to the overview.
 
 \section{\texorpdfstring{The prompt}{The prompt}}
 
@@ -799,11 +799,13 @@ On a phone, the terminal is full screen with Sentinal's own keyboard (\texttt{te
 \midrule
 \endhead
 Overview & Needs you (failed, waiting, stalled), Machines and their Sessions; filtered by Machine it adds the Machine panel with host facts, metric charts, capture sources, processes, and "New terminal on \textbackslash{}\textless{}Machine\textgreater{}". \\
+Machines & \texttt{/\allowbreak{}app/\allowbreak{}machines}: a map of this browser, the control and the Machines linked to it (\texttt{machines/\allowbreak{}NetworkMap.\allowbreak{}tsx}). A ring of dots shows memory in use, each outer dot is an open Session and blue ones need you; a link moves while updates arrive. The chosen Machine opens below with its Sessions, host facts, charts and processes. \\
+Agents & Every agent: its task, steps and time left, and an answer to its question. \\
 Session & State, capture, health, progress and metrics, Events, last output for failures, ``See how it passed last time'', Open terminal and Stop; Hide, Restore and Delete for a finished Session. \\
 Hidden Sessions & \texttt{/\allowbreak{}app/\allowbreak{}sessions/\allowbreak{}hidden}: Sessions hidden from every list, with Restore, Delete and Delete all. \\
 Split View & Several live terminals side by side. \\
 Project & Sessions and Commands under one project root. \\
-History & Commands across Machines with filters. \\
+History & Commands across Machines, grouped by day, with filters. \\
 Recipes & Built-in and user Recipes; run one with parameters on a chosen Machine. \\
 Settings & Account, Machines (add, pair, revoke, update), Notifications, Agents, Diagnostics, Simulation. \\
 \bottomrule

@@ -43,7 +43,6 @@
 
 .table td {
   padding: 12px 10px;
-  border-bottom: 1px solid var(--line);
   color: var(--text-1);
   vertical-align: middle;
 }
@@ -72,8 +71,7 @@
   margin: 0 0 24px;
   padding: 16px;
   border: 1px solid var(--accent);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  border-radius: var(--radius);
 }
 
 .revealTitle,
@@ -92,7 +90,7 @@
 .command {
   display: block;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--bg-1);
   font-family: var(--font-mono);
   font-size: 13px;

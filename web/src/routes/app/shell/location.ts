@@ -1,15 +1,17 @@
 import { slugifyProject } from "../../../data/format";
 import type { Machine, Session } from "../../../data/types";
 
-/** What the island says about where you are. */
+/** Where you are, for the phone's title and the back links. */
 export type IslandLocation =
   | { kind: "page"; name: string }
   | { kind: "session"; machine: string; title: string; sessionId: string };
 
 const PAGES: Array<[RegExp, string]> = [
-  [/^\/app\/?$/, "Overview"],
-  [/^\/app\/overview\/?$/, "Overview"],
+  [/^\/app\/?$/, "Sessions"],
+  [/^\/app\/overview\/?$/, "Sessions"],
   [/^\/app\/split\/?$/, "Split view"],
+  [/^\/app\/agents\/?$/, "Agents"],
+  [/^\/app\/machines\/?$/, "Machines"],
   [/^\/app\/history\/?$/, "History"],
   [/^\/app\/recipes(\/.*)?$/, "Recipes"],
   [/^\/app\/settings(\/.*)?$/, "Settings"],

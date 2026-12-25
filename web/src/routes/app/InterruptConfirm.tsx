@@ -20,7 +20,7 @@ export function InterruptConfirm({
   return (
     <ConfirmDialog
       open={Boolean(session)}
-      overline={`INTERRUPT · ${machineName.toUpperCase()}`}
+      overline={`Interrupt · ${machineName}`}
       question={`Send Ctrl‑C to ${session?.name ?? ""}?`}
       consequence={session ? confirmConsequence(session, machineName) : ""}
       confirmLabel="Send Ctrl‑C"

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { noteSearchUsed } from "../../../components/LearnTip";
-import { LiveIsland } from "./LiveIsland";
 import { PromptBar } from "./PromptBar";
 import { SheetStage, type BackEntry } from "./SheetStage";
+import { TopBar } from "./TopBar";
 import { typingInto } from "./typing";
 import { usePromptActions } from "./usePromptActions";
 import type { PromptSuggestion } from "./promptGrammar";
@@ -12,20 +12,19 @@ import { ShellContext, type ShellValue } from "./ShellContext";
 import styles from "./GlassShell.module.css";
 
 /**
- * Desktop (≥ 768 px) shell: the Live island on top, the routed page below,
- * and the prompt on demand (GLASS_SPEC.md §4–5). The island's page name drops
- * down the main places for a new user; the prompt is the fast path. ⌘K / Ctrl-K and "/" open
- * the prompt; it only proposes, and this shell performs the chosen action
+ * Desktop (≥ 768 px) shell: the menu bar on top, the routed page below,
+ * and the prompt on demand. The bar's links are for browsing; the prompt is
+ * the fast path. ⌘K / Ctrl-K and "/" open it; it only proposes, and this shell performs the chosen action
  * with the app's usual confirmations.
  */
 export function GlassShell() {
   const { perform, dialogs } = usePromptActions();
   const [prompt, setPrompt] = useState<{ text: string } | null>(null);
-  // A Kill… waiting for its confirmation in the island.
+  // A Kill… waiting for its confirmation under the bar.
   const [interrupting, setInterrupting] = useState<Session | null>(null);
   // Whether that confirm ends the terminal or only sends Ctrl-C.
   const [ending, setEnding] = useState(false);
-  // Pages you can go back to, newest first (shown in the island).
+  // Pages you can go back to, newest first (shown in the bar).
   const [back, setBack] = useState<BackEntry[]>([]);
   const returnFocus = useRef<HTMLElement | null>(null);
 
@@ -76,8 +75,7 @@ export function GlassShell() {
   return (
     <ShellContext.Provider value={value}>
       <div className={styles.shell}>
-        <div className={styles.glow} aria-hidden="true" />
-        <LiveIsland
+        <TopBar
           onOpenPrompt={openPrompt}
           interrupting={interrupting}
           ending={ending}

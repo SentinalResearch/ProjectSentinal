@@ -21,7 +21,7 @@
   left: 50%;
   width: 1px;
   background: var(--line);
-  transition: background 120ms, width 120ms;
+  transition: background var(--quick) var(--ease-out), width var(--quick) var(--ease-out);
 }
 
 .handle:hover::before,
@@ -40,10 +40,10 @@
   position: relative;
   width: 6px;
   height: 40px;
-  border-radius: 3px;
+  border-radius: var(--radius);
   background: var(--line-strong);
   opacity: 0;
-  transition: opacity 120ms;
+  transition: opacity var(--quick) var(--ease-out);
 }
 
 .handle:hover .grip,

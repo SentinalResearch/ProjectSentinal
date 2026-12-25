@@ -38,7 +38,7 @@
   background: var(--term-bg);
   color: var(--term-fg);
   text-decoration: none;
-  box-shadow: inset 0 0 0 1px #262626;
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .terminalCard[data-focused="true"] {
@@ -51,13 +51,12 @@
   gap: 8px;
   min-height: 40px;
   padding: 0 12px;
-  border-bottom: 1px solid #262626;
 }
 
 .cardTitle {
   min-width: 0;
   overflow: hidden;
-  color: #f2f2f0;
+  color: var(--text-1);
   font-size: 15px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -68,7 +67,7 @@
   max-width: 45%;
   margin-left: auto;
   overflow: hidden;
-  color: #8a8a86;
+  color: var(--text-3);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -93,48 +92,59 @@
 
 .search {
   width: 100%;
-  min-height: 48px;
-  padding: 0 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: 0;
-  background: var(--bg-1);
+  min-height: 52px;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid var(--text-1);
+  border-radius: var(--radius);
+  background: transparent;
   color: var(--text-1);
-  font-size: 15px;
+  font-family: var(--font-mono);
+  font-size: 16px;
   -webkit-appearance: none;
 }
 
 .chipRow {
   display: flex;
-  gap: 8px;
+  gap: 20px;
   margin: 0 -20px;
-  padding: 0 20px 2px;
+  padding: 0 20px;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
 .chip {
   flex: none;
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
   background: transparent;
-  color: var(--text-1);
-  font-size: 14px;
-  font-weight: 600;
+  color: var(--text-2);
+  font-size: 15px;
+  font-weight: 500;
   white-space: nowrap;
-}
-
-.chip[aria-pressed="true"] {
-  background: var(--text-1);
-  color: var(--bg-0);
 }
 
 .groupHead {
   margin: 0;
-  padding-bottom: 8px;
-  border-bottom: var(--rule-heavy) solid var(--text-1);
-  font-size: 17px;
-  font-weight: 800;
+  padding: 12px 0 8px;
+  font-size: 26px;
+  line-height: 30px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+
+.groupHead::after {
+  content: "";
+  display: inline-block;
+  width: 0.19em;
+  height: 0.19em;
+  margin-left: 0.05em;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 .list {
@@ -150,7 +160,6 @@
   align-items: center;
   gap: 12px;
   min-height: 60px;
-  border-bottom: 1px solid var(--line);
 }
 
 .stateSquare {
@@ -201,15 +210,16 @@
   display: flex;
   flex-direction: column;
   min-width: 180px;
-  border: 1px solid var(--line-strong);
-  background: var(--bg-1);
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--bg-0);
+  box-shadow: var(--edge);
 }
 
 .menu > button {
   min-height: 44px;
   padding: 0 14px;
   border: 0;
-  border-bottom: 1px solid var(--line);
   background: transparent;
   color: var(--text-1);
   font-size: 15px;
@@ -235,17 +245,15 @@
 }
 
 .sheetLabel {
-  color: var(--text-3);
-  font-size: 11px;
+  color: var(--text-1);
+  font-size: 16px;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 .wrapChips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 0 20px;
 }
 
 .sheetActions {
@@ -258,8 +266,10 @@
 .primaryButton,
 .outlineButton {
   min-height: 52px;
+  border: 0;
+  border-radius: var(--radius-pill);
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .primaryButton {
@@ -275,8 +285,7 @@
 }
 
 .outlineButton {
-  border: 1px solid var(--line-strong);
-  background: transparent;
+  background: var(--bg-2);
   color: var(--text-1);
 }
 
@@ -288,7 +297,6 @@
   align-items: center;
   gap: 12px;
   min-height: 72px;
-  border-bottom: 1px solid var(--line);
   color: var(--text-1);
   text-decoration: none;
 }
@@ -302,8 +310,10 @@
 }
 
 .recipeName {
-  font-size: 16px;
+  font-size: 24px;
+  line-height: 28px;
   font-weight: 700;
+  letter-spacing: -0.04em;
 }
 
 .chevron {
@@ -318,24 +328,33 @@
 }
 
 .overline {
-  color: var(--text-3);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  color: var(--text-2);
+  font-size: 14px;
 }
 
 .detailTitle {
-  margin: 6px 0 0;
-  font-size: 30px;
-  line-height: 32px;
+  margin: 6px 0 0 -2px;
+  font-size: 44px;
+  line-height: 0.96;
   font-weight: 800;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.06em;
+  overflow-wrap: anywhere;
+}
+
+.detailTitle::after {
+  content: "";
+  display: inline-block;
+  width: 0.19em;
+  height: 0.19em;
+  margin-left: 0.05em;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 .params {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 24px;
 }
 
 .param {
@@ -345,18 +364,20 @@
 }
 
 .paramKey {
-  font-size: 13px;
-  font-weight: 700;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .paramInput {
   min-height: 48px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: 0;
-  background: var(--bg-1);
-  color: var(--text-1);
-  font-size: 15px;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid var(--accent);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--accent-fg);
+  font-size: 18px;
 }
 
 .paramHint {
@@ -376,29 +397,24 @@
 }
 
 .segmented {
-  display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-  margin-top: 8px;
-  border: 1px solid var(--line-strong);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
 }
 
 .segment {
-  min-height: 48px;
-  padding: 0 6px;
-  overflow: hidden;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0;
   border: 0;
   background: transparent;
-  color: var(--text-1);
-  font-size: 14px;
-  font-weight: 700;
-  text-overflow: ellipsis;
+  color: var(--text-2);
+  font-size: 15px;
+  font-weight: 500;
   white-space: nowrap;
-}
-
-.segment[aria-checked="true"] {
-  background: var(--text-1);
-  color: var(--bg-0);
 }
 
 .segment:disabled {
@@ -424,33 +440,46 @@
   bottom: 0;
   margin-top: auto;
   padding: 12px 20px calc(12px + var(--safe-bottom));
-  border-top: 1px solid var(--line);
   background: var(--bg-0);
 }
 
-.chip:active,
 .primaryButton:active,
 .outlineButton:active,
 .moreButton:active {
   background: var(--bg-2);
 }
 
-/* Quiet style (UX pass): round pill chips, thin rules, line icons. */
-.chip {
-  border: 0;
-  border-radius: 18px;
-  background: var(--chip);
-  font-weight: 500;
+/* A choice is a word with a dot: blue when it is the one in use. */
+.chip::before {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
 }
 .chip[aria-pressed="true"] {
-  background: var(--text-1);
-  color: var(--bg-0);
-}
-.groupHead {
-  border-bottom-width: 1.5px;
-  font-size: 14px;
+  color: var(--text-1);
   font-weight: 600;
 }
-.search {
-  border-radius: 22px;
+.chip[aria-pressed="true"]::before {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+.segment::before {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+}
+.segment[aria-checked="true"] {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.segment[aria-checked="true"]::before {
+  background: var(--accent);
+  box-shadow: none;
 }

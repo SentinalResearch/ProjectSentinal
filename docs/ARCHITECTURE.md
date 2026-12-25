@@ -139,19 +139,32 @@ intelligence service. Reduced-capture Sessions cannot attach, accept terminal
 input, resize, or be signalled through an adoption API. See
 `CAPTURE_MODES.md` for lifecycle and ingress details.
 
-## Session continuation
+## Resuming a Session
 
-A finished PTY is never revived. `CONTINUE_SESSION` creates a new `UI` / `FULL`
-Session with a new ID, PID, PTY, compressed output log, and audit boundary. Its
-optional `continued_from` field points to the immutable predecessor. SQLite
-enforces at most one direct successor, so continuation histories are linear and
-idempotent under a double-click or concurrent clients.
+A finished FULL Session can take a new shell. `RESUME_SESSION` starts it in the
+same Session: the same ID, name, project, folder, group, Commands, Events and
+output log. The earlier shell's processes, variables and live state (Health,
+training, estimate, exit code) are gone. `Session::resume` is the only way out
+of a finished state; `transition` still refuses it.
 
-The web assembles one bounded history from those persisted Session generations.
-Each generation is replayed into a separate xterm instance so historical ANSI
-state cannot affect another generation. Only the latest live generation can
-receive input or resize requests. Ancestor output remains in its original
-per-Session log and is never copied into a descendant PTY or log.
+- The end of the saved output is drawn again on the new shell's screen, so
+  every client that attaches sees the text above the new prompt. One line in
+  the log and on the screen marks each resume.
+- Modes a cut-off program left set (alternate screen, mouse, paste, hidden
+  cursor) are undone first. A log whose last frame a crash left open is
+  rewritten first, or output after it could not be read.
+- The daemon waits for the earlier shell's exit to be recorded, then closes its
+  `RecordingSlot`: whatever programs it left running still print no longer
+  reaches the log, the screen or the stored Session.
+- A shell that cannot start leaves the Session and its log as they were. A
+  second press returns the live Session.
+
+Before `RESUME_SESSION`, `CONTINUE_SESSION` made a new Session with its own ID,
+PTY and log, whose `continued_from` names its finished predecessor. It stays
+for older clients, and the web falls back to it for a Machine on an older
+Sentinal. SQLite enforces at most one direct successor. The web draws such a
+chain as one terminal, each part's saved output above the next, and resuming
+any part resumes the newest one in place.
 
 ## Control dashboard read model
 

@@ -36,7 +36,7 @@ describe("SessionTopBlock training", () => {
       ...base,
       training: { loss: 0.362, firstLoss: 1.84, bestValLoss: 0.41, learningRate: 0.0002, trend: "IMPROVING" },
     });
-    expect(screen.getByText("LOSS")).toBeInTheDocument();
+    expect(screen.getByText("Loss")).toBeInTheDocument();
     expect(screen.getByText("0.362")).toBeInTheDocument();
     expect(screen.getByText(/from 1\.84/)).toBeInTheDocument();
     expect(screen.getByText(/improving/)).toBeInTheDocument();

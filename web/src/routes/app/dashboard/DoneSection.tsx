@@ -15,7 +15,8 @@ import {
 import type { Session } from "../../../data/types";
 import type { RemovalSupport } from "../../../data/removal";
 import { useSessionRemoval } from "../useSessionRemoval";
-import styles from "./GlassDashboard.module.css";
+import rows from "./DoneSection.module.css";
+import styles from "../page/Page.module.css";
 
 const ORDER: AutoClear[] = ["1h", "1d", "never"];
 
@@ -52,24 +53,24 @@ export function DoneSection({
         <span className={styles.sectionTools}>
           <button
             type="button"
-            className={styles.linkQuiet}
+            className={rows.linkQuiet}
             onClick={() => lifecycle.setAutoClear(next)}
             title="Finished terminals hide themselves; failures wait until you've opened them. Delete is never automatic."
           >
             Auto-clear: {AUTO_CLEAR_LABEL[life.autoClear]}
           </button>
-          <button type="button" className={styles.linkAccent} disabled={removal.busy} onClick={() => void removal.hide(done.map((session) => session.id))}>
+          <button type="button" className={rows.linkAccent} disabled={removal.busy} onClick={() => void removal.hide(done.map((session) => session.id))}>
             Hide all finished
           </button>
         </span>
       </div>
       {removal.error && (
-        <p className={styles.needNote} role="alert">
+        <p className={rows.needNote} role="alert">
           {removal.error}
         </p>
       )}
       {notes.map((note) => (
-        <p key={note} className={styles.needNote} role="status">
+        <p key={note} className={rows.needNote} role="status">
           {note}
         </p>
       ))}
@@ -143,23 +144,23 @@ function DoneRow({
         ? clearsInText(clears, now)
         : null;
   return (
-    <article className={styles.doneRow} aria-labelledby={titleId} onClick={onOpen}>
+    <article className={rows.doneRow} aria-labelledby={titleId} onClick={onOpen}>
       <StateIcon state={session.state} size={20} />
-      <div className={styles.needBody}>
-        <h3 className={styles.needTitle} id={titleId}>
-          <button type="button" className={styles.titleButton} onClick={stop(onOpen)}>
+      <div className={rows.needBody}>
+        <h3 className={rows.needTitle} id={titleId}>
+          <button type="button" className={rows.titleButton} onClick={stop(onOpen)}>
             {session.name}
           </button>
         </h3>
-        <p className={styles.needMeta}>{[where, how, fate].filter((part) => part && part !== "—").join(" · ")}</p>
+        <p className={rows.needMeta}>{[where, how, fate].filter((part) => part && part !== "—").join(" · ")}</p>
       </div>
-      <div className={styles.doneActions}>
-        <button type="button" className={styles.pill} onClick={stop(onOpen)} aria-label={`Open ${session.name}`}>
+      <div className={rows.doneActions}>
+        <button type="button" className={rows.pill} onClick={stop(onOpen)} aria-label={`Open ${session.name}`}>
           Open
         </button>
         <button
           type="button"
-          className={styles.pill}
+          className={rows.pill}
           disabled={busy || !support.hide}
           onClick={stop(onHide)}
           aria-label={support.hide ? `Hide ${session.name}` : `Hide ${session.name}: needs Sentinal 2.11 on its Machine`}
@@ -168,7 +169,7 @@ function DoneRow({
         </button>
         <button
           type="button"
-          className={styles.dangerQuiet}
+          className={rows.dangerQuiet}
           disabled={busy || !support.remove}
           onClick={stop(onDelete)}
           aria-label={`Delete ${session.name}`}

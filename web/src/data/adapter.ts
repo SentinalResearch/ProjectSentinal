@@ -97,7 +97,11 @@ export interface DataAdapter {
   getMachines(): Promise<Machine[]>;
   getSessions(): Promise<Session[]>;
   createSession(options?: CreateSessionOptions): Promise<Session>;
-  continueSession(sessionId: string): Promise<Session>;
+  /**
+   * Start a new shell in a finished Session, which keeps its text. A Machine
+   * on an older Sentinal answers with a new Session continued from it.
+   */
+  resumeSession(sessionId: string): Promise<Session>;
   replayOutput(
     sessionId: string,
     onChunk: (chunk: Uint8Array) => void,

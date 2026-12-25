@@ -71,7 +71,7 @@ export async function writePriorParts(terminal: Terminal, plan: PriorPartsPlan):
       }, { maxBytes });
     } catch (error) {
       const reason = error instanceof Error ? error.message : "unknown error";
-      await flush(terminal, `\r\n\x1b[38;2;138;138;134mSaved output of this part could not be loaded: ${reason}\x1b[0m\r\n`);
+      await flush(terminal, `\r\n\x1b[90mSaved output of this part could not be loaded: ${reason}\x1b[0m\r\n`);
     }
     if (cancelled()) return markers;
     const next = parts[index + 1] ?? latest;

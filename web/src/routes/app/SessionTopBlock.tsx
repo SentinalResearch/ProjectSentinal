@@ -4,6 +4,7 @@ import { extractPort, FINISHED_STATES, formatLearningRate, lossOf, progressCount
 import type { Session } from "../../data/types";
 import { PromptChoices } from "../../components/PromptChoices";
 import { canAnswer, offeredChoices } from "../../data/actions";
+import { DotRow } from "./dashboard/Dots";
 import styles from "./SessionTopBlock.module.css";
 
 const TREND = { IMPROVING: "↓ improving", STABLE: "→ stable", WORSENING: "↑ worsening" } as const;
@@ -88,15 +89,12 @@ export function SessionTopBlock({
               )}
             </span>
           </div>
-          <div className={styles.progressTrack}>
-            <div className={styles.progressFill} style={{ width: `${pct}%` }} />
-            <div className={styles.progressTicks} />
-          </div>
+          <DotRow percent={pct} label={`${pct} percent done`} kind={session.progress.inferred ? "guess" : "measured"} />
         </div>
 
         {loss && (
           <div className={styles.metricCol}>
-            <span className={styles.metricLabel}>LOSS</span>
+            <span className={styles.metricLabel}>Loss</span>
             <span className={styles.metricValue}>{loss.to}</span>
             <span className={styles.metricCaption}>
               {[
@@ -142,8 +140,8 @@ export function SessionTopBlock({
     const { failed, passed, duration, summary } = session.result;
     return (
       <section className={`${styles.panel} ${styles.failed}`}>
-        <span className={styles.panelOverline} style={{ color: "var(--s-failed-fg)" }}>
-          FAILURE SUMMARY
+        <span className={styles.panelOverline} style={{ color: "var(--s-attention-fg)" }}>
+          What failed
         </span>
         <div className={styles.failedNums}>
           <span className={styles.failedBig}>{failed} failed</span>
@@ -173,7 +171,7 @@ export function SessionTopBlock({
       <section className={`${styles.panel} ${styles.waiting}`}>
         <div className={styles.waitingLeft}>
           <span className={styles.panelOverline} style={{ color: "var(--s-waiting-fg)" }}>
-            WAITING FOR INPUT
+            Waiting for input
           </span>
           <span className={styles.waitingPrompt}>{session.prompt}</span>
           <span className={styles.waitingCaption}>

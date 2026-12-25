@@ -6,7 +6,7 @@ import { useIslandBackRegistrar } from "./islandBack";
 export interface BackBarProps {
   parentLabel: string;
   parentPath: string;
-  /** Optional trailing control, e.g. a ⋯ menu button, shown in the island. */
+  /** Optional trailing control, e.g. a ⋯ menu button, shown in the top row. */
   trailing?: ReactNode;
 }
 
@@ -18,7 +18,7 @@ const MIN_TRAVEL_PX = 72;
 const MAX_DRIFT_PX = 48;
 
 /**
- * Declares a detail screen: the phone island shows ‹ back (MOBILE_GLASS_SPEC
+ * Declares a detail screen: the phone's top row shows ‹ back (MOBILE_GLASS_SPEC
  * §1). Back returns to the previous in-app screen, or to the parent after a
  * deep link (a tapped push has no in-app history), so it never leaves the
  * app. A swipe from the left edge does the same. Renders nothing itself.

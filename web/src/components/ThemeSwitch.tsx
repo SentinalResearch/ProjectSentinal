@@ -2,7 +2,7 @@ import { useOptionalTheme, type ThemePreference } from "../context/ThemeContext"
 import styles from "./ThemeSwitch.module.css";
 
 /**
- * One tap between light and dark, for the island. Shows the theme you would
+ * One tap between light and dark, for the top bar. Shows the theme you would
  * switch to (a sun in dark, a moon in light). Renders nothing without a
  * ThemeProvider.
  */
@@ -38,7 +38,7 @@ const CHOICES: Array<{ value: ThemePreference; label: string }> = [
   { value: "system", label: "Auto" },
 ];
 
-/** Light / Dark / Auto as one segmented choice (the island's menu). */
+/** Light / Dark / Auto as rings (top bar, phone menu and Settings). */
 export function ThemeChoice() {
   const theme = useOptionalTheme();
   if (!theme) return null;

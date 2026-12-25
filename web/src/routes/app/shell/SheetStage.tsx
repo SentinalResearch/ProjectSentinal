@@ -16,7 +16,7 @@ function href(frame: PageFrame): string {
   return `${frame.pathname}${frame.search}`;
 }
 
-/** A page you left, as the island's back pill and history list show it. */
+/** A page you left, as the top bar's back link shows it. */
 export interface BackEntry {
   key: string;
   href: string;
@@ -28,7 +28,7 @@ export interface BackEntry {
 /**
  * The routed pages under the glass shell. A page you leave stays mounted —
  * hidden and inert — so going back keeps its scroll position and terminal
- * attachment. Back history takes no page space: the island shows it
+ * attachment. Back history takes no page space: the top bar shows it
  * (`onBackChange`); ⌘[ goes back.
  */
 export function SheetStage({ onBackChange }: { onBackChange?: (entries: BackEntry[]) => void }) {
@@ -64,7 +64,7 @@ export function SheetStage({ onBackChange }: { onBackChange?: (entries: BackEntr
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [stack.sheets, navigate]);
 
-  // Tell the island what you can go back to, newest first.
+  // Tell the top bar what you can go back to, newest first.
   const entries: BackEntry[] = stack.sheets.map((sheet) => {
     const where = islandLocation(sheet.pathname, sheet.search, machines, sessions);
     return {

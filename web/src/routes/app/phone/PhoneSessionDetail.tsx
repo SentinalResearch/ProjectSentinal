@@ -5,6 +5,7 @@ import { lifecycle } from "../../../data/lifecycle";
 import { SummaryLine } from "../SummaryLine";
 import { Suggestions } from "../Suggestions";
 import { SessionRemoveActions } from "../SessionRemoveActions";
+import { DotRow } from "../dashboard/Dots";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
@@ -58,7 +59,7 @@ function MissingSession({ id, machines }: { id: string; machines: Machine[] }) {
   const status = machine && machine.status !== "ONLINE" ? `Machine ${machine.status.toLowerCase()}` : "Session missing";
   return (
     <>
-      <BackBar parentLabel="Overview" parentPath="/app/overview" />
+      <BackBar parentLabel="Sessions" parentPath="/app/overview" />
       <div className={shell.page}>
         <h1 className={styles.detailTitle}>Session {sessionNumber}</h1>
         <p>{machine ? `${machine.name} · ${status}` : `Machine ${machineId ?? "unknown"} is not enrolled or is no longer available.`}</p>
@@ -113,7 +114,7 @@ function SessionScreen({ session, machineName }: { session: Session; machineName
 
   return (
     <div className={styles.detail}>
-      <BackBar parentLabel="Overview" parentPath="/app/overview" />
+      <BackBar parentLabel="Sessions" parentPath="/app/overview" />
       {failed && <FailureBand session={session} machineName={machineName} />}
       <div className={shell.page}>
         <header className={styles.detailHeader}>
@@ -185,17 +186,16 @@ function SessionScreen({ session, machineName }: { session: Session; machineName
 
         {session.health?.evidence && session.health.evidence.length > 0 && (
           <section aria-label="Health evidence" className={styles.evidence}>
-            <span className={styles.overline}>HEALTH · EVIDENCE</span>
+            <span className={styles.overline}>Health evidence</span>
             <p>{session.health.evidence.slice(-4).join(" · ")}</p>
           </section>
         )}
         <EventsList events={session.events ?? []} />
       </div>
 
-
       <ConfirmDialog
         open={endOpen}
-        overline={`END · ${machineName.toUpperCase()}`}
+        overline={`End · ${machineName}`}
         question={`End ${session.name}?`}
         consequence="Sends Ctrl-C, then closes the terminal if it is still open. Its output is kept and it moves to Done."
         confirmLabel="End"
@@ -232,14 +232,14 @@ function ProgressAndMetrics({ session }: { session: Session }) {
   // A cell with nothing to show is left out, as on desktop: an agent or a
   // web server has no loss and no GPU (Q13).
   const cells = [
-    loss && { label: "LOSS", value: String(loss.to), foot: loss.from !== undefined ? `from ${loss.from}` : "" },
+    loss && { label: "Loss", value: String(loss.to), foot: loss.from !== undefined ? `from ${loss.from}` : "" },
     metrics?.gpuPct !== undefined && { label: "GPU", value: `${metrics.gpuPct} %`, foot: "" },
     metrics?.vramGB !== undefined && {
       label: "VRAM",
       value: `${metrics.vramGB}${metrics.vramTotalGB ? ` / ${metrics.vramTotalGB}` : ""} GB`,
       foot: "",
     },
-    { label: "LAST ACTIVITY", value: ago(session.updatedAt), foot: "" },
+    { label: "Last activity", value: ago(session.updatedAt), foot: "" },
   ].filter((cell) => !!cell);
   return (
     <>
@@ -256,9 +256,7 @@ function ProgressAndMetrics({ session }: { session: Session }) {
             </span>
           )}
           {progress.inferred && <span className={styles.guessNote}>Sentinal thinks · read off the screen</span>}
-          <div className={styles.track}>
-            <div className={styles.fill} style={{ width: `${percent}%` }} />
-          </div>
+          <DotRow percent={percent} label={`${percent} percent done`} kind={progress.inferred ? "guess" : "measured"} />
         </section>
       )}
       <ul className={styles.metricGrid} aria-label="Metrics">
@@ -277,9 +275,9 @@ function ProgressAndMetrics({ session }: { session: Session }) {
 function WaitingPanel({ session, canAnswer }: { session: Session; canAnswer: boolean }) {
   return (
     <section aria-label="Waiting for input" className={styles.waiting}>
-      <span className={styles.waitingOverline}>? WAITING FOR INPUT</span>
+      <span className={styles.waitingOverline}>Waiting for input</span>
       <div className={styles.promptBlock}>
-        <span className={styles.overline}>PROMPT</span>
+        <span className={styles.overline}>Prompt</span>
         <span className={`${styles.bigPrompt} mono`}>{session.prompt}</span>
       </div>
       {canAnswer ? (
@@ -334,22 +332,22 @@ function FailureDetail({ session }: { session: Session }) {
       {result && (
         <ul className={styles.statGrid} aria-label="Result">
           <li className={styles.metricCell}>
-            <span className={styles.overline}>FAILED</span>
+            <span className={styles.overline}>Failed</span>
             <span className={styles.metricValue}>{result.failed}</span>
           </li>
           <li className={styles.metricCell}>
-            <span className={styles.overline}>PASSED</span>
+            <span className={styles.overline}>Passed</span>
             <span className={styles.metricValue}>{result.passed}</span>
           </li>
           <li className={styles.metricCell}>
-            <span className={styles.overline}>TIME</span>
+            <span className={styles.overline}>Time</span>
             <span className={styles.metricValue}>{result.duration}</span>
           </li>
         </ul>
       )}
       {capture === "FULL" && (
         <section aria-label="Last output" className={styles.lastOutput}>
-          <span className={styles.overline}>LAST OUTPUT</span>
+          <span className={styles.overline}>Last output</span>
           <TerminalPane sessionId={session.id} session={session} height={180} showKeyBar={false} forceReadOnly />
         </section>
       )}

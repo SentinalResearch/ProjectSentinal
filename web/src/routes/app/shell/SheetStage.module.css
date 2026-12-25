@@ -4,15 +4,15 @@
   overflow: hidden;
 }
 
-/* Every page has its own scroll container and clears the island itself. */
+/* Every page has its own scroll container, under the top bar. */
 .frame {
   position: absolute;
-  top: 0;
+  top: var(--bar-height);
   bottom: 0;
   left: 0;
   right: 0;
   overflow: auto;
-  padding-top: var(--shell-top);
+  scrollbar-color: var(--dot) transparent;
   visibility: hidden;
 }
 
@@ -21,8 +21,7 @@
   z-index: 10;
 }
 
-/* A page that draws its own top spacing (the Session page) opts out. */
+/* A page whose parts scroll by themselves (the Session page). */
 .frame:has([data-full-bleed]) {
-  padding-top: 0;
   overflow: hidden;
 }

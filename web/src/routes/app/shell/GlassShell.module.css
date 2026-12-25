@@ -6,15 +6,7 @@
   color: var(--text-1);
 }
 
-/* At most two very soft glows per screen (§3); this is the shell's one. */
-.glow {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(900px 520px at 12% -8%, var(--glow-accent), transparent 70%);
-}
-
-/* Page frames (SheetStage) scroll themselves and clear the island. */
+/* Page frames (SheetStage) scroll themselves, under the top bar. */
 .main {
   position: relative;
   height: 100%;

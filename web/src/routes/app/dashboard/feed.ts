@@ -48,11 +48,11 @@ function line(session: Session, machine: Machine | undefined, event: SessionEven
     case "ERROR_DETECTED":
     case "COMMAND_FAILED":
     case "FAILED":
-      return { ...base, square: "var(--s-failed)", headline: `${session.name} failed`, detail };
+      return { ...base, square: "var(--s-attention)", headline: `${session.name} failed`, detail };
     case "COMMAND_FINISHED":
       return /^exit 0\b/.test(detail)
         ? { ...base, square: "var(--s-completed)", headline: `${session.name} finished`, detail }
-        : { ...base, square: "var(--s-failed)", headline: `${session.name} failed`, detail };
+        : { ...base, square: "var(--s-attention)", headline: `${session.name} failed`, detail };
     case "COMMAND_INTERRUPTED":
     case "INTERRUPTED":
       return { ...base, square: "var(--s-interrupted)", headline: `${session.name} interrupted`, detail };

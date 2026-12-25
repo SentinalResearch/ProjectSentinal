@@ -1,54 +1,21 @@
-.page {
-  height: 100%;
-  min-height: 560px;
-  display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
-}
 
-.aside {
-  border-right: 1px solid var(--line);
-  padding: 40px 0 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.asideTitle {
-  margin: 0 24px 16px;
-  font-size: 28px;
-  line-height: 30px;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-}
-
-.asideDivider {
-  height: 2px;
-  background: var(--text-1);
-  margin: 0 24px 8px;
-}
-
-.tabBtn {
-  height: 40px;
-  padding: 0 24px;
-  border: 0;
-  font-size: 14px;
-  text-align: left;
-}
-
-.tabBtn:hover {
-  color: var(--text-1);
-}
 
 .main {
-  overflow: auto;
-  padding: 40px 48px 64px;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 9fr);
+  gap: 48px 32px;
+  align-items: start;
+  padding-top: 64px;
 }
 
-.mainInner {
-  max-width: 960px;
-  display: flex;
-  flex-direction: column;
-  gap: 32px;
+/* A section's name stays at the left; everything in it is beside it. */
+.main > * {
+  grid-column: 2;
+  min-width: 0;
+}
+.main > .tabHeader {
+  grid-column: 1;
+  grid-row: 1 / span 30;
 }
 
 .tabLoading {
@@ -58,36 +25,43 @@
 
 .tabHeader {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  border-bottom: 2px solid var(--text-1);
-  padding-bottom: 16px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 20px;
 }
 
 .tabHeaderText {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 14px;
 }
 
 .tabTitle {
   margin: 0;
-  font-size: 32px;
-  line-height: 34px;
-  font-weight: 800;
-  letter-spacing: -0.03em;
+  font-size: 34px;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: -0.05em;
+}
+
+.tabTitle::after {
+  content: "";
+  display: inline-block;
+  width: 0.19em;
+  height: 0.19em;
+  margin-left: 0.05em;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 .tabSubtitle {
-  font-size: 14px;
+  max-width: 280px;
+  font-size: 15px;
   color: var(--text-2);
 }
 
 .unavailablePanel {
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--accent);
-  padding: 18px 20px;
+  padding: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -110,7 +84,6 @@
 .connectedMachineList {
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--line);
 }
 
 .connectedMachine {
@@ -119,17 +92,17 @@
   align-items: center;
   gap: 20px;
   padding: 16px 0;
-  border-bottom: 1px solid var(--line);
 }
 
 .primaryBtn {
-  height: 40px;
-  padding: 0 18px;
+  min-height: 48px;
+  padding: 0 24px;
   border: 0;
+  border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 14px;
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: 600;
   flex: none;
 }
 
@@ -210,10 +183,8 @@
 }
 
 .overline {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--text-3);
+  font-size: 14px;
+  color: var(--text-2);
 }
 
 /* Machines & tokens table */
@@ -230,11 +201,8 @@
   grid-template-columns: minmax(170px, 1.6fr) 76px minmax(120px, 1fr) 140px 236px;
   gap: 16px;
   padding-bottom: 8px;
-  border-bottom: 1px solid var(--line);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--text-3);
+  font-size: 14px;
+  color: var(--text-2);
 }
 
 .machineRow {
@@ -245,7 +213,6 @@
   align-items: center;
   min-height: 60px;
   padding: 12px 0;
-  border-bottom: 1px solid var(--line);
 }
 
 .machineNameCol {
@@ -256,7 +223,8 @@
 }
 
 .machineName {
-  font-size: 15px;
+  font-size: 18px;
+  letter-spacing: -0.025em;
   font-weight: 700;
   overflow-wrap: anywhere;
 }
@@ -281,8 +249,9 @@
 }
 
 .statusDot {
-  width: 7px;
-  height: 7px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
   flex: none;
 }
 
@@ -309,7 +278,7 @@
 .machineActions {
   display: flex;
   flex-wrap: nowrap;
-  gap: 6px;
+  gap: 20px;
   justify-content: flex-end;
   white-space: nowrap;
 }
@@ -322,8 +291,9 @@
 }
 
 .revokeBtn {
-  height: 30px;
-  padding: 0 10px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
   border: 0;
   background: var(--s-failed);
   color: var(--ink);
@@ -331,24 +301,28 @@
   font-weight: 700;
 }
 
-.keepBtn,
-.rotateBtn {
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
+:is(.keepBtn, .rotateBtn) {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
   background: transparent;
   color: var(--text-1);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
+}
+:is(.keepBtn, .rotateBtn, .revokeEntry, .smallBtn):enabled:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
 }
 
 .revokeEntry {
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
+  min-height: 44px;
+  padding: 0;
+  border: 0;
   background: transparent;
   color: var(--s-failed-fg);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
 }
 
@@ -357,14 +331,11 @@
 .notifHeadRow {
   min-width: 660px;
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) repeat(5, 88px);
+  grid-template-columns: minmax(0, 1.6fr) repeat(6, 78px);
   gap: 8px;
   padding-bottom: 8px;
-  border-bottom: 1px solid var(--line);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--text-3);
+  font-size: 14px;
+  color: var(--text-2);
 }
 
 .notifHeadCell {
@@ -374,11 +345,10 @@
 .notifRow {
   min-width: 660px;
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) repeat(5, 88px);
+  grid-template-columns: minmax(0, 1.6fr) repeat(6, 78px);
   gap: 8px;
   align-items: center;
   min-height: 52px;
-  border-bottom: 1px solid var(--line);
 }
 
 .notifNameCol {
@@ -400,6 +370,7 @@
 .notifMark {
   width: 20px;
   height: 20px;
+  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -415,6 +386,7 @@
 }
 
 .notificationEnableButton {
+  border-radius: var(--radius-pill);
   align-self: flex-start;
   min-width: 260px;
 }
@@ -426,6 +398,7 @@
 }
 
 .previewCard {
+  border-radius: var(--radius);
   background: var(--bg-1);
   padding: 12px 14px;
   display: flex;
@@ -453,8 +426,9 @@
 }
 
 .formLabel {
-  font-size: 15px;
-  font-weight: 800;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
 }
 
 .pwField {
@@ -469,9 +443,10 @@
 }
 
 .pwInput {
-  height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid var(--text-1);
   background: transparent;
   color: var(--text-1);
   font-size: 15px;
@@ -484,13 +459,15 @@
 
 .pwSubmit {
   align-self: flex-start;
-  height: 40px;
-  padding: 0 18px;
-  border: 1.5px solid var(--text-1);
-  background: transparent;
-  color: var(--text-1);
-  font-size: 14px;
-  font-weight: 700;
+  min-height: 48px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 15px;
+  font-weight: 600;
+  flex: none;
 }
 
 .section {
@@ -499,10 +476,10 @@
 }
 
 .sectionHeading {
-  font-size: 15px;
-  font-weight: 800;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
   padding-bottom: 8px;
-  border-bottom: 1px solid var(--line);
 }
 
 .browserRow {
@@ -511,7 +488,6 @@
   gap: 16px;
   align-items: center;
   min-height: 56px;
-  border-bottom: 1px solid var(--line);
 }
 
 .browserCol {
@@ -520,12 +496,12 @@
 }
 
 .smallBtn {
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
+  min-height: 44px;
+  padding: 0;
+  border: 0;
   background: transparent;
   color: var(--text-1);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
 }
 
@@ -544,55 +520,19 @@
   color: var(--text-3);
 }
 
-/* Same fixed-240px-aside issue as Recipes — stack on phone. */
-@media (max-width: 640px) {
-  .page {
-    display: flex;
-    flex-direction: column;
-    height: auto;
-    min-height: 0;
-  }
-
-  .aside {
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-    padding: 20px 0 8px;
-    flex-direction: row;
-    overflow-x: auto;
-    gap: 4px;
-  }
-
-  .asideTitle,
-  .asideDivider {
-    display: none;
-  }
-
-  .tabBtn {
-    height: 44px;
-    padding: 0 16px;
-    white-space: nowrap;
-  }
-
+@media (max-width: 1023px) {
   .main {
-    padding: 24px 16px 48px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+    padding-top: 40px;
   }
-
-  .tabTitle {
-    font-size: 26px;
-    line-height: 28px;
+  .main > *,
+  .main > .tabHeader {
+    grid-column: 1;
+    grid-row: auto;
   }
-
-  .revokeBtn,
-  .keepBtn,
-  .rotateBtn,
-  .revokeEntry {
-    height: 36px;
-  }
-
-  .smallBtn {
-    height: 36px;
-  }
-
+}
+@media (max-width: 640px) {
   .notificationEnableButton {
     width: 100%;
     min-width: 0;
@@ -631,11 +571,4 @@
     grid-column: 1 / -1;
     justify-self: start;
   }
-}
-
-/* Quiet style (UX pass): page titles are thin like the dashboard, not heavy. */
-.asideTitle,
-.tabTitle {
-  font-weight: 300;
-  letter-spacing: -0.02em;
 }

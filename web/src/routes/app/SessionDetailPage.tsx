@@ -131,7 +131,7 @@ function DesktopSessionDetail() {
         </p>
         <p>The notification still points to this exact Machine and will not open a same-numbered Session elsewhere.</p>
         <button type="button" className={styles.breadcrumbMachine} onClick={() => navigate("/app/overview")}>
-          Back to Overview
+          Back to Sessions
         </button>
       </div>
     );
@@ -195,17 +195,17 @@ function DesktopSessionDetail() {
     // no-op rather than inventing one; see QUESTIONS.md.
   }
 
-  async function continueInNewSession(source: Session) {
+  async function resume(source: Session) {
     if (!canContinue || continuing) return;
     setContinuing(true);
     setContinueError(null);
     try {
-      const created = await dataAdapter.continueSession(source.id);
-      setContinuing(false);
-      // Another part of the same terminal: replace, so no stale sheet is left behind.
-      navigate(`/app/sessions/${created.id}`, { replace: true });
+      const resumed = await dataAdapter.resumeSession(source.id);
+      // The same Session, unless its Machine runs an older Sentinal.
+      if (resumed.id !== source.id) navigate(`/app/sessions/${resumed.id}`, { replace: true });
     } catch (error) {
       setContinueError(error instanceof Error ? error.message : "Could not resume the terminal.");
+    } finally {
       setContinuing(false);
     }
   }
@@ -245,7 +245,7 @@ function DesktopSessionDetail() {
             <span className={styles.attachedIndicator}>
               <span
                 className={styles.attachedDot}
-                style={{ background: attached ? "var(--s-running)" : "var(--s-disconnected-fg)" }}
+                style={{ background: attached ? "var(--term-fg)" : "var(--s-disconnected-fg)" }}
               />
               {attached ? "attached" : "connecting…"}
             </span>
@@ -278,7 +278,7 @@ function DesktopSessionDetail() {
 
       {glass && <SplitHandle container={splitRef} split={split} onChange={setSplit} />}
 
-      <section className={styles.details} aria-label="Session details" data-island-anchor>
+      <section className={styles.details} aria-label="Session details">
         <nav className={styles.breadcrumb} aria-label="Breadcrumb">
           <button
             type="button"
@@ -352,7 +352,7 @@ function DesktopSessionDetail() {
                 type="button"
                 className={styles.continueButton}
                 disabled={continuing}
-                onClick={() => void continueInNewSession(latest)}
+                onClick={() => void resume(latest)}
               >
                 {continuing ? "Resuming…" : "Resume terminal"}
               </button>
@@ -412,7 +412,7 @@ function DesktopSessionDetail() {
 
       <ConfirmDialog
         open={endOpen}
-        overline={`END · ${machineName.toUpperCase()}`}
+        overline={`End · ${machineName}`}
         question={`End ${latest.name}?`}
         consequence="Sends Ctrl-C, then closes the terminal if it is still open. Its output is kept and it moves to Done."
         confirmLabel="End"

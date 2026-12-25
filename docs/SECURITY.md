@@ -380,7 +380,15 @@ warning. The web writes these bytes to xterm, not `innerHTML`, and Continue
 uses structured safe metadata to create a new Session without copying output
 or an old Command into a shell.
 
-Continuation is a daemon operation rather than client-side CREATE_SESSION
+Resuming (`RESUME_SESSION`) is a daemon operation on a finished FULL Session
+only. The new shell gets the Session's validated shell and cwd, its own PID,
+PTY, keeper and shell-hook nonce, and no earlier Command or typed input. The
+Session keeps its ID, so its saved output, Commands and input audit records
+stay together. Saved output is drawn on the screen again as display data; it is
+never sent to the shell. The closed earlier shell can no longer change the
+Session, its log or its screen.
+
+`CONTINUE_SESSION` remains for older clients. It is a daemon operation rather than client-side CREATE_SESSION
 metadata. It accepts only a finished FULL source and inherits only its validated
 shell, cwd, Project, stable title, and fixed initial dimensions. The new Session
 has an independent ID, PID, PTY, log, lifecycle, and input-audit boundary.

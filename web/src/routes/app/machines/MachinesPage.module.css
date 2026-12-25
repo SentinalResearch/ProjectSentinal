@@ -1,0 +1,18 @@
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 28px;
+  padding-bottom: 32px;
+}
+.tools a {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.sessions {
+  padding-bottom: 40px;
+}
+.need {
+  color: var(--accent-fg);
+}

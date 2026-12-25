@@ -1,17 +1,17 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
-import { Button } from "../../components/Button";
 import { Input } from "../../components/Input";
 import { MockBadge } from "../../components/MockBadge";
-import { dataAdapter, isMockData } from "../../data";
+import { dataAdapter } from "../../data";
 import { useLiveData } from "../../data/LiveDataContext";
-import { escapeTemplateLiteral, previewTemplate } from "../../data/recipeTemplate";
+import { escapeTemplateLiteral, previewTemplate, templateParts } from "../../data/recipeTemplate";
 import type { Recipe } from "../../data/types";
 import { useIsPhone } from "../../hooks/useViewport";
 import { PhoneRecipes, PhoneRunRecipe } from "./phone/PhoneRecipes";
 import { portWarnings, validateParam } from "./recipeRules";
-import { machineSummary } from "../../data/format";
+import { Page, PageHeading } from "./page/Page";
+import page from "./page/Page.module.css";
 import styles from "./RecipesPage.module.css";
 
 /** design_handoff_sentinal/design/SentinalRecipes.dc.html */
@@ -56,16 +56,6 @@ function RecipeCatalogView({ id }: { id?: string }) {
     setRunning(false);
   }
 
-  const categories = useMemo(() => {
-    const map = new Map<string, Recipe[]>();
-    for (const r of recipes ?? []) {
-      const list = map.get(r.category) ?? [];
-      list.push(r);
-      map.set(r.category, list);
-    }
-    return Array.from(map.entries());
-  }, [recipes]);
-
   const paramKeys = recipe ? Object.keys(recipe.params) : [];
   const errors: Record<string, string | undefined> = {};
   for (const k of paramKeys) errors[k] = validateParam(k, values[k] ?? "");
@@ -90,158 +80,116 @@ function RecipeCatalogView({ id }: { id?: string }) {
     }
   }
 
-  if (!recipes) {
-    return <div className={styles.loading}>Loading…</div>;
-  }
+  if (!recipes) return <Page><PageHeading heavy="Recipes" /></Page>;
+
+  const parts = recipe ? templateParts(recipe.template) : [];
+  const placed = new Set(parts.map((part) => part.key));
+  const field = (key: string) => (
+    <input
+      value={values[key] ?? ""}
+      onChange={(e) => setValues((v) => ({ ...v, [key]: e.target.value }))}
+      aria-label={key}
+      aria-invalid={errors[key] ? true : undefined}
+      aria-describedby={errors[key] || warnings[key] ? `recipe-note-${key}` : undefined}
+      inputMode={/port|context|len/i.test(key) ? "numeric" : "text"}
+      spellCheck={false}
+      autoCapitalize="off"
+      className={`${styles.value} mono`}
+      style={{ width: `${Math.max(4, (values[key] ?? "").length + 1)}ch` }}
+    />
+  );
+  const changed = paramKeys.some((key) => values[key] !== recipe?.params[key]);
+  const allowed = machines.filter((m) => recipe && (recipe.machineIds ?? [recipe.machine]).includes(m.id));
 
   return (
-    <div className={styles.page}>
-      <aside className={styles.aside}>
-        <div className={styles.asideHead}>
-          <h1 className={styles.title}>Recipes</h1>
-          <span className={styles.count}>{recipes.length}</span>
+    <Page>
+      <PageHeading heavy="Recipes" light={`${recipes.length} saved`} />
+      <div className={styles.columns}>
+        <div className={styles.list} role="group" aria-label="Saved recipes">
+          {recipes.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              className={styles.recipe}
+              aria-pressed={recipe?.id === r.id}
+              // API ids are `<machine>/<recipe>`; keep them one path segment.
+              onClick={() => navigate(`/app/recipes/${encodeURIComponent(r.id)}`)}
+            >
+              <span className={styles.recipeName}>{r.name}</span>{" "}
+              <span className={styles.recipeMeta}>
+                {machines.find((m) => m.id === r.machine)?.name ?? r.machine}, {r.category.toLowerCase()}
+              </span>
+            </button>
+          ))}
+          <p className={styles.hint}>To add one, open History and save a command that worked.</p>
         </div>
-        {categories.map(([category, items]) => (
-          <div key={category}>
-            <div className={styles.categoryLabel}>{category.toUpperCase()}</div>
-            {items.map((r) => {
-              const active = recipe?.id === r.id;
-              const machine = machines.find((m) => m.id === r.machine);
-              return (
+
+        {recipe ? (
+          <form onSubmit={handleRun} className={styles.run}>
+            <h2 className={styles.recipeTitle}>{recipe.name}</h2>
+            <div className={`${styles.command} mono`} role="group" aria-label="Command">
+              {parts.map((part, index) =>
+                // The first place a parameter appears edits it; later ones follow.
+                part.key && parts.findIndex((other) => other.key === part.key) === index ? (
+                  <Fragment key={index}>{field(part.key)}</Fragment>
+                ) : (
+                  <span key={index}>{part.key ? values[part.key] : part.text}</span>
+                ),
+              )}
+            </div>
+            {paramKeys.filter((key) => !placed.has(key)).map((key) => (
+              <label key={key} className={styles.extra}>
+                <span className="mono">{key}</span>
+                {field(key)}
+              </label>
+            ))}
+            {paramKeys.length > 0 && <p className={styles.hint}>Change the blue parts.</p>}
+            {paramKeys.map((key) =>
+              errors[key] || warnings[key] ? (
+                <p key={key} id={`recipe-note-${key}`} className={errors[key] ? styles.paramError : styles.paramWarning}>
+                  {errors[key] ?? warnings[key]}
+                </p>
+              ) : null,
+            )}
+
+            <div className={styles.targets} role="group" aria-label="Run on">
+              {allowed.map((m) => (
                 <button
-                  key={r.id}
+                  key={m.id}
                   type="button"
-                  className={styles.recipeItem}
-                  style={{
-                    background: active ? "var(--bg-1)" : "transparent",
-                    boxShadow: active ? "inset 2px 0 0 var(--accent)" : "none",
-                  }}
-                  // API ids are `<machine>/<recipe>`; keep them one path segment.
-                  onClick={() => navigate(`/app/recipes/${encodeURIComponent(r.id)}`)}
+                  className={page.tool}
+                  aria-pressed={machineId === m.id}
+                  disabled={m.status !== "ONLINE"}
+                  onClick={() => setMachineId(m.id)}
                 >
-                  <span className={styles.recipeName}>{r.name}</span>
-                  <span className={styles.recipeMeta}>
-                    {machine?.name ?? r.machine} · {Object.keys(r.params).length} parameters
-                  </span>
+                  {m.name}
+                  {m.status !== "ONLINE" && <span className={page.count}>offline</span>}
                 </button>
-              );
-            })}
-          </div>
-        ))}
-        <div className={styles.spacer} />
-        <div className={styles.newRecipeWrap}>
-          <button type="button" className={styles.newRecipe} disabled title="Recipe editor isn't built yet">
-            + New recipe
-          </button>
-        </div>
-      </aside>
+              ))}
+            </div>
 
-      {recipe ? (
-        <section className={styles.form}>
-          <div className={styles.formInner}>
-            <header className={styles.formHeader}>
-              <div className={styles.overlineRow}>
-                <span className={styles.overline}>RUN RECIPE</span>
-                  {isMockData && <MockBadge />}
-              </div>
-              <h2 className={styles.recipeTitle}>{recipe.name}</h2>
-              <span className={`${styles.template} mono`}>{recipe.template}</span>
-            </header>
+            <p className={`${styles.preview} mono`}>
+              {targetMachine?.name ?? machineId} $ {preview}
+            </p>
 
-            <form onSubmit={handleRun} className={styles.formBody}>
-              <div className={styles.section}>
-                <span className={styles.sectionLabel}>Parameters</span>
-                {paramKeys.map((key) => {
-                  const isDefault = values[key] === recipe.params[key];
-                  return (
-                    <label key={key} className={styles.paramRow}>
-                      <span className={styles.paramKeyCol}>
-                        <span className={`${styles.paramKey} mono`}>{key}</span>
-                        <span className={styles.paramDefault}>default {recipe.params[key]}</span>
-                      </span>
-                      <span className={styles.paramInputCol}>
-                        <input
-                          value={values[key] ?? ""}
-                          onChange={(e) => setValues((v) => ({ ...v, [key]: e.target.value }))}
-                          inputMode={key.toLowerCase().includes("model") ? "text" : "numeric"}
-                          spellCheck={false}
-                          className={`${styles.paramInput} mono`}
-                          style={{ borderColor: errors[key] ? "var(--s-failed-fg)" : "var(--line-strong)" }}
-                        />
-                        {errors[key] && <span className={styles.paramError}>{errors[key]}</span>}
-                        {!errors[key] && warnings[key] && <span className={styles.paramWarning}>{warnings[key]}</span>}
-                      </span>
-                      <button
-                        type="button"
-                        className={styles.resetBtn}
-                        disabled={isDefault}
-                        aria-hidden={isDefault || undefined}
-                        tabIndex={isDefault ? -1 : undefined}
-                        style={{ visibility: isDefault ? "hidden" : "visible", color: "var(--accent-fg)" }}
-                        onClick={() => setValues((v) => ({ ...v, [key]: recipe.params[key] }))}
-                      >
-                        Reset
-                      </button>
-                    </label>
-                  );
-                })}
-              </div>
-
-              <div className={styles.section}>
-                <span className={styles.sectionLabel}>Target machine</span>
-                <div className={styles.machineGrid}>
-                  {machines.filter((m) => (recipe.machineIds ?? [recipe.machine]).includes(m.id)).map((m) => {
-                    const selected = machineId === m.id;
-                    const offline = m.status === "OFFLINE";
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        disabled={offline}
-                        onClick={() => setMachineId(m.id)}
-                        className={styles.machineOption}
-                        style={{
-                          background: selected ? "var(--bg-1)" : "var(--bg-0)",
-                          color: offline ? "var(--text-3)" : "var(--text-1)",
-                        }}
-                      >
-                        <span className={styles.machineOptionTop}>
-                          <span
-                            className={styles.radio}
-                            style={{ boxShadow: `inset 0 0 0 1.5px ${selected ? "var(--text-1)" : "var(--line-strong)"}` }}
-                          >
-                            <span className={styles.radioDot} style={{ background: selected ? "var(--text-1)" : "transparent" }} />
-                          </span>
-                          <span className={styles.machineName}>{m.name}</span>
-                        </span>
-                        <span className={styles.machineMeta}>{offline ? `Offline · ${m.lastSeen ?? "—"} ago` : `Online · ${machineSummary(m)}`}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className={styles.previewSection}>
-                <span className={styles.overline}>COMMAND PREVIEW</span>
-                <div className={styles.previewBlock}>
-                  <span className={styles.previewPrompt}>{targetMachine?.name ?? machineId} $ </span>
-                  {preview}
-                </div>
-              </div>
-
-              <div className={styles.runRow}>
-                <Button type="submit" variant="primary" disabled={blocked} loading={running} loadingLabel="Starting…">
-                  {`Run on ${targetMachine?.name ?? "machine"}`}
-                </Button>
-                <span className={styles.runHint}>Starts a new session and opens it.</span>
-              </div>
-            </form>
-          </div>
-        </section>
-      ) : (
-        <section className={styles.empty}>No recipes yet.</section>
-      )}
-    </div>
+            <div className={styles.runRow}>
+              <button type="submit" className={styles.primary} disabled={blocked}>
+                {running ? "Starting…" : `Run on ${targetMachine?.name ?? "machine"}`}
+              </button>
+              {changed && (
+                <button type="button" className={page.action} onClick={() => setValues(recipe.params)}>
+                  Reset values
+                </button>
+              )}
+              <span className={styles.runHint}>Starts a new session and opens it.</span>
+              <MockBadge />
+            </div>
+          </form>
+        ) : (
+          <p className={page.empty}>No recipes yet.</p>
+        )}
+      </div>
+    </Page>
   );
 }
 
@@ -299,52 +247,49 @@ function SaveRecipeForm() {
   }
 
   return (
-    <div className={styles.form}>
-      <div className={styles.formInner}>
-        <header className={styles.formHeader}>
-          <span className={styles.overline}>SAVE AS RECIPE</span>
-          <h1 className={styles.recipeTitle}>Save a successful command</h1>
-          <span>{target?.name ?? machineId}</span>
-        </header>
-        <form onSubmit={save} className={styles.formBody}>
-          <div className={styles.saveFields}>
-            <Input label="Name" value={name} onChange={(event) => setName(event.target.value)} />
-            <Input
-              label="ID"
-              mono
-              value={id}
-              onChange={(event) => setId(event.target.value.toLowerCase())}
-              error={idValid ? undefined : "Use lowercase letters, digits and single hyphens, e.g. train-base."}
-            />
-          </div>
-          <div className={styles.section}>
-            <span className={styles.sectionLabel}>Choose literal values to make parameters</span>
-            {selectable.map(({ part, index }) => (
-              <label key={index} className={styles.paramRow}>
-                <input
-                  type="checkbox"
-                  className={styles.paramCheck}
-                  checked={selected.has(index)}
-                  onChange={() => setSelected((current) => {
-                    const next = new Set(current);
-                    if (next.has(index)) next.delete(index); else next.add(index);
-                    return next;
-                  })}
-                />
-                <code>{part}</code>
-              </label>
-            ))}
-          </div>
-          <div className={styles.previewBlock} data-testid="save-recipe-template">{template}</div>
-          {error && <p className={styles.paramError} role="alert">{error}</p>}
-          {target?.status !== "ONLINE" && (
-            <p className={styles.runHint} role="status">
-              {target ? `${target.name} is offline. Recipes are saved on the Machine, so reconnect it first.` : "This Machine is no longer registered, so the Recipe cannot be saved."}
-            </p>
-          )}
-          <Button type="submit" variant="primary" disabled={!valid || saving} loading={saving}>Save recipe</Button>
-        </form>
-      </div>
-    </div>
+    <Page>
+      <PageHeading heavy="Save a recipe" light={`on ${target?.name ?? machineId}`} compact />
+      <form onSubmit={save} className={styles.saveForm}>
+        <div className={styles.saveFields}>
+          <Input label="Name" value={name} onChange={(event) => setName(event.target.value)} />
+          <Input
+            label="ID"
+            mono
+            value={id}
+            onChange={(event) => setId(event.target.value.toLowerCase())}
+            error={idValid ? undefined : "Use lowercase letters, digits and single hyphens, e.g. train-base."}
+          />
+        </div>
+        <fieldset className={styles.parts}>
+          <legend>Which parts should you be able to change?</legend>
+          {selectable.map(({ part, index }) => (
+            <label key={index} className={styles.part}>
+              <input
+                type="checkbox"
+                checked={selected.has(index)}
+                onChange={() => setSelected((current) => {
+                  const next = new Set(current);
+                  if (next.has(index)) next.delete(index); else next.add(index);
+                  return next;
+                })}
+              />
+              <code>{part}</code>
+            </label>
+          ))}
+        </fieldset>
+        <div className={`${styles.preview} mono`} data-testid="save-recipe-template">{template}</div>
+        {error && <p className={styles.paramError} role="alert">{error}</p>}
+        {target?.status !== "ONLINE" && (
+          <p className={styles.runHint} role="status">
+            {target ? `${target.name} is offline. Recipes are saved on the Machine, so reconnect it first.` : "This Machine is no longer registered, so the Recipe cannot be saved."}
+          </p>
+        )}
+        <div className={styles.runRow}>
+          <button type="submit" className={styles.primary} disabled={!valid || saving}>
+            {saving ? "Saving…" : "Save recipe"}
+          </button>
+        </div>
+      </form>
+    </Page>
   );
 }

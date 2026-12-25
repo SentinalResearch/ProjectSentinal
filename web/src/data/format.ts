@@ -137,9 +137,9 @@ const EVENT_COLORS: Record<string, EventColor> = {
   INPUT_REQUESTED: { square: "var(--s-waiting)", text: "var(--s-waiting-fg)" },
   STALL_SUSPECTED: { square: "var(--s-waiting)", text: "var(--s-waiting-fg)" },
   POSSIBLY_STALLED: { square: "var(--s-waiting)", text: "var(--s-waiting-fg)" },
-  COMMAND_FAILED: { square: "var(--s-failed)", text: "var(--s-failed-fg)" },
-  ERROR: { square: "var(--s-failed)", text: "var(--s-failed-fg)" },
-  ERROR_DETECTED: { square: "var(--s-failed)", text: "var(--s-failed-fg)" },
+  COMMAND_FAILED: { square: "var(--s-attention)", text: "var(--s-attention-fg)" },
+  ERROR: { square: "var(--s-attention)", text: "var(--s-attention-fg)" },
+  ERROR_DETECTED: { square: "var(--s-attention)", text: "var(--s-attention-fg)" },
   COMMAND_INTERRUPTED: { square: "var(--s-interrupted)", text: "var(--s-interrupted-fg)" },
   INTERRUPTED: { square: "var(--s-interrupted)", text: "var(--s-interrupted-fg)" },
 };

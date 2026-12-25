@@ -1,0 +1,155 @@
+/* Rows under Done, and the links beside its heading. */
+.needBody {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.needTitle {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.titleButton {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.needMeta {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.needNote {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-3);
+}
+.titleButton:hover {
+  text-decoration: underline;
+}
+.titleButton:focus-visible {
+  outline: 2px solid var(--accent-fg);
+  outline-offset: 2px;
+}
+
+.pill {
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--bg-2);
+  color: var(--text-1);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.pill:hover {
+  background: var(--line);
+}
+.pill:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.pill:focus-visible {
+  outline: 2px solid var(--accent-fg);
+  outline-offset: 2px;
+}
+
+/* Quiet rows; Open, Hide and Delete show on hover or focus. */
+.linkQuiet,
+.linkAccent {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.linkQuiet {
+  color: var(--text-2);
+}
+.linkQuiet:hover {
+  color: var(--text-1);
+}
+.linkAccent {
+  color: var(--accent-fg);
+  font-weight: 500;
+}
+.linkAccent:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+:is(.linkQuiet, .linkAccent):focus-visible {
+  outline: 2px solid var(--accent-fg);
+  outline-offset: 2px;
+}
+
+.doneRow {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  min-height: 64px;
+  margin: 0 -12px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.doneRow:hover,
+.doneRow:focus-within {
+  background: var(--bg-2);
+}
+
+.doneActions {
+  display: flex;
+  gap: 6px;
+  opacity: 0;
+  transition: opacity var(--quick) var(--ease-out);
+}
+.doneRow:hover .doneActions,
+.doneRow:focus-within .doneActions {
+  opacity: 1;
+}
+@media (hover: none) {
+  .doneActions {
+    opacity: 1;
+  }
+}
+.doneActions .pill {
+  height: 30px;
+  padding: 0 12px;
+}
+
+.dangerQuiet {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--destructive-fg);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.dangerQuiet:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.dangerQuiet:focus-visible {
+  outline: 2px solid var(--accent-fg);
+  outline-offset: 2px;
+}

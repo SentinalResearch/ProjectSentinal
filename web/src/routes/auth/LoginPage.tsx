@@ -2,170 +2,157 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { useAuth } from "../../context/AuthContext";
 import { config } from "../../data/config";
-import { AuthLayout, type AuthLayoutProps } from "./AuthLayout";
-import { AuthMark } from "./AuthMark";
-import styles from "./LoginPage.module.css";
+import { AuthLayout } from "./AuthLayout";
+import styles from "./auth.module.css";
+import { ConnectionChecks } from "./ConnectionChecks";
 import type { AuthMode } from "./copy";
+import { countdownDots, formatClock } from "./countdown";
+import { PasswordField } from "./PasswordField";
 
 function modeFromStatus(status: string): AuthMode {
   if (status === "wrong" || status === "locked" || status === "expired") return status;
   return "login";
 }
 
-function formatClock(ms: number): string {
-  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
-  const mm = String(Math.floor(totalSeconds / 60)).padStart(2, "0");
-  const ss = String(totalSeconds % 60).padStart(2, "0");
-  return `${mm}:${ss}`;
-}
-
-/** What the live island says for each sign-in state. */
-export function islandFor(
-  mode: AuthMode,
-  { reachable, attemptsLeft, clock }: { reachable: boolean; attemptsLeft: number; clock: string | null },
-): AuthLayoutProps["island"] {
-  if (!reachable) return { tone: "off", status: "Unreachable" };
-  if (mode === "locked") return { tone: "failed", status: clock === null ? "Locked" : `Locked · ${clock}` };
-  if (mode === "wrong") return { tone: "failed", status: `${attemptsLeft} ${attemptsLeft === 1 ? "try" : "tries"} left` };
-  if (mode === "expired") return { tone: "waiting", status: "Sign-in expired" };
-  return { tone: "ok", status: "Signed out" };
-}
-
-const FOOT = "Signed-in browsers stay signed in until you sign out or the session expires.";
+const SHAKE_MS = 450;
+const FOOT = "This browser stays signed in until you sign out or the sign-in runs out.";
 
 export function LoginPage() {
-  const { status, attempts, lockUntil, message, reachable, login, clearLock } = useAuth();
+  const { status, attempts, lockUntil, message, reachable, login } = useAuth();
   const mode = modeFromStatus(status);
 
   const [pw, setPw] = useState("");
-  const [show, setShow] = useState(false);
+  const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [ok, setOk] = useState(false);
   const [shaking, setShaking] = useState(false);
-  const prevAttempts = useRef(attempts);
+  const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (mode === "wrong" && attempts !== prevAttempts.current) {
-      setShaking(true);
-      const t = setTimeout(() => setShaking(false), 450);
-      prevAttempts.current = attempts;
-      return () => clearTimeout(t);
-    }
-    prevAttempts.current = attempts;
-  }, [mode, attempts]);
-
-  // Clear the password field whenever the mode changes into a fresh attempt.
-  useEffect(() => {
-    setPw("");
-  }, [mode]);
-
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (status !== "locked") return;
-    const interval = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(interval);
-  }, [status]);
-
-  useEffect(() => {
-    if (status === "locked" && lockUntil !== null && lockUntil - now <= 0) {
-      clearLock();
-    }
-  }, [status, lockUntil, now, clearLock]);
-
-  const locked = status === "locked";
-  const attemptsLeft = Math.max(0, config.loginMaxAttempts - attempts);
-  const lockMinutes = Math.round(config.loginLockMs / 60_000);
-  const island = islandFor(mode, {
-    reachable,
-    attemptsLeft,
-    clock: locked && lockUntil !== null ? formatClock(lockUntil - now) : null,
-  });
+    if (!shaking) return;
+    const timer = setTimeout(() => setShaking(false), SHAKE_MS);
+    return () => clearTimeout(timer);
+  }, [shaking]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (locked || busy || ok || pw.length === 0) return;
+    if (busy || ok) return;
+    input.current?.focus();
+    if (pw.length === 0) return;
     setBusy(true);
     const result = await login(pw);
     setBusy(false);
-    if (result.status === "signedIn") {
-      setOk(true);
-    }
+    setPw("");
+    if (result.status === "signedIn") setOk(true);
+    else setShaking(result.status === "wrong");
   }
 
-  return (
-    <AuthLayout
-      mode={mode}
-      mark={<AuthMark mode={mode} busy={busy} ok={ok} shaking={shaking} />}
-      island={island}
-      foot={FOOT}
-      hideOverflow={ok}
-      signal={ok ? "ok" : busy ? "busy" : shaking ? "error" : "idle"}
-    >
-      <form className={styles.form} onSubmit={handleSubmit}>
-        {mode === "expired" && (
-          <div className={styles.expiredBanner}>
-            <span>Returning to</span>
-            <span>Overview</span>
-          </div>
-        )}
+  if (!reachable) {
+    return (
+      <AuthLayout mode="unreachable">
+        <ConnectionChecks />
+      </AuthLayout>
+    );
+  }
+  if (mode === "locked") {
+    return <AuthLayout mode="locked">{lockUntil !== null && <LockCountdown until={lockUntil} />}</AuthLayout>;
+  }
 
-        <div className={styles.field}>
-          <span className={styles.fieldHead}>
-            <label htmlFor="login-password">Password</label>
-            <button type="button" className={styles.showToggle} onClick={() => setShow((s) => !s)}>
-              {show ? "Hide" : "Show"}
-            </button>
-          </span>
-          <span className={styles.inputWrap}>
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              className={styles.inputIcon}
-              aria-hidden="true"
-            >
-              <rect x="3" y="7" width="10" height="7" />
-              <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
-            </svg>
-            <input
-              id="login-password"
-              type={show ? "text" : "password"}
-              value={pw}
-              onChange={(e) => setPw(e.target.value)}
-              disabled={locked}
-              autoFocus
-              autoComplete="current-password"
-              placeholder={locked ? "Locked" : ""}
-              className={`${styles.passwordInput} ${mode === "wrong" ? styles.error : ""}`}
-            />
-          </span>
-          {mode === "wrong" && (
-            <span className={styles.errorText}>
-              {message ??
-                `Incorrect password. ${attemptsLeft} ${attemptsLeft === 1 ? "attempt" : "attempts"} left before a ${lockMinutes}-minute lock.`}
+  const refused = mode === "wrong" && !busy && !ok;
+  return (
+    <AuthLayout mode={mode} busy={busy} ok={ok} shaking={shaking} foot={FOOT}>
+      <form className={styles.form} onSubmit={handleSubmit}>
+        <PasswordField
+          inputRef={input}
+          id="login-password"
+          label="Password"
+          value={pw}
+          onChange={setPw}
+          shown={shown}
+          autoFocus
+          autoComplete="current-password"
+          readOnly={busy || ok}
+          invalid={refused}
+          describedBy={refused ? "login-error" : undefined}
+        >
+          <button
+            type="button"
+            className={styles.word}
+            aria-label={shown ? "Hide password" : "Show password"}
+            onClick={() => setShown((s) => !s)}
+          >
+            {shown ? "Hide" : "Show"}
+          </button>
+          <button type="submit" className={styles.go} aria-label="Sign in">
+            <span aria-hidden="true">→</span>
+          </button>
+        </PasswordField>
+        <div className={styles.under}>
+          {busy && (
+            <span role="status" className={styles.note}>
+              Checking…
             </span>
           )}
+          {refused && <Refusal id="login-error" attempts={attempts} message={message} />}
         </div>
-
-        {locked && lockUntil !== null && (
-          <div className={styles.lockRow}>
-            <span className={styles.lockLabel}>Try again in</span>
-            <span className={styles.lockClock}>{formatClock(lockUntil - now)}</span>
-          </div>
-        )}
-
-        <button
-          type="submit"
-          disabled={locked || pw.length === 0}
-          className={`${styles.submit} ${busy ? styles.checking : ""}`}
-        >
-          <span>{busy ? "Checking…" : "Sign in"}</span>
-          <span className={styles.enterGlyph}>↵</span>
-        </button>
       </form>
     </AuthLayout>
+  );
+}
+
+/** Why the last try failed. A message means it was not the password: no tries were used. */
+function Refusal({ id, attempts, message }: { id: string; attempts: number; message?: string }) {
+  const left = Math.max(0, config.loginMaxAttempts - attempts);
+  const lockMinutes = Math.round(config.loginLockMs / 60_000);
+  return (
+    <>
+      <span id={id} role="alert" className={styles.error}>
+        {message ?? `Wrong password. ${left === 1 ? `1 try left before a ${lockMinutes}-minute lock.` : `${left} tries left.`}`}
+      </span>
+      {message === undefined && (
+        <span className={styles.tries} aria-hidden="true">
+          {Array.from({ length: config.loginMaxAttempts }, (_, i) => (
+            <i key={i} data-left={i < left || undefined} />
+          ))}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** The time left on a lock, as a clock and as one dot per second; ends the lock at zero. */
+function LockCountdown({ until }: { until: number }) {
+  const { clearLock } = useAuth();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const interval = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const remaining = until - now;
+  useEffect(() => {
+    if (remaining <= 0) clearLock();
+  }, [remaining, clearLock]);
+
+  const dots = countdownDots(remaining, config.loginLockMs);
+  return (
+    <div>
+      <div className={styles.clock} role="timer" aria-label="Time until you can try again">
+        {formatClock(remaining)}
+      </div>
+      <p className={styles.clockNote}>until you can try again</p>
+      <svg
+        className={styles.seconds}
+        viewBox={`0 0 600 ${dots.rows * 10}`}
+        fill="none"
+        strokeWidth="6"
+        strokeLinecap="round"
+        aria-hidden="true"
+      >
+        <path d={dots.gone} stroke="var(--dot)" />
+        <path d={dots.left} stroke="var(--text-1)" />
+        <path d={dots.now} stroke="var(--s-failed)" />
+      </svg>
+    </div>
   );
 }

@@ -11,7 +11,7 @@ import { renderAt } from "./harness";
 
 const routes = [{ path: "overview", element: <OverviewPage /> }];
 
-describe("M1 · phone dashboard (MOBILE_GLASS_SPEC §2)", () => {
+describe("the Sessions page on a phone", () => {
   beforeEach(() => {
     resetSimulation();
     setViewport(390);
@@ -21,60 +21,63 @@ describe("M1 · phone dashboard (MOBILE_GLASS_SPEC §2)", () => {
     vi.restoreAllMocks();
   });
 
-  it("leads with how many need you, a waiting row with y/n, then a list per Machine", async () => {
+  it("leads with how many need you, one open, then what runs and the Machines", async () => {
     renderAt("/app/overview", routes);
-    expect(await screen.findByRole("heading", { name: /^\d+ needs? you\.$/ }, { timeout: 5000 })).toBeInTheDocument();
-    const needs = screen.getByRole("region", { name: "Needs you" });
-    const waiting = within(needs).getByRole("article", { name: "npm install" });
-    expect(within(waiting).getByRole("button", { name: "Answer y to npm install" })).toBeInTheDocument();
-    expect(within(needs).getByRole("link", { name: /pytest/ })).toHaveAttribute("href", "/app/sessions/pytest");
-    const rtx = screen.getByRole("region", { name: "RTX-PC" });
-    expect(within(rtx).getByRole("link", { name: /Qwen Training/ })).toHaveTextContent("68 %");
-    expect(screen.getByRole("region", { name: "MacBook" })).toHaveAttribute("data-offline", "true");
+    expect(await screen.findByRole("heading", { level: 1, name: /^\d+ needs? you \d+ are fine$/ }, { timeout: 5000 })).toBeInTheDocument();
+    const needs = within(screen.getByRole("region", { name: "Needs you" }));
+    await userEvent.setup().click(needs.getByRole("button", { name: /^npm install/ }));
+    expect(needs.getByRole("button", { name: "Answer y to npm install" })).toBeInTheDocument();
+    const running = within(screen.getByRole("region", { name: "Running" }));
+    expect(within(running.getByRole("link", { name: /Qwen Training/ })).getByRole("img", { name: "68 % done" })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Machines" })).getByRole("link", { name: /MacBook/ })).toHaveTextContent(/Offline · last seen/);
   });
 
   it("shows a delayed Machine as online with its last update", async () => {
     const mini = store.machines.find((machine) => machine.id === "mini")!;
     Object.assign(mini, { freshness: "STALE", syncedAt: Date.now() - 14_400 });
     renderAt("/app/overview", routes);
-    const lane = await screen.findByRole("region", { name: "Mac Mini" }, { timeout: 5000 });
-    expect(within(lane).getByText("online · updated 14 s ago")).toBeInTheDocument();
+    const machines = await screen.findByRole("region", { name: "Machines" }, { timeout: 5000 });
+    expect(within(machines).getByText(/^Online · updated 1\d s ago$/)).toBeInTheDocument();
   });
 
-  it("answers a waiting prompt from its card with the key and Enter", async () => {
+  it("answers a waiting prompt with the key and Enter", async () => {
     const send = vi.spyOn(dataAdapter, "sendInput").mockResolvedValue();
     renderAt("/app/overview", routes);
-    await userEvent.setup().click(await screen.findByRole("button", { name: "Answer y to npm install" }, { timeout: 5000 }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /^npm install/ }, { timeout: 5000 }));
+    await user.click(screen.getByRole("button", { name: "Answer y to npm install" }));
     expect(send).toHaveBeenCalledWith("npm", "y\r");
   });
 
   it("offers no y/n on a waiting Session whose capture cannot send input", async () => {
     renderAt("/app/overview", routes);
-    const needs = await screen.findByRole("region", { name: "Needs you" }, { timeout: 5000 });
-    expect(within(needs).getByRole("link", { name: /Tailed fine-tune/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Answer y to Tailed fine-tune/ })).not.toBeInTheDocument();
+    await userEvent.setup().click(await screen.findByRole("button", { name: /^Tailed fine-tune/ }, { timeout: 5000 }));
+    expect(screen.getByRole("article", { name: "Tailed fine-tune" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Answer/ })).not.toBeInTheDocument();
   });
 
-  it("filters to what needs you from the island's count, with a way back to all", async () => {
+  it("filters to what needs you with ?needs=1, with a way back to all", async () => {
     renderAt("/app/overview?needs=1", routes);
     expect(await screen.findByRole("region", { name: "Needs you" }, { timeout: 5000 })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "RTX-PC" })).not.toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole("button", { name: "Show all" }));
-    expect(await screen.findByRole("region", { name: "RTX-PC" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Running" })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("link", { name: "Show all →" }));
+    expect(await screen.findByRole("region", { name: "Running" })).toBeInTheDocument();
   });
 
-  it("narrows to one Machine for `go <machine>`", async () => {
+  it("narrows to one Machine for `go <machine>`, with a way back to all", async () => {
     renderAt("/app/overview?machine=mini", routes);
-    expect(await screen.findByRole("region", { name: "Mac Mini" }, { timeout: 5000 })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "RTX-PC" })).not.toBeInTheDocument();
-    expect(screen.getByText(/^Mac Mini · \d+ sessions? ·/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /^Mac Mini/ }, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.queryByText("Qwen Training")).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("link", { name: "All Machines →" }));
+    expect((await screen.findAllByText("Qwen Training")).length).toBeGreaterThan(0);
   });
 
-  it("dismisses a failed Session from Needs you on the phone too", async () => {
+  it("hides a failed Session from Needs you on the phone too", async () => {
     renderAt("/app/overview", routes);
-    const needs = await screen.findByRole("region", { name: "Needs you" }, { timeout: 5000 });
-    await userEvent.setup().click(within(needs).getByRole("button", { name: "Hide pytest" }));
-    await vi.waitFor(() => expect(within(screen.getByRole("region", { name: "Needs you" })).queryByRole("link", { name: /pytest/ })).toBeNull(), { timeout: 3000 });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /^pytest/ }, { timeout: 5000 }));
+    await user.click(screen.getByRole("button", { name: "Hide pytest" }));
+    await vi.waitFor(() => expect(within(screen.getByRole("region", { name: "Needs you" })).queryByRole("button", { name: /^pytest/ })).toBeNull(), { timeout: 3000 });
   });
 
   it("lists finished terminals under Done with Hide and a Delete that asks first", async () => {

@@ -110,7 +110,7 @@ export function AddMachineDialog({ onClose, onConnected, pollMs = 2000 }: AddMac
     <div className={styles.scrim}>
       <section className={styles.panel} role="dialog" aria-modal="true" aria-label="Add Machine">
         <div className={styles.head}>
-          <span className={styles.overline}>ADD MACHINE</span>
+          <span className={styles.overline}>Add Machine</span>
           <button type="button" className={styles.closeBtn} aria-label="Close" onClick={close}>
             ×
           </button>
@@ -144,7 +144,7 @@ export function AddMachineDialog({ onClose, onConnected, pollMs = 2000 }: AddMac
             <div className={styles.actions}>
               <CopyButton text={phase.code.connect_command} label="Copy command" />
             </div>
-            <span className={styles.fieldLabel}>PAIRING CODE</span>
+            <span className={styles.fieldLabel}>Pairing code</span>
             <div className={styles.actions}>
               <span className={`${styles.code} mono`}>{phase.code.code}</span>
               {/* The code goes only to the clipboard; it is never stored. */}
@@ -153,7 +153,12 @@ export function AddMachineDialog({ onClose, onConnected, pollMs = 2000 }: AddMac
             <div className={styles.ttlRow}>
               <span className={styles.ttlValue}>Expires in {formatClock(phase.code.expires_at - now)}</span>
             </div>
-            <div className={styles.waitingRow}>Waiting for the worker to connect…</div>
+            <div className={styles.waitingRow}>
+              Waiting for the worker to connect…
+              <div className={styles.progressTrack} aria-hidden="true">
+                <div className={styles.progressBar} />
+              </div>
+            </div>
             <div className={styles.actions}>
               <button type="button" className={styles.copyBtn} onClick={close}>
                 Cancel

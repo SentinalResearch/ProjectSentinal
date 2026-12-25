@@ -13,8 +13,7 @@ const RANGE_TEXT: Record<MetricRangeKey, string> = {
 type SeriesKey = "cpuPct" | "ramPct" | "gpuPct" | "vramPct";
 
 /**
- * Sentinal colours, not state colours (green and yellow mean "running" and
- * "waiting" elsewhere): blue and ink, told apart by line style as well.
+ * Sentinal colours, not state colours (red means an error elsewhere): blue and ink, told apart by line style as well.
  */
 const SERIES: { key: SeriesKey; label: string; color: string; dash?: string; width: number }[] = [
   { key: "cpuPct", label: "CPU", color: "var(--accent)", width: 2 },

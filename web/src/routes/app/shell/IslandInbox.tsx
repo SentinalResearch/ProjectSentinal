@@ -5,7 +5,7 @@ import { formatSessionFact } from "../../../data/format";
 import { inboxItems, lifecycle, type InboxGroup, type InboxItem, useLifecycle } from "../../../data/lifecycle";
 import { useSessionRemoval } from "../useSessionRemoval";
 import type { Session } from "../../../data/types";
-import styles from "./LiveIsland.module.css";
+import styles from "./BarCard.module.css";
 
 type Filter = "all" | InboxGroup;
 
@@ -15,14 +15,14 @@ const FILTERS: Array<[Filter, string]> = [
   ["done", "Done"],
 ];
 
-/** Unread notifications, for the island's blue count. */
+/** Unread notifications, for the bar's blue count. */
 export function useUnreadCount(terminals: Session[]): number {
   const life = useLifecycle();
   return inboxItems(terminals, life).filter((item) => item.unread).length;
 }
 
 /**
- * Design L3: notifications live in the island. Needs you first, then Done;
+ * Design L3: notifications live under the bar. Needs you first, then Done;
  * Open reads and goes there, ✕ clears the notification only, and a read Done
  * item offers to hide its terminal. Escape closes.
  */
@@ -47,7 +47,7 @@ export function IslandInbox({
   useEffect(() => {
     first.current?.focus();
   }, []);
-  // Escape closes wherever focus is (Q15): the island's count button keeps
+  // Escape closes wherever focus is (Q15): the bar's count button keeps
   // focus after a click, and an open inbox under a stray Escape made the next
   // click open one of its Sessions by mistake.
   const close = useRef(onClose);
@@ -78,7 +78,7 @@ export function IslandInbox({
     >
       <div className={styles.inboxHead}>
         <span className={styles.inboxTitle}>
-          Notifications {unread.length > 0 && <span className={styles.inboxNew}>{unread.length} new</span>}
+          <span className={styles.inboxWord}>Notifications</span> {unread.length > 0 && <span className={styles.inboxNew}>{unread.length} new</span>}
         </span>
         <button
           ref={first}
@@ -108,7 +108,7 @@ export function IslandInbox({
             <ul className={styles.inboxList}>
               {rows.map((item) => (
                 <li key={item.id} className={styles.inboxRow} data-unread={item.unread || undefined}>
-                  <span className={styles.inboxSquare} data-state={item.session.state} aria-hidden="true" />
+                  <span className={styles.dot} data-state={item.session.state} aria-hidden="true" />
                   <button type="button" className={styles.inboxText} onClick={() => open(item)}>
                     <span className={styles.inboxName}>
                       {item.session.name} {WORD[item.session.state]}

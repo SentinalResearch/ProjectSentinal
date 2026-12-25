@@ -1,4 +1,5 @@
 import type { SessionState } from "../protocol/SessionState";
+import { stateColour } from "./StateTag";
 
 /** The glyph drawn inside the circle, one shape per state so state is never colour alone. */
 const GLYPH: Record<SessionState, string> = {
@@ -19,7 +20,7 @@ const GLYPH: Record<SessionState, string> = {
  * the row's text names the state for assistive tech.
  */
 export function StateIcon({ state, size = 22 }: { state: SessionState; size?: number }) {
-  const colour = `var(--s-${state.toLowerCase()}-fg)`;
+  const colour = `var(--s-${stateColour(state)}-fg)`;
   return (
     <svg
       width={size}

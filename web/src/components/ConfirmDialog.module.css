@@ -10,12 +10,11 @@
 }
 
 .panel {
+  animation: rise var(--settle) var(--ease-out);
   width: 100%;
   max-width: 460px;
-  background: var(--bg-1);
-  box-shadow:
-    inset 0 4px 0 var(--s-failed),
-    0 24px 64px rgba(0, 0, 0, 0.45);
+  background: var(--bg-0);
+  box-shadow: var(--edge);
   padding: 28px 24px 24px;
   display: flex;
   flex-direction: column;
@@ -66,7 +65,7 @@
 }
 
 /* Phone: bottom sheet, not a centered card — matches Foundations v2 §05's
-   terminal+confirm specimen (border-top rule, full-width, anchored to the
+   terminal+confirm specimen (full-width, anchored to the
    bottom of the viewport) rather than the desktop centered-modal treatment. */
 @media (max-width: 640px) {
   .scrim {
@@ -77,8 +76,6 @@
 
   .panel {
     max-width: none;
-    box-shadow: none;
-    border-top: 4px solid var(--s-failed);
     padding: 20px 20px 24px;
     padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   }
@@ -91,5 +88,12 @@
   .actions button {
     height: 48px;
     font-size: 15px;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
   }
 }

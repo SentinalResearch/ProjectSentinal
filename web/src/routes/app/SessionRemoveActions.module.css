@@ -7,7 +7,7 @@
 .error {
   flex-basis: 100%;
   margin: 0;
-  color: var(--err, #d33);
+  color: var(--s-failed-fg);
   font-size: 13px;
 }
 

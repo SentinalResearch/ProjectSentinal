@@ -10,7 +10,7 @@ export function appTitle(dev: boolean = isDevEnvironment()): string {
   return dev ? "Sentinal DEV" : "Sentinal";
 }
 
-/** Shown in every island in the isolated dev environment; nothing in production. */
+/** Shown in every top bar in the isolated dev environment; nothing in production. */
 export function DevBadge({ dev = isDevEnvironment() }: { dev?: boolean }) {
   if (!dev) return null;
   return (

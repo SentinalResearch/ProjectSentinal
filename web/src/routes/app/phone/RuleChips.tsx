@@ -30,7 +30,7 @@ export function RuleChips({
 }) {
   return (
     <section aria-label="Per Session rules">
-      <h3 className={styles.overline}>PER SESSION · TAP TO TOGGLE</h3>
+      <h3 className={styles.overline}>Per Session, tap to change</h3>
       {rows.map((row) => {
         const rule = ruleFor(row.id, row.machineId);
         return (

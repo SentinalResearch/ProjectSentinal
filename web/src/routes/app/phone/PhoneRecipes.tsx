@@ -116,7 +116,7 @@ export function PhoneRunRecipe({ id }: { id: string }) {
       <BackBar parentLabel="Recipes" parentPath="/app/recipes" />
       <div className={shell.page}>
         <header>
-          <span className={styles.overline}>RUN RECIPE</span>
+          <span className={styles.overline}>Run Recipe</span>
           <h1 className={styles.detailTitle}>{recipe.name}</h1>
         </header>
         <section aria-label="Parameters" className={styles.params}>
@@ -140,7 +140,7 @@ export function PhoneRunRecipe({ id }: { id: string }) {
           ))}
         </section>
         <section aria-label="Target">
-          <span className={styles.overline}>TARGET MACHINE</span>
+          <span className={styles.overline}>Run on</span>
           <div className={styles.segmented} role="radiogroup" aria-label="Target machine">
             {targets.map((machine) => (
               <button
@@ -158,7 +158,7 @@ export function PhoneRunRecipe({ id }: { id: string }) {
           </div>
         </section>
         <section aria-label="Command preview" className={styles.preview}>
-          <span className={styles.overline}>COMMAND PREVIEW</span>
+          <span className={styles.overline}>Command preview</span>
           <code className="mono">{previewTemplate(recipe.template, current)}</code>
         </section>
         {error && (

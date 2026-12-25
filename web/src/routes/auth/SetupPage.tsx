@@ -1,31 +1,34 @@
 import { useState, type FormEvent } from "react";
 
-import { Input } from "../../components/Input";
 import { useAuth } from "../../context/AuthContext";
 import { config } from "../../data/config";
 import { AuthLayout } from "./AuthLayout";
-import { AuthMark } from "./AuthMark";
-import styles from "./SetupPage.module.css";
+import styles from "./auth.module.css";
+import { PasswordField } from "./PasswordField";
 
-const FOOT = "Stored as an Argon2id hash on this machine. Keep the machine token safe for initial setup.";
+const FOOT = "The password is stored only as an Argon2id hash, on this Machine.";
 
 export function SetupPage() {
   const { setup } = useAuth();
   const [bootstrapToken, setBootstrapToken] = useState("");
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
+  const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [ok, setOk] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const meetsLength = pw.length >= config.setupMinPasswordLength;
-  const matches = pw.length > 0 && pw === pw2;
-  const valid = bootstrapToken.length > 0 && meetsLength && matches;
+  const rules = [
+    { text: `At least ${config.setupMinPasswordLength} characters`, met: pw.length >= config.setupMinPasswordLength },
+    { text: "Both the same", met: pw.length > 0 && pw === pw2 },
+  ];
+  const valid = bootstrapToken.length > 0 && rules.every((rule) => rule.met);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!valid || busy || ok) return;
     setBusy(true);
+    setError(null);
     const result = await setup(bootstrapToken, pw);
     setBusy(false);
     if (result.status === "signedIn") {
@@ -36,66 +39,54 @@ export function SetupPage() {
   }
 
   return (
-    <AuthLayout
-      mode="setup"
-      mark={<AuthMark mode="setup" busy={busy} ok={ok} />}
-      island={{ tone: "ok", status: "First run" }}
-      foot={FOOT}
-      hideOverflow={ok}
-      signal={ok ? "ok" : busy ? "busy" : error ? "error" : "idle"}
-    >
+    <AuthLayout mode="setup" busy={busy} ok={ok} foot={FOOT}>
       <form className={styles.form} onSubmit={handleSubmit}>
-        <Input
+        <PasswordField
+          id="setup-token"
           label="Machine token"
-          type="password"
           value={bootstrapToken}
-          onChange={(e) => {
-            setBootstrapToken(e.target.value);
+          onChange={(value) => {
+            setBootstrapToken(value);
             setError(null);
           }}
+          shown={shown}
           autoFocus
           autoComplete="off"
         />
-        <Input
-          label="New password"
-          type="password"
-          value={pw}
-          onChange={(e) => setPw(e.target.value)}
-          autoComplete="new-password"
-        />
-        <Input
-          label="Confirm password"
-          type="password"
+        <PasswordField id="setup-password" label="New password" value={pw} onChange={setPw} shown={shown} autoComplete="new-password" />
+        <PasswordField
+          id="setup-again"
+          label="The same password again"
           value={pw2}
-          onChange={(e) => setPw2(e.target.value)}
+          onChange={setPw2}
+          shown={shown}
           autoComplete="new-password"
         />
-        <div className={styles.rules}>
-          <span className={styles.rule} style={{ color: meetsLength ? "var(--s-running-fg)" : "var(--text-3)" }}>
-            <span className={styles.ruleGlyph}>{meetsLength ? "✓" : "·"}</span>
-            At least {config.setupMinPasswordLength} characters
-          </span>
-          <span className={styles.rule} style={{ color: matches ? "var(--s-running-fg)" : "var(--text-3)" }}>
-            <span className={styles.ruleGlyph}>{matches ? "✓" : "·"}</span>
-            Both fields match
-          </span>
-        </div>
-        {error && (
-          <span role="alert" className={styles.error}>
-            {error}
-          </span>
+        <ul className={styles.rules}>
+          {rules.map((rule) => (
+            <li key={rule.text} data-met={rule.met || undefined}>
+              <span>
+                {rule.text}
+                <span className="visually-hidden">{rule.met ? ", done" : ", not yet"}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        {error !== null && (
+          <div className={styles.under}>
+            <span role="alert" className={styles.error}>
+              {error}
+            </span>
+          </div>
         )}
-        <button
-          type="submit"
-          disabled={!valid}
-          className={styles.submit}
-          style={{
-            background: valid ? "var(--accent)" : "var(--bg-2)",
-            color: valid ? "var(--on-accent)" : "var(--text-3)",
-          }}
-        >
-          {busy ? "Checking…" : "Create password and continue"}
-        </button>
+        <div className={styles.buttons}>
+          <button type="submit" disabled={!valid} className={`${styles.word} ${styles.action}`}>
+            {busy ? "Checking…" : "Create password →"}
+          </button>
+          <button type="button" className={styles.word} onClick={() => setShown((s) => !s)}>
+            {shown ? "Hide" : "Show"}
+          </button>
+        </div>
       </form>
     </AuthLayout>
   );

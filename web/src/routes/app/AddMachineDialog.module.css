@@ -10,12 +10,11 @@
 }
 
 .panel {
+  animation: rise var(--settle) var(--ease-out);
   width: 100%;
   max-width: 520px;
-  background: var(--bg-1);
-  box-shadow:
-    inset 0 4px 0 var(--accent),
-    0 24px 64px rgba(0, 0, 0, 0.45);
+  background: var(--bg-0);
+  box-shadow: var(--edge);
   padding: 28px 24px 24px;
   display: flex;
   flex-direction: column;
@@ -28,11 +27,21 @@
   align-items: baseline;
 }
 
+/* The dialog's name, with the blue dot every heading has. */
 .overline {
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: var(--accent-fg);
+  font-size: 32px;
+  line-height: 36px;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+}
+.overline::after {
+  content: "";
+  display: inline-block;
+  width: 0.19em;
+  height: 0.19em;
+  margin-left: 0.05em;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 .closeBtn {
@@ -79,7 +88,9 @@
 
 .submit {
   height: 44px;
+  padding: 0 20px;
   border: 0;
+  border-radius: var(--radius-pill);
   font-size: 14px;
   font-weight: 700;
 }
@@ -110,17 +121,17 @@
   border: 0;
   background: transparent;
   padding: 0;
-  color: var(--accent-fg);
-  font-size: 13px;
-  font-weight: 700;
+  color: var(--text-1);
+  font-size: 15px;
+  font-weight: 600;
+  min-height: 44px;
+  align-self: flex-start;
 }
 
 .waitingRow {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
 }
 
 .progressTrack {
@@ -133,7 +144,17 @@
   width: 20%;
   height: 100%;
   background: var(--text-1);
-  animation: tg-slide-20 1.6s ease-in-out infinite;
+  animation: slide 1.6s ease-in-out infinite;
+}
+
+/* The bar is a fifth of the track: 500% of itself is just past the far end. */
+@keyframes slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(500%);
+  }
 }
 
 .description {
@@ -145,6 +166,7 @@
 .doneBtn {
   height: 44px;
   border: 0;
+  border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--on-accent);
   font-size: 14px;
@@ -194,4 +216,11 @@
   font-size: 13px;
   color: var(--text-2);
   overflow-wrap: anywhere;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
 }

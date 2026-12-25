@@ -41,7 +41,7 @@ export function SimulationTab() {
     <>
       <header className={styles.tabHeader}>
         <div className={styles.tabHeaderText}>
-          <span className={styles.overline}>DEVELOPMENT · MOCK DATA</span>
+          <span className={styles.overline}>Development · mock data</span>
           <h2 className={styles.tabTitle}>User testing simulation</h2>
           <span className={styles.tabSubtitle}>Fixtures only — no daemon is connected</span>
         </div>

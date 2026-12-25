@@ -8,18 +8,19 @@ import { ShellContext, type ShellValue } from "../shell/ShellContext";
 import { usePromptActions } from "../shell/usePromptActions";
 import { IslandBackContext, type IslandBack } from "./islandBack";
 import { MobileIsland } from "./MobileIsland";
+import { PhoneBar } from "./PhoneBar";
 import styles from "./phone.module.css";
 
 /**
- * The glass phone shell (MOBILE_GLASS_SPEC §1): an island on top, a prompt
- * pill at the bottom, no tab bar or sidebar. Detail screens put ‹ back in the
- * island. Tapping the page name drops down the main places for a new user;
- * the prompt is the fast path.
+ * The phone shell: the mark and unread count on top, and a bottom bar with
+ * Menu, search and New. Detail screens put ‹ back in the top row. The prompt
+ * is the fast path everywhere but on the terminal, which owns the bottom edge.
  */
 export function PhoneShell() {
   const [back, setBack] = useState<IslandBack | null>(null);
   const onTerminal = useLocation().pathname.endsWith("/terminal");
   const [prompt, setPrompt] = useState<{ text: string } | null>(null);
+  const [menu, setMenu] = useState(false);
   const { perform, dialogs } = usePromptActions();
   const pill = useRef<HTMLButtonElement>(null);
 
@@ -38,19 +39,14 @@ export function PhoneShell() {
     <ShellContext.Provider value={shell}>
       <IslandBackContext.Provider value={setBack}>
         <div className={styles.shell}>
-          <MobileIsland back={back} docked={onTerminal} />
-          <main className={styles.main} inert={prompt ? true : undefined}>
+          <div inert={prompt || menu ? true : undefined}>
+            <MobileIsland back={back} docked={onTerminal} />
+          </div>
+          <main className={styles.main} inert={prompt || menu ? true : undefined}>
             <Outlet />
           </main>
           {/* The terminal screen's keyboard owns the bottom edge. */}
-          {!onTerminal && (
-          <button ref={pill} type="button" className={styles.promptPill} onClick={() => openPrompt()} aria-label="Open the prompt: go, run, find, y / n…">
-            <span className={styles.promptCaret} aria-hidden="true">
-              ❯
-            </span>
-            <span className={styles.promptPlaceholder}>go, run, find, y / n…</span>
-          </button>
-          )}
+          {!onTerminal && <PhoneBar search={pill} onSearch={() => openPrompt()} menu={menu} onMenu={setMenu} />}
           {prompt && (
             <PromptBar
               sheet

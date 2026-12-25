@@ -48,6 +48,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
+    // The phone's own bar above the page takes the page's colour.
+    const paper = getComputedStyle(document.documentElement).getPropertyValue("--bg-app").trim();
+    if (paper) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", paper);
     try {
       localStorage.setItem(STORAGE_KEY, preference);
     } catch {

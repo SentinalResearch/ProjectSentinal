@@ -30,7 +30,7 @@ describe("ProjectPage", () => {
 
   it("resolves the project by slug and lists its sessions and event journal", async () => {
     renderProject("tim");
-    expect(await screen.findByRole("heading", { name: "TIM" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "TIM 2 sessions" })).toBeInTheDocument();
     // "Qwen Training" appears both as a session row and next to its events in the journal.
     expect((await screen.findAllByText("Qwen Training")).length).toBeGreaterThanOrEqual(2);
     expect((await screen.findAllByText("Progress")).length).toBeGreaterThanOrEqual(1);

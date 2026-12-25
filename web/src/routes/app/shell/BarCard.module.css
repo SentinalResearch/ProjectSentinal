@@ -1,0 +1,378 @@
+/* What asks for an answer, under the top bar on the right: paper with an edge,
+   above the page and its scrolling. */
+.drop {
+  position: absolute;
+  top: calc(100% - 8px);
+  right: 32px;
+  width: min(440px, calc(100vw - 32px));
+  padding: 18px 20px;
+  background: var(--bg-0);
+  box-shadow: var(--edge);
+  font-variant-numeric: tabular-nums;
+  animation: drop var(--settle) var(--ease-out) both;
+}
+
+.drop :where(button) {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.drop :where(button):focus-visible {
+  outline: 2px solid var(--accent-fg);
+  outline-offset: 2px;
+}
+
+@keyframes drop {
+  from { opacity: 0; transform: translateY(-12px); }
+}
+
+/* Its dot arrives like the mark's: it pops, then sends out one ring. */
+.dot {
+  position: relative;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--text-3);
+  animation: pop var(--settle) var(--settle) var(--ease-pop) backwards;
+}
+.dot[data-state="FAILED"] { background: var(--s-attention-fg); }
+.dot[data-state="STALLED"] { background: var(--s-stalled-fg); }
+.dot[data-state="WAITING"] { background: var(--s-waiting-fg); }
+.dot[data-state="COMPLETED"] { background: var(--s-running-fg); }
+.dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--accent-fg);
+  opacity: 0;
+  animation: ring 0.9s 0.5s var(--ease-out);
+}
+@keyframes pop {
+  from { transform: scale(0); }
+}
+@keyframes ring {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(3); }
+}
+
+/* Line 1: who asks. Line 2: the question and the answers. */
+.answer,
+.confirm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.answerName,
+.confirmQuestion {
+  grid-column: 1 / -1;
+  justify-self: start;
+  text-align: left;
+}
+
+.answerName {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-1);
+}
+
+.confirmDetail {
+  color: var(--text-3);
+}
+
+.answerPrompt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-1);
+}
+
+.answerYes,
+.answerNo {
+  width: 44px;
+  height: 44px;
+  border: 2px solid var(--text-1);
+  border-radius: 50%;
+  font-family: var(--font-mono);
+  font-size: 15px;
+}
+.answerYes {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+.answerLater {
+  width: 28px;
+  height: 28px;
+  color: var(--text-3);
+  font-size: 17px;
+}
+.answerLater:hover {
+  color: var(--text-1);
+}
+
+.confirmDetail {
+  min-width: 0;
+}
+
+.confirmQuestion {
+  font-weight: 600;
+  color: var(--destructive-fg);
+}
+
+.confirmCancel,
+.confirmKill {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  font-size: 14px;
+  font-weight: 600;
+}
+.confirmKill {
+  background: var(--destructive);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+
+/* End (design L2): the longer note gets its own line, the buttons sit under it on the right. */
+.confirm[data-ending] .confirmDetail {
+  grid-column: 1 / -1;
+  line-height: 18px;
+}
+.confirm[data-ending] .confirmCancel {
+  grid-column: 3;
+}
+.confirm[data-ending] .confirmKill {
+  grid-column: 4;
+}
+.drop[data-inbox] {
+  padding: 20px 0 16px;
+}
+
+.inbox {
+  display: flex;
+  flex-direction: column;
+  max-height: min(76vh, 640px);
+  overflow-y: auto;
+  font-size: 14px;
+}
+
+.inboxHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 24px 4px;
+}
+.inboxTitle {
+  font-size: 28px;
+  line-height: 32px;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  color: var(--text-1);
+}
+.inboxWord::after {
+  content: "";
+  display: inline-block;
+  width: 0.19em;
+  height: 0.19em;
+  margin-left: 0.05em;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.inboxNew {
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.inboxFilters {
+  display: flex;
+  gap: 20px;
+  padding: 0 24px;
+}
+.inboxFilter {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 500;
+}
+.inboxFilter[aria-pressed="true"] {
+  color: var(--text-1);
+}
+
+.inboxFilter::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+}
+.inboxFilter[aria-pressed="true"]::before {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+.inboxGroup {
+  margin: 0;
+  padding: 20px 24px 4px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.inboxList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inboxRow {
+  display: grid;
+  grid-template-columns: 9px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 56px;
+  padding: 6px 20px 6px 24px;
+}
+
+/* Read: an empty ring. New: filled. */
+.inboxRow .dot,
+.inboxRow .dot::after {
+  animation: none;
+}
+.inboxRow:not([data-unread]) .dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+}
+
+.inboxText {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+}
+.inboxName,
+.inboxMeta {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.inboxName {
+  color: var(--text-2);
+  font-size: 14px;
+}
+.inboxRow[data-unread] .inboxName {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.inboxMeta {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.inboxLink {
+  min-height: 28px;
+  color: var(--text-1);
+  font-size: 14px;
+  font-weight: 600;
+}
+.inboxLink:enabled:hover,
+.noticeOpen:hover,
+.noticeText:hover .noticeName,
+.inboxText:hover .inboxName,
+.confirmCancel:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.inboxLink:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+
+.inboxClear {
+  width: 24px;
+  height: 24px;
+  color: var(--text-3);
+  font-size: 17px;
+}
+.inboxClear:hover {
+  color: var(--text-1);
+}
+
+.inboxEmpty {
+  margin: 0;
+  padding: 12px 24px;
+  color: var(--text-2);
+  white-space: normal;
+}
+
+.inboxFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 24px 0;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A new notification sticks under the bar until opened or closed (UX pass). */
+.notice {
+  display: grid;
+  grid-template-columns: 9px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 14px;
+  font-size: 14px;
+}
+.noticeText {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  text-align: left;
+}
+.noticeName {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-1);
+}
+.noticeMeta {
+  font-size: 14px;
+  color: var(--text-2);
+}
+.noticeOpen {
+  min-height: 44px;
+  color: var(--text-1);
+  font-weight: 600;
+}

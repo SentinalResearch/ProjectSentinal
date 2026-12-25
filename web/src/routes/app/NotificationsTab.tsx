@@ -15,7 +15,7 @@ const KINDS: (keyof NotificationRuleSet)[] = ["finished", "error", "stalled", "w
 /** Mirrors `NotificationRuleSet::default()`, used until a Machine reports its own default. */
 const BASE_DEFAULT: NotificationRuleSet = { finished: true, error: true, stalled: true, waiting: true, checkpoint: false, progress: false };
 
-/** Preview cards use a red/yellow inset keyed by the notification text's own content — the two examples in fixtures.json are a failure and a waiting-for-input prompt, same mapping the prototype hardcodes but derived instead of hardcoded per-string. */
+/** Preview cards use a red/blue inset keyed by the notification text's own content — the two examples in fixtures.json are a failure and a waiting-for-input prompt, same mapping the prototype hardcodes but derived instead of hardcoded per-string. */
 function previewAccent(text: string): string {
   if (/fail/i.test(text)) return "var(--s-failed)";
   if (/waiting/i.test(text)) return "var(--s-waiting)";
@@ -170,7 +170,7 @@ function NotificationRules() {
       )}
 
       <section className={styles.previewWrap} aria-live="polite">
-        <span className={styles.overline}>NATIVE WEB PUSH</span>
+        <span className={styles.overline}>Native Web Push</span>
         <p>{pushStatus}</p>
         <p>
           Permission is requested only when you press Enable. On iPhone, install Sentinal to the Home Screen first.
@@ -202,7 +202,7 @@ function NotificationRules() {
       ) : (
       <div className={styles.tableScroll} role="group" aria-label="Notification rules" tabIndex={0}>
         <div className={styles.notifHeadRow}>
-          <span>SESSION</span>
+          <span>Session</span>
           {KINDS.map((k) => (
             <span key={k} className={styles.notifHeadCell}>
               {k.toUpperCase()}
@@ -217,7 +217,7 @@ function NotificationRules() {
               className={styles.notifRow}
               style={{ background: row.isDefault ? "var(--bg-1)" : "transparent" }}
             >
-              <div className={styles.notifNameCol} style={{ paddingLeft: row.isDefault ? "12px" : "0" }}>
+              <div className={styles.notifNameCol}>
                 <span className={styles.machineName}>{row.name}</span>
                 {row.machine && <span className={styles.machineOs}>{row.machine}</span>}
               </div>
@@ -253,7 +253,7 @@ function NotificationRules() {
       )}
 
       <div className={styles.previewWrap}>
-        <span className={styles.overline}>DELIVERY HISTORY &amp; PREVIEW</span>
+        <span className={styles.overline}>Delivery history and preview</span>
         <p>Preview only — phone appearance is controlled by ntfy or the browser push service and your operating system.</p>
         <div className={styles.previewGrid}>
           {journal.map((n) => (

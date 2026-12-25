@@ -7,14 +7,14 @@
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: 17px;
-  background: var(--chip);
+  border-radius: var(--radius-pill);
+  background: var(--bg-2);
   color: var(--text-2);
   cursor: pointer;
 }
 
 .switch:hover {
-  background: var(--chip-hover);
+  background: var(--line);
   color: var(--text-1);
 }
 
@@ -23,30 +23,42 @@
   outline-offset: 2px;
 }
 
+/* Light / Dark / Auto: a ring for each, the chosen one filled. */
 .choice {
-  height: 34px;
-  padding: 3px;
   display: flex;
-  border-radius: 17px;
-  background: var(--chip);
+  gap: 16px;
 }
 
 .choiceItem {
-  flex: 1;
-  padding: 0 10px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
   border: 0;
-  border-radius: 14px;
   background: transparent;
-  color: var(--text-2);
+  color: var(--text-3);
   font: inherit;
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: 13px;
   cursor: pointer;
 }
 
+.choiceItem::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+}
+
 .choiceItem[aria-checked="true"] {
-  background: var(--text-1);
-  color: var(--bg-0);
-  font-weight: 600;
+  color: var(--text-1);
+}
+
+.choiceItem[aria-checked="true"]::before {
+  background: var(--accent);
+  box-shadow: none;
 }
 
 .choiceItem:focus-visible {

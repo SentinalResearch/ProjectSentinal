@@ -17,5 +17,16 @@
 
 .pulse {
   transform-origin: 7px 7px;
-  animation: tg-pulse 2s ease-out infinite;
+  animation: pulse 2s ease-out infinite;
+}
+
+@keyframes pulse {
+  from {
+    transform: scale(0.45);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.25);
+    opacity: 0;
+  }
 }

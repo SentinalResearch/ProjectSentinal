@@ -26,6 +26,7 @@ const PAGES: Record<string, { url: string; prompt: string; to: RegExp }> = {
   split: { url: "/app/split", prompt: "go split", to: /^\/app\/split$/ },
   "projects/:id": { url: "/app/projects/tim", prompt: "go #tim", to: /^\/app\/projects\/[^/]+$/ },
   agents: { url: "/app/agents", prompt: "go agents", to: /^\/app\/agents$/ },
+  machines: { url: "/app/machines", prompt: "go machines", to: /^\/app\/machines$/ },
   history: { url: "/app/history", prompt: "go history", to: /^\/app\/history$/ },
   recipes: { url: "/app/recipes", prompt: "go recipes", to: /^\/app\/recipes$/ },
   "recipes/:id": { url: "/app/recipes/qwen-vllm", prompt: "run qwen", to: /^\/app\/recipes\/[^/?]+/ },
@@ -62,7 +63,7 @@ function renderApp(url: string) {
 
 async function islandReady() {
   const island = screen.getByRole("navigation", { name: "Sentinal" });
-  await within(island).findAllByText(/waiting|failed|stalled/, undefined, { timeout: 5000 });
+  await within(island).findByRole("link", { name: /^Sessions, \d+ needs? you$/ }, { timeout: 5000 });
 }
 
 describe("every page (4.I)", () => {

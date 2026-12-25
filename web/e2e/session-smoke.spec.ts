@@ -18,8 +18,8 @@ test("control proxy authenticates to one fake worker and attaches", async ({ pag
   await expect(page.getByText("MOCK", { exact: true })).toHaveCount(0);
   await page.getByLabel("Machine token").fill("test-token");
   await page.getByLabel("New password").fill("test-password-for-playwright");
-  await page.getByLabel("Confirm password").fill("test-password-for-playwright");
-  await page.getByRole("button", { name: "Create password and continue" }).click();
+  await page.getByLabel("The same password again").fill("test-password-for-playwright");
+  await page.getByRole("button", { name: /Create password/ }).click();
 
   await expectSignedIn(page);
   // Desktop ≥ 1024 px has no sidebar: "new session" is a prompt command there.
@@ -94,11 +94,16 @@ test("three Session parts survive reload as one terminal with Resumed tags", asy
   await page.keyboard.type("must not reach the closed PTY");
   expect(sentFrames.filter((frame) => typeof frame !== "string")).toHaveLength(0);
 
-  await page.getByRole("button", { name: "Resume terminal" }).click();
-  await expect.poll(() => Number(decodeURIComponent(page.url().split("/").at(-1) ?? "").split(":").at(-1)))
-    .not.toBe(finished.id);
-  const secondId = Number(decodeURIComponent(page.url().split("/").at(-1) ?? "").split(":").at(-1));
+  // A Sentinal from before RESUME_SESSION made a new Session of each resume.
+  const continueFrom = async (id: number) => {
+    const reply = await daemonRequest(env("SENTINAL_E2E_CONTROL_WS"), "test-token", {
+      type: "CONTINUE_SESSION", session_id: id,
+    }, "SESSION_UPDATED");
+    return (reply.session as { id: number }).id;
+  };
+  const secondId = await continueFrom(finished.id);
   expect(secondId).not.toBe(finished.id);
+  await page.goto(`/app/sessions/${finished.machine_id}:${secondId}`);
   await expect(page.getByRole("heading", { name: "Finished record" })).toBeVisible();
   // xterm keeps its screen out of the accessibility tree, so find the tags by attribute.
   const tags = page.getByTestId("terminal-host").locator('[role="separator"][aria-label^="Resumed "]');
@@ -108,23 +113,13 @@ test("three Session parts survive reload as one terminal with Resumed tags", asy
   await expect(tags).toHaveCount(1);
   await expect(tags.first()).toContainText("part 2 / 2");
   await expect(page.getByText("Resumed 1 time", { exact: true })).toBeVisible();
-  await expect(currentPage(page).getByText("attached", { exact: true })).toBeVisible();
-
-  await page.reload();
-  await expect(currentPage(page).getByText("attached", { exact: true })).toBeVisible();
-  await scrollTerminalToTop(page);
-  await expect(tags).toHaveCount(1);
 
   await daemonRequest(env("SENTINAL_E2E_CONTROL_WS"), "test-token", {
     type: "KILL", session_id: secondId,
   }, "SESSION_UPDATED");
-  await page.reload();
-  await expect(page.getByRole("button", { name: "Resume terminal" })).toBeVisible();
-  await page.getByRole("button", { name: "Resume terminal" }).click();
-  await expect.poll(() => Number(decodeURIComponent(page.url().split("/").at(-1) ?? "").split(":").at(-1)))
-    .not.toBe(secondId);
-  const thirdId = Number(decodeURIComponent(page.url().split("/").at(-1) ?? "").split(":").at(-1));
+  const thirdId = await continueFrom(secondId);
   expect(new Set([finished.id, secondId, thirdId]).size).toBe(3);
+  await page.goto(`/app/sessions/${finished.machine_id}:${thirdId}`);
   await expect(currentPage(page).getByText("attached", { exact: true })).toBeVisible();
   await scrollTerminalToTop(page);
   await expect(tags).toHaveCount(2);
@@ -162,10 +157,7 @@ test("three Session parts survive reload as one terminal with Resumed tags", asy
       }
     })
     .filter(Boolean);
-  expect(requests.filter((payload) => payload?.type === "CONTINUE_SESSION")).toEqual([
-    { type: "CONTINUE_SESSION", session_id: finished.id },
-    { type: "CONTINUE_SESSION", session_id: secondId },
-  ]);
+  expect(requests.filter((payload) => payload?.type === "CONTINUE_SESSION")).toHaveLength(0);
   // Setup used the Node harness so no Machine token or privileged create frame
   // ever crossed the browser boundary.
   expect(requests.filter((payload) => payload?.type === "CREATE_SESSION")).toHaveLength(0);
@@ -206,4 +198,53 @@ test("a reattached terminal can scroll back through output it missed", async ({ 
   await expect(page.getByRole("button", { name: "↓ Back to the latest" })).toBeVisible();
   await page.getByRole("button", { name: "↓ Back to the latest" }).click();
   await expect(host.locator(".xterm-rows")).toContainText("history line 80");
+});
+
+test("Resume keeps the same Session, its address, and the text on screen", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("Password", { exact: true }).fill("test-password-for-playwright");
+  await page.getByRole("button", { name: /Sign in/ }).click();
+  await expectSignedIn(page);
+  const created = await daemonRequest(env("SENTINAL_E2E_CONTROL_WS"), "test-token", {
+    type: "CREATE_SESSION", shell: "/bin/zsh", cwd: "/tmp", cols: 100, rows: 30,
+    origin: "UI", title: "Kept notes", command: null,
+  }, "SESSION_UPDATED");
+  const session = created.session as { id: number; machine_id: string };
+  const address = `/app/sessions/${session.machine_id}:${session.id}`;
+  const host = page.getByTestId("terminal-host");
+  const attached = currentPage(page).getByText("attached", { exact: true });
+  const times = async (text: string) =>
+    ((await host.locator(".xterm-rows").textContent()) ?? "").split(text).length - 1;
+  const stop = () => daemonRequest(env("SENTINAL_E2E_CONTROL_WS"), "test-token", {
+    type: "KILL", session_id: session.id,
+  }, "SESSION_UPDATED");
+
+  await page.goto(address);
+  await expect(attached).toBeVisible();
+  await host.click();
+  await page.keyboard.type("words-from-before");
+  await expect.poll(() => times("words-from-before")).toBe(1);
+  await stop();
+  await expect(host).toHaveAttribute("data-readonly", "true");
+  // Read back from the saved output once, not added to what was already drawn.
+  await expect.poll(() => times("words-from-before")).toBe(1);
+
+  await page.getByRole("button", { name: "Resume terminal" }).click();
+  await expect(attached).toBeVisible();
+  await expect(host).toHaveAttribute("data-readonly", "false");
+  expect(new URL(page.url()).pathname.replace("%3A", ":")).toBe(address);
+  // On screen as it opens, without scrolling, and the terminal is alive.
+  await expect.poll(() => times("Resumed: a new shell")).toBe(1);
+  expect(await times("words-from-before")).toBe(1);
+  await host.click();
+  await page.keyboard.type("words-from-after");
+  await expect.poll(() => times("words-from-after")).toBe(1);
+  await page.screenshot({ path: test.info().outputPath("resumed-in-place.png"), animations: "disabled" });
+
+  await page.reload();
+  await expect(attached).toBeVisible();
+  await expect.poll(() => times("words-from-after")).toBe(1);
+  expect(await times("words-from-before")).toBe(1);
+  await expect(page.getByRole("region", { name: "Terminal history" })).toHaveCount(0);
+  await stop();
 });

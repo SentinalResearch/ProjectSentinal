@@ -15,40 +15,29 @@ import { LivePill } from "./LivePill";
 import { usePriorParts, type PriorParts } from "./usePriorParts";
 import { isReadOnlyTerminalState } from "./lifecycle";
 import styles from "./TerminalPane.module.css";
+import { useOptionalTheme } from "../context/ThemeContext";
+import { terminalColours } from "./theme";
 import { attachTouchScroll } from "./touchScroll";
 import { hiddenBelow, newestTop } from "./boxScroll";
 import { BASE_FONT, baseCells, fitFont, sizedForOther } from "./sessionSize";
 
-const TERM_BG = "#0C0C0C";
-const TERM_FG = "#D4D4D0";
-
-// Resolved hex for the event kinds a scrollback line might carry — xterm needs literal
-// colors (24-bit ANSI escapes), not CSS custom properties. Mirrors data/format.ts's
-// eventColor() categories; kept separate because that one returns var(...) strings.
-const LINE_HEX: Record<string, string> = {
-  COMMAND_STARTED: "#F2F2F0",
-  INPUT_SENT: "#F2F2F0",
-  WARNING: "#FFD000",
-  RESOURCE_HIGH: "#FFD000",
-  INPUT_REQUESTED: "#FFD000",
-  STALL_SUSPECTED: "#FFD000",
-  COMMAND_FAILED: "#FF3B2F",
-  ERROR: "#FF3B2F",
-  COMMAND_INTERRUPTED: "#FF5CA8",
-  INTERRUPTED: "#FF5CA8",
+/** Terminal colours for a stored Event's name (mock data only); xterm redraws them when the theme changes. */
+const NEEDS_YOU = "\x1b[94m";
+const STRONG = "\x1b[1m";
+const LINE_STYLE: Record<string, string> = {
+  COMMAND_STARTED: STRONG,
+  INPUT_SENT: STRONG,
+  WARNING: NEEDS_YOU,
+  RESOURCE_HIGH: NEEDS_YOU,
+  INPUT_REQUESTED: NEEDS_YOU,
+  STALL_SUSPECTED: NEEDS_YOU,
+  COMMAND_FAILED: NEEDS_YOU,
+  ERROR: NEEDS_YOU,
 };
-
-function hexToAnsi(hex: string): string {
-  const r = parseInt(hex.slice(1, 3), 16);
-  const g = parseInt(hex.slice(3, 5), 16);
-  const b = parseInt(hex.slice(5, 7), 16);
-  return `\x1b[38;2;${r};${g};${b}m`;
-}
 
 function writeEventLine(terminal: Terminal, event: SessionEvent) {
   const [time, kind, detail] = event;
-  const color = LINE_HEX[kind] ?? TERM_FG;
-  terminal.write(`\x1b[38;2;138;138;134m[${time}]\x1b[0m ${hexToAnsi(color)}${kind}\x1b[0m  ${detail}\r\n`);
+  terminal.write(`\x1b[90m[${time}]\x1b[0m ${LINE_STYLE[kind] ?? ""}${kind}\x1b[0m  ${detail}\r\n`);
 }
 
 /** Matches SentinalSession.dc.html's `promptStr = (s.cwd || '~') + ' $ '`. */
@@ -113,7 +102,14 @@ const ANSWER_KEYS: [label: string, bytes: number[]][] = [
  * architecture note). In real/API mode it attaches over the daemon's WebSocket via
  * `useRealTerminalSession`.
  */
-export function TerminalPane({
+export function TerminalPane(props: TerminalPaneProps) {
+  // A terminal that ends is read back from its saved output, and a resumed one
+  // is drawn by its Machine, text included: start clean, or it shows twice.
+  const readOnly = props.forceReadOnly || isReadOnlyTerminalState(props.session.state);
+  return <TerminalView key={isMockData ? props.sessionId : `${props.sessionId}:${readOnly}`} {...props} />;
+}
+
+function TerminalView({
   sessionId,
   session,
   height = 440,
@@ -140,6 +136,7 @@ export function TerminalPane({
   const [replayWarning, setReplayWarning] = useState<string | null>(null);
   const [replayError, setReplayError] = useState<string | null>(null);
   const [replayTruncated, setReplayTruncated] = useState(false);
+  const theme = useOptionalTheme()?.theme ?? "dark";
   const readOnly = forceReadOnly || isReadOnlyTerminalState(session.state);
 
   useEffect(() => {
@@ -158,7 +155,7 @@ export function TerminalPane({
       fontFamily: "'JetBrains Mono', ui-monospace, monospace",
       fontSize: BASE_FONT,
       lineHeight: 19 / 13,
-      theme: { background: TERM_BG, foreground: TERM_FG, cursor: TERM_FG },
+      ...terminalColours(theme),
     });
     const fit = new FitAddon();
     fitRef.current = fit;
@@ -206,6 +203,13 @@ export function TerminalPane({
     // Deliberately mount once per session id — see the session-id effect below for resets.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
+
+  useEffect(() => {
+    if (!terminal) return;
+    const colours = terminalColours(theme);
+    terminal.options.theme = colours.theme;
+    terminal.options.minimumContrastRatio = colours.minimumContrastRatio;
+  }, [theme, terminal]);
 
   useEffect(() => {
     if (!terminal) return;
@@ -384,7 +388,7 @@ export function TerminalPane({
     if (seenEventCount.current === 0) {
       for (const event of events) writeEventLine(terminal, event);
       if (session.prompt) {
-        terminal.write(`\x1b[38;2;255;208;0m${session.prompt}\x1b[0m\r\n`);
+        terminal.write(`${NEEDS_YOU}${session.prompt}\x1b[0m\r\n`);
       }
       terminal.write(promptString(session));
     } else if (events.length > seenEventCount.current) {

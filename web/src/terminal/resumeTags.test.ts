@@ -23,7 +23,7 @@ describe("resumeTag", () => {
     });
   });
 
-  it("marks a clean exit green and a failure red", () => {
+  it("marks a clean exit plain and a failure red", () => {
     expect(resumeTag(part({ state: "COMPLETED", exitCode: 0 }), part({}), 1, 2)).toMatchObject({
       before: "before: exit 0",
       tone: "ok",

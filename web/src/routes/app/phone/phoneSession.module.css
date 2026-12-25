@@ -1,20 +1,5 @@
 /* Phone Overview, Session, and terminal screens (MOBILE_SPEC.md B2–B5, C1–C2). */
 
-.titleRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.plus {
-  width: 44px;
-  height: 44px;
-  border: 1px solid var(--line-strong);
-  background: transparent;
-  color: var(--text-1);
-  font-size: 24px;
-}
-
 .chips {
   display: flex;
   gap: 8px;
@@ -47,57 +32,11 @@
   color: var(--bg-0);
 }
 
-.dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  box-shadow: inset 0 0 0 1.5px var(--s-disconnected-fg);
-}
-
-.dot[data-online="true"] {
-  background: var(--s-running);
-  box-shadow: none;
-}
-
-.dot[data-delayed="true"] {
-  background: var(--s-waiting);
-}
-
-.sectionHead {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 0;
-  padding-bottom: 8px;
-  border-bottom: var(--rule-heavy) solid var(--text-1);
-  font-size: 17px;
-  font-weight: 800;
-}
-
-.needsCount {
-  color: var(--s-waiting-fg);
-}
-
 .machineName {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.machineState {
-  flex: none;
-  color: var(--text-3);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.needsList {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-top: 12px;
 }
 
 .needsCard {
@@ -154,7 +93,7 @@
   border: 1px solid var(--line-strong);
   background: var(--bg-0);
   color: var(--text-1);
-  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 18px;
   font-weight: 700;
 }
@@ -164,7 +103,6 @@
   flex-direction: column;
   gap: 5px;
   padding: 12px 0;
-  border-bottom: 1px solid var(--line);
   color: var(--text-1);
   text-decoration: none;
 }
@@ -218,17 +156,15 @@
 
 .overline {
   color: var(--text-3);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .detailTitle {
   margin: 0;
   font-size: 30px;
   line-height: 32px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.03em;
   overflow-wrap: anywhere;
 }
@@ -263,18 +199,8 @@
 .bigNumber {
   font-size: 64px;
   line-height: 60px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.05em;
-}
-
-.track {
-  height: 6px;
-  background: var(--line);
-}
-
-.fill {
-  height: 100%;
-  background: var(--s-running);
 }
 
 .metricGrid,
@@ -327,9 +253,8 @@
 
 .waitingOverline {
   color: var(--s-waiting-fg);
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .promptBlock {
@@ -359,9 +284,9 @@
   border: 1px solid var(--line-strong);
   background: var(--bg-1);
   color: var(--text-1);
-  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 28px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .failureBand {
@@ -369,8 +294,8 @@
   flex-direction: column;
   gap: 6px;
   padding: 16px 20px;
-  background: var(--s-failed);
-  color: var(--ink);
+  background: var(--s-attention);
+  color: var(--s-attention-ink);
 }
 
 .lastOutput {
@@ -393,7 +318,7 @@
   justify-content: center;
   min-height: 52px;
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 700;
   text-decoration: none;
 }
 
@@ -409,7 +334,7 @@
   flex: none;
   width: 96px;
   border: 1.5px solid var(--destructive);
-  border-radius: 14px;
+  border-radius: var(--radius-pill);
   background: transparent;
   /* Text colour that reaches 4.5:1 on the page in both themes. */
   color: var(--destructive-fg);
@@ -419,14 +344,14 @@
   width: 100%;
   border: 0;
   background: var(--destructive);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .outlineButton {
   width: 100%;
   border: 0;
-  border-radius: 14px;
-  background: var(--chip);
+  border-radius: var(--radius-pill);
+  background: var(--bg-2);
   color: var(--text-1);
 }
 
@@ -456,8 +381,7 @@
 
 /* C1 */
 
-/* Below the island (MOBILE_GLASS_SPEC §1), above the page; the keyboard owns the bottom edge. */
-/* Below the docked island (MobileIsland data-docked), to the bottom edge. */
+/* Below the docked top row (MobileIsland data-docked), to the bottom edge. */
 .terminalScreen {
   position: fixed;
   top: calc(var(--safe-top) + 44px);
@@ -483,8 +407,8 @@
   min-width: 44px;
   height: 36px;
   border: 0;
-  border-radius: 18px;
-  background: var(--chip);
+  border-radius: var(--radius-pill);
+  background: var(--bg-2);
   color: var(--text-1);
   font: inherit;
   font-size: 18px;
@@ -533,12 +457,23 @@
   color: var(--text-3);
 }
 
-/* P3 · the quiet style (Option A): thin numbers, no boxes, round pill buttons. */
+/* Direction E: the name in heavy type with a blue dot, no boxes. */
 .detailTitle {
-  font-size: 32px;
-  line-height: 36px;
-  font-weight: 300;
-  letter-spacing: -0.02em;
+  margin-left: -2px;
+  font-size: 48px;
+  line-height: 0.95;
+  font-weight: 800;
+  letter-spacing: -0.06em;
+}
+
+.detailTitle::after {
+  content: "";
+  display: inline-block;
+  width: 0.19em;
+  height: 0.19em;
+  margin-left: 0.05em;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 .stateLine {
@@ -551,7 +486,7 @@
 .stateLine[data-state="RUNNING"] { color: var(--s-running-fg); }
 .stateLine[data-state="WAITING"] { color: var(--s-waiting-fg); }
 .stateLine[data-state="STALLED"] { color: var(--s-stalled-fg); }
-.stateLine[data-state="FAILED"] { color: var(--s-failed-fg); }
+.stateLine[data-state="FAILED"] { color: var(--s-attention-fg); }
 
 .healthBadge {
   padding: 0;
@@ -567,21 +502,13 @@
 
 .progress {
   padding-bottom: 14px;
-  border-bottom: 1.5px solid var(--text-1);
 }
 
 .bigNumber {
   font-size: 88px;
   line-height: 76px;
-  font-weight: 200;
-  letter-spacing: -0.05em;
-}
-
-.track {
-  height: 2px;
-}
-.fill {
-  background: var(--accent);
+  font-weight: 500;
+  letter-spacing: -0.07em;
 }
 
 .metricGrid,
@@ -597,14 +524,16 @@
 }
 
 .metricValue {
-  font-family: var(--font-sans, inherit);
-  font-size: 26px;
-  font-weight: 300;
+  font-family: var(--font-ui);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
 }
 
 .overline {
-  font-weight: 500;
-  letter-spacing: 0.04em;
+  color: var(--text-2);
+  font-size: 14px;
+  letter-spacing: 0;
 }
 
 .actions {
@@ -616,23 +545,23 @@
 .outlineButton,
 .stopButton,
 .endButton {
-  min-height: 46px;
-  border-radius: 23px;
-  font-size: 15px;
-  font-weight: 500;
+  min-height: 52px;
+  border-radius: var(--radius-pill);
+  font-size: 16px;
+  font-weight: 600;
 }
 
 .primaryButton {
   flex: 1 1 100%;
-  background: var(--text-1);
-  color: var(--bg-0);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .stopButton {
   flex: 1;
   width: auto;
   border: 0;
-  background: var(--chip);
+  background: var(--bg-2);
   color: var(--text-1);
 }
 
@@ -657,14 +586,13 @@
   flex-wrap: wrap;
   gap: 4px 10px;
   margin: 0 20px 8px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--s-failed-fg) 9%, transparent);
+  padding: 8px 0;
+  background: transparent;
   color: var(--text-1);
   font-size: 13px;
 }
 .failureBand strong {
-  color: var(--s-failed-fg);
+  color: var(--s-attention-fg);
   font-weight: 600;
 }
 
@@ -673,14 +601,14 @@
 }
 
 .promptBlock {
-  border-radius: 14px;
+  border-radius: var(--radius);
 }
 
 .bigAnswer {
   height: 64px;
   border: 0;
-  border-radius: 32px;
-  background: var(--chip);
+  border-radius: var(--radius-pill);
+  background: var(--bg-2);
   font-weight: 500;
 }
 .bigAnswer:first-child {
@@ -691,4 +619,17 @@
 .guessNote {
   font-size: 12px;
   color: var(--accent-fg);
+}
+
+/* Hide, Delete and Keep are plain words beside the round buttons. */
+.actions > div > button {
+  min-height: 44px;
+  padding: 0;
+  margin-right: 14px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-1);
+  font-size: 15px;
+  font-weight: 600;
 }

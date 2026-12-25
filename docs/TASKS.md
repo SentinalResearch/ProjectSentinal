@@ -378,6 +378,12 @@ the owner on 2026-11-19 (Resumed tags in chevron style).
       asked; Done lists say which Machine needs 2.11 and show "Hide · needs
       2.11"; Auto-clear skips them; raw daemon errors are reworded
       (`data/removal.ts`). Development builds (0.0.x) count as current
+- [x] H6 Resume keeps the Session (2026-12-25): `RESUME_SESSION` starts the
+      new shell in the same Session, with its text on the screen and one mark
+      line per resume; no new number, address or list entry
+      (`session_manager/resume.rs`). Resuming used to make a new Session whose
+      blank screen hid the earlier text. H2–H4 remain for chains made before
+      this and for Machines on an older Sentinal
 - Known limits: a viewer that lags gets a full reset (RIS) and loses the
   earlier parts until reload; at most 32 parts are drawn (older ones are
   named, their output kept); the live screen starts below the earlier parts,

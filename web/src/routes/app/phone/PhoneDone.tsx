@@ -20,9 +20,9 @@ export function PhoneDone({ sessions, machineName, now }: { sessions: Session[];
   return (
     <section className={styles.section} aria-label="Done">
       <div className={styles.sectionHeadRow}>
-        <h3 className={styles.sectionHead}>
+        <h2 className={styles.sectionHead}>
           Done <span className={styles.muted}>{done.length}</span>
-        </h3>
+        </h2>
         <button type="button" className={styles.link} disabled={removal.busy} onClick={() => void removal.hide(done.map((session) => session.id))}>
           Hide all
         </button>

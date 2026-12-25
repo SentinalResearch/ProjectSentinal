@@ -10,6 +10,7 @@ import { formatSessionDuration, formatSessionFact, slugifyProject } from "../../
 import { useLiveData } from "../../data/LiveDataContext";
 import type { HistoryEntry } from "../../data/types";
 import { EventsList } from "./EventsList";
+import { PageHeading } from "./page/Page";
 import styles from "./ProjectPage.module.css";
 
 /** design_handoff_sentinal/design/SentinalProject.dc.html */
@@ -40,7 +41,7 @@ export function ProjectPage() {
       <div className={styles.notFound}>
         <p>Project not found.</p>
         <button type="button" className={styles.link} onClick={() => navigate("/app/overview")}>
-          Back to Overview
+          Back to Sessions
         </button>
       </div>
     );
@@ -50,23 +51,17 @@ export function ProjectPage() {
   const machineNames = Array.from(
     new Set(projectSessions.map((s) => machines.find((m) => m.id === s.machine)?.name).filter((n): n is string => Boolean(n))),
   );
-  const summary = `${projectSessions.length} session${projectSessions.length === 1 ? "" : "s"}${
-    machineNames.length > 0 ? ` · ${machineNames.join(", ")}` : ""
-  }`;
 
   const journalEvents = projectSessions.flatMap((s) => (s.events ?? []).map((event) => ({ event, sessionName: s.name })));
 
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <div className={styles.overlineRow}>
-          <span className={styles.overline}>PROJECT</span>
-          <MockBadge />
-        </div>
-        <h1 className={styles.title}>{projectName}</h1>
+        <PageHeading heavy={projectName} light={`${projectSessions.length} session${projectSessions.length === 1 ? "" : "s"}`} />
         <div className={styles.metaRow}>
           {path && <span className={`${styles.path} mono`}>{path}</span>}
-          <span className={styles.summary}>{summary}</span>
+          {machineNames.length > 0 && <span className={styles.summary}>{machineNames.join(", ")}</span>}
+          <MockBadge />
         </div>
       </header>
 
@@ -82,7 +77,7 @@ export function ProjectPage() {
               return (
                 <button key={s.id} type="button" className={styles.sessionRow} onClick={() => navigate(`/app/sessions/${s.id}`)}>
                   <span className={styles.sessionTags}>
-                    <StateTag state={s.state} size="sm" exitUnknown={exitUnknown(s)} />
+                    <StateTag state={s.state} size="sm" variant="line" exitUnknown={exitUnknown(s)} />
                     <CaptureBadge capture={s.capture ?? "FULL"} origin={s.origin} />
                   </span>
                   <span className={styles.sessionMain}>
@@ -119,10 +114,10 @@ export function ProjectPage() {
                   : h.ok === false
                     ? "FAILED"
                     : "COMPLETED";
-                const durationColor = h.ok === false ? "var(--s-failed-fg)" : h.ok === null ? "var(--s-running-fg)" : "var(--text-1)";
+                const durationColor = h.ok === false ? "var(--s-attention-fg)" : h.ok === null ? "var(--s-running-fg)" : "var(--text-1)";
                 return (
                   <div key={h.id} className={styles.historyRow}>
-                    <StateTag state={state} size="sm" iconOnly />
+                    <StateTag state={state} size="sm" variant="line" iconOnly />
                     <span className={`${styles.historyCommand} mono`}>{h.command}</span>
                     <span className={styles.historyMachine}>{machine?.name ?? "—"}</span>
                     <span className={styles.historyDuration} style={{ color: durationColor }}>

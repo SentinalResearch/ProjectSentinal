@@ -5,12 +5,13 @@ import { activePlace, NAV_PLACES } from "./navPlaces";
 
 describe("activePlace", () => {
   it.each([
-    ["/app", "Overview"],
-    ["/app/overview", "Overview"],
-    ["/app/sessions/m:7", "Overview"],
-    ["/app/sessions/hidden", "Overview"],
-    ["/app/split", "Terminals"],
-    ["/app/settings/machines", "Machines"],
+    ["/app", "Sessions"],
+    ["/app/overview", "Sessions"],
+    ["/app/sessions/m:7", "Sessions"],
+    ["/app/sessions/hidden", "Sessions"],
+    ["/app/split", "Sessions"],
+    ["/app/machines", "Machines"],
+    ["/app/settings/machines", "Settings"],
     ["/app/settings", "Settings"],
     ["/app/settings/account", "Settings"],
     ["/app/history/", "History"],
@@ -26,7 +27,7 @@ describe("activePlace", () => {
 
 describe("every app route has a place (A2)", () => {
   // Every concrete route in APP_PAGES (skipping the catch-all) must resolve to
-  // a NAV_PLACE, so the island's page menu always offers a way back.
+  // a NAV_PLACE, so the menu always shows where you are.
   const concretePaths = APP_PAGES
     .filter((page) => !page.index && page.path !== "*" && page.path !== "more" && !page.path!.includes(":"))
     .map((page) => `/app/${page.path!.replace(/\/$/, "")}`);

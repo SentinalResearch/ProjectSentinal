@@ -1,33 +1,27 @@
-/* MOBILE_GLASS_SPEC §1: 46 px glass pill, 16 px insets, top = safe area + 7 px. */
+/* The top row, flat on the page; the page scrolls under it. */
 .island {
   position: fixed;
-  top: calc(var(--safe-top) + 7px);
-  left: 16px;
-  right: 16px;
+  top: 0;
+  left: 0;
+  right: 0;
   z-index: 40;
-  height: 46px;
+  height: calc(var(--safe-top) + 56px);
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 8px 0 14px;
-  border-radius: 23px;
+  padding: var(--safe-top) 24px 0;
+  background: var(--bg-app);
   font-variant-numeric: tabular-nums;
 }
 
 /* Over the terminal: a flat bar on the top edge; the terminal starts below it. */
 .island[data-docked] {
-  top: 0;
-  left: 0;
-  right: 0;
   height: calc(var(--safe-top) + 44px);
   padding: var(--safe-top) 8px 0 4px;
-  border-radius: 0;
   background: var(--term-bg);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  color: var(--term-fg);
   box-shadow: inset 0 -1px 0 var(--line);
 }
-
 
 .island :where(a, button) {
   color: inherit;
@@ -37,7 +31,7 @@
 .island :focus-visible {
   outline: 2px solid var(--accent-fg);
   outline-offset: 2px;
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 
 .logo {
@@ -47,54 +41,6 @@
   align-items: center;
 }
 
-.page {
-  flex: none;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.caret {
-  color: var(--text-3);
-  font-size: 11px;
-}
-
-.ticker {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  font-size: 13px;
-  color: var(--text-2);
-}
-
-.tickerText {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.square {
-  width: 8px;
-  height: 8px;
-  flex: none;
-  background: var(--s-idle);
-}
-
-.ticker[data-state="FAILED"] .square { background: var(--s-failed); }
-.ticker[data-state="WAITING"] .square { background: var(--s-waiting); }
-.ticker[data-state="STALLED"] .square { background: var(--s-stalled); }
-.ticker[data-state="RUNNING"] .square { background: var(--s-running); }
-
 /* Unread notifications: a small blue count; opens the inbox (design P4). */
 .unread {
   margin-left: auto;
@@ -103,19 +49,19 @@
   flex: none;
   padding: 0 7px;
   border: 0;
-  border-radius: 13px;
+  border-radius: var(--radius-pill);
   background: var(--accent);
-  color: var(--on-accent) !important;
+  color: var(--on-accent);
   font: inherit;
   font-size: 12px;
   font-weight: 700;
 }
 .unread[aria-expanded="true"] {
-  background: var(--chip-hover);
-  color: var(--text-1) !important;
+  background: var(--line);
+  color: var(--text-1);
 }
 
-/* The inbox drops under the island, full width. */
+/* The inbox drops under the top row, full width. */
 .inboxPanel {
   position: fixed;
   top: calc(var(--safe-top) + 60px);
@@ -124,14 +70,18 @@
   z-index: 41;
   max-height: calc(100dvh - var(--safe-top) - 90px);
   overflow-y: auto;
-  padding: 8px 0 4px;
-  border-radius: 22px;
+  padding: 20px 0 16px;
+  background: var(--bg-0);
+  box-shadow: var(--edge);
+  animation: drop var(--settle) var(--ease-out);
+  border-radius: var(--radius);
   white-space: nowrap;
 }
 
 /* Detail screens: ‹ back, title and subtitle, trailing control. */
 .back {
   width: 36px;
+  margin-left: -12px;
   height: 44px;
   flex: none;
   display: flex;
@@ -168,7 +118,14 @@
   color: var(--text-2);
 }
 
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
 .inboxPanel :where(button) {
+  padding: 0;
   border: 0;
   background: transparent;
   color: inherit;
@@ -178,5 +135,5 @@
 .inboxPanel :where(button):focus-visible {
   outline: 2px solid var(--accent-fg);
   outline-offset: 2px;
-  border-radius: 8px;
+  border-radius: var(--radius);
 }

@@ -1,39 +1,16 @@
 .page {
-  max-width: 1200px;
-  padding: 40px 48px 80px;
+  composes: enter from "./page/Page.module.css";
+  padding: 0 32px 72px;
   display: flex;
   flex-direction: column;
   gap: 40px;
-  animation: tg-page-in 0.25s var(--ease-out);
 }
 
 .header {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  border-bottom: 2px solid var(--text-1);
   padding-bottom: 20px;
-}
-
-.overlineRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.overline {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--text-3);
-}
-
-.title {
-  margin: 0;
-  font-size: 56px;
-  line-height: 56px;
-  font-weight: 800;
-  letter-spacing: -0.045em;
 }
 
 .metaRow {
@@ -73,12 +50,13 @@
   justify-content: space-between;
   align-items: baseline;
   padding-bottom: 8px;
-  border-bottom: 1px solid var(--text-1);
 }
 
 .sectionTitle {
-  font-size: 16px;
-  font-weight: 800;
+  font-size: 24px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
 }
 
 .sectionHint {
@@ -90,8 +68,8 @@
   border: 0;
   background: transparent;
   padding: 0;
-  color: var(--accent-fg);
-  font-size: 13px;
+  color: var(--text-1);
+  font-size: 15px;
   font-weight: 600;
 }
 
@@ -102,10 +80,7 @@
   align-items: center;
   min-height: 60px;
   padding: 8px 0;
-  border-bottom: 1px solid var(--line);
-  border-left: 0;
-  border-right: 0;
-  border-top: 0;
+  border: 0;
   background: transparent;
   width: 100%;
   text-align: left;
@@ -131,8 +106,9 @@
 }
 
 .sessionName {
-  font-size: 15px;
-  font-weight: 700;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 
 .sessionCommand {
@@ -165,7 +141,6 @@
   gap: 14px;
   align-items: center;
   min-height: 48px;
-  border-bottom: 1px solid var(--line);
 }
 
 .historyCommand {
@@ -222,18 +197,7 @@
     gap: 28px;
   }
 
-  .title {
-    font-size: 36px;
-    line-height: 38px;
-  }
-
   .notFound {
     padding: 48px 16px;
   }
-}
-
-/* Quiet style (UX pass): page titles are thin like the dashboard, not heavy. */
-.title {
-  font-weight: 300;
-  letter-spacing: -0.02em;
 }

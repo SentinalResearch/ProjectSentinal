@@ -15,7 +15,7 @@ function Opener() {
 const routes = [
   { path: "history", element: <><Where /><Opener /></> },
   { path: "overview", element: <Where /> },
-  { path: "sessions/:id", element: <><Where /><BackBar parentLabel="Overview" parentPath="/app/overview" /></> },
+  { path: "sessions/:id", element: <><Where /><BackBar parentLabel="Sessions" parentPath="/app/overview" /></> },
 ];
 
 describe("BackBar (the phone island's ‹ back, MOBILE_GLASS_SPEC §1)", () => {
@@ -24,7 +24,7 @@ describe("BackBar (the phone island's ‹ back, MOBILE_GLASS_SPEC §1)", () => {
   it("after a deep link (no in-app history) goes to the parent, never out of the app", async () => {
     setViewport(390);
     renderAt("/app/sessions/rtx:1", routes);
-    await userEvent.setup().click(screen.getByRole("button", { name: "Back to Overview" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Back to Sessions" }));
     expect(screen.getByTestId("where")).toHaveTextContent("/app/overview");
   });
 
@@ -33,16 +33,16 @@ describe("BackBar (the phone island's ‹ back, MOBILE_GLASS_SPEC §1)", () => {
     renderAt("/app/history", routes);
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "open" }));
-    await user.click(screen.getByRole("button", { name: "Back to Overview" }));
+    await user.click(screen.getByRole("button", { name: "Back to Sessions" }));
     expect(screen.getByTestId("where")).toHaveTextContent("/app/history");
   });
 
   it("leaves the island when the detail screen goes away", async () => {
     setViewport(390);
     renderAt("/app/sessions/rtx:1", routes);
-    await userEvent.setup().click(screen.getByRole("button", { name: "Back to Overview" }));
-    expect(screen.queryByRole("button", { name: "Back to Overview" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Overview" })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Back to Sessions" }));
+    expect(screen.queryByRole("button", { name: "Back to Sessions" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sentinal, home" })).toBeInTheDocument();
   });
 
   it("a swipe from the left edge goes back; a swipe that starts mid-screen or drifts vertically does not", async () => {

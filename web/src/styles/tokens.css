@@ -4,11 +4,16 @@
   --font-mono: 'JetBrains Mono', ui-monospace, monospace; /* 400 500 700 */
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px;
   --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
-  --radius: 0;            /* every component is square; only device frames are rounded */
+  /* Three shapes: a box is square, a button or field is a pill, a dot is round (50%). */
+  --radius: 0;
+  --radius-pill: 999px;
   --rule-heavy: 2px;      /* section / table start, color --text-1 */
   --rule: 1px;            /* row dividers, color --line */
   --ease-out: cubic-bezier(.2,.7,.2,1);
-  --ease-pop: cubic-bezier(.3,1.6,.5,1);
+  --ease-pop: cubic-bezier(.3,1.6,.5,1);      /* a dot arriving */
+  --ease-swing: cubic-bezier(.65,0,.25,1);    /* the mark drawing itself */
+  --quick: 140ms;         /* hover, a small change */
+  --settle: 280ms;        /* something opening or arriving */
 }
 :root {
   /* Phone safe areas (needs viewport-fit=cover in index.html). */
@@ -18,78 +23,56 @@
 }
 
 :root, [data-theme="dark"] {
+  color-scheme: dark; /* the browser's own parts too: checkboxes, scrollbars */
   --bg-0: #0A0A0A; --bg-1: #111111; --bg-2: #1C1C1C;
   --text-1: #F2F2F0; --text-2: #A6A6A2; --text-3: #8A8A86;
   --line: #262626; --line-strong: #6B6B67;
   --accent: #3D5AFE; --accent-fg: #8C9EFF; --on-accent: #FFFFFF; --ink: #0A0A0A;
-  --scrim: rgba(0,0,0,0.7);
-  /* state FILL — solid tag background; glyph + label on top are always --ink */
-  --s-created: #B9A8FF; --s-idle: #9C9C98; --s-running: #29D35F; --s-waiting: #FFD000;
-  --s-stalled: #FF8A00; --s-completed: #36C5E8; --s-failed: #FF3B2F; --s-interrupted: #FF5CA8;
+  --scrim: rgba(10,10,10,0.88); /* the page fades back into itself */
+  /* State colours. Blue: it needs you (waiting, stalled, failed). Black or white:
+     running. Grey: everything else. The glyph and word on the tag say which.
+     FILL: a solid tag; its glyph and label are --s-<state>-ink. */
+  --s-created: #9C9C98; --s-idle: #9C9C98; --s-completed: #9C9C98; --s-interrupted: #9C9C98;
+  --s-running: #F2F2F0; --s-running-ink: #0A0A0A;
+  --s-waiting: #3D5AFE; --s-waiting-ink: #FFFFFF; --s-stalled: #3D5AFE; --s-stalled-ink: #FFFFFF;
+  --s-attention: #3D5AFE; --s-attention-ink: #FFFFFF; --s-attention-fg: #8C9EFF; /* a Session that failed */
+  --s-failed: #FF3B2F; --s-failed-fg: #FF3B2F; /* red: an error message, or a button that stops or deletes */
   --s-disconnected: transparent; /* outlined with --s-disconnected-fg */
   /* state FG — dots, bars, text drawn directly on a surface */
-  --s-created-fg: #B9A8FF; --s-idle-fg: #9C9C98; --s-running-fg: #29D35F; --s-waiting-fg: #FFD000;
-  --s-stalled-fg: #FF8A00; --s-completed-fg: #36C5E8; --s-failed-fg: #FF3B2F; --s-interrupted-fg: #FF5CA8;
+  --s-created-fg: #A6A6A2; --s-idle-fg: #9C9C98; --s-completed-fg: #A6A6A2; --s-interrupted-fg: #A6A6A2;
+  --s-running-fg: #F2F2F0; --s-waiting-fg: #8C9EFF; --s-stalled-fg: #8C9EFF;
   --s-disconnected-fg: #8A8A86;
   --sev-info: var(--accent-fg); --sev-warning: var(--s-waiting-fg); --sev-error: var(--s-failed-fg);
-  --term-bg: #0C0C0C; --term-fg: #D4D4D0; /* identical in both themes */
+  --term-bg: #141414; --term-fg: #F2F2F0; /* also in terminal/theme.ts */
 }
 [data-theme="light"] {
+  color-scheme: light;
   --bg-0: #F7F6F2; --bg-1: #EFEEE9; --bg-2: #E4E3DD;
   --text-1: #0A0A0A; --text-2: #4A4A46; --text-3: #5E5E5A;
   --line: #D9D8D2; --line-strong: #8A8984;
   --accent: #2A44E0; --accent-fg: #2A44E0; --on-accent: #FFFFFF; --ink: #0A0A0A;
-  --scrim: rgba(10,10,10,0.4);
-  /* fills are the same as dark */
-  --s-created-fg: #5B45C9; --s-idle-fg: #5E5E5A; --s-running-fg: #0A7030; --s-waiting-fg: #7D5B00;
-  --s-stalled-fg: #9A4B00; --s-completed-fg: #0A6680; --s-failed-fg: #C4210F; --s-interrupted-fg: #B01F6A;
+  --scrim: rgba(247,246,242,0.88);
+  --s-running: #0A0A0A; --s-running-ink: #F7F6F2;
+  --s-waiting: #2A44E0; --s-stalled: #2A44E0; --s-attention: #2A44E0; --s-attention-fg: #2A44E0;
+  --s-created-fg: #4A4A46; --s-idle-fg: #5E5E5A; --s-completed-fg: #4A4A46; --s-interrupted-fg: #4A4A46;
+  --s-running-fg: #0A0A0A; --s-waiting-fg: #2A44E0; --s-stalled-fg: #2A44E0; --s-failed-fg: #C4210F;
+  --term-bg: #ECEAE3; --term-fg: #0A0A0A;
   --s-disconnected-fg: #62625E;
 }
 
-/*
- * Glass shell (sentinal-glass-handoff/specs/GLASS_SPEC.md §1, §3), desktop ≥ 1024px.
- * Floating chrome and panels are translucent and rounded; terminal surfaces
- * never are (a solid --term-bg keeps program colours true).
- */
+/* The page, dots not reached yet, and what a pop-up is made of. */
 :root, [data-theme="dark"] {
-  --bg-app: #09090B; --bg-deep: #060607;
+  --bg-app: #0A0A0A;
+  --dot: #333331;               /* a dot not reached yet: progress left, memory free */
   --destructive-fg: #FF6B61;
-  --glass-bg: rgba(30,30,34,.55);
-  --glass-bg-strong: rgba(30,30,34,.62);
-  --glass-panel: rgba(28,28,32,.55);
-  --glass-edge: rgba(255,255,255,.12);
-  --glass-edge-soft: rgba(255,255,255,.08);
-  --glass-shadow: 0 20px 60px -20px rgba(0,0,0,.9);
-  --glass-sheet: rgba(26,26,30,.8);
-  --well: rgba(0,0,0,.35);       /* inset areas inside glass */
-  --chip: rgba(255,255,255,.08); /* quiet buttons on glass */
-  --chip-hover: rgba(255,255,255,.14);
-  --glow-accent: rgba(61,90,254,.16);
+  --edge: 0 0 0 1px var(--line-strong); /* around a pop-up: the only thing that lifts it off the page */
 }
 [data-theme="light"] {
-  --bg-app: #E8E8E6; --bg-deep: #DEDEDC; /* Option A: quiet light grey */
+  --bg-app: #F7F6F2;            /* the paper of sentinalresearch.com */
+  --dot: #CFCEC8;
   --destructive-fg: #C4210F;
-  --glass-bg: rgba(255,255,255,.62);
-  --glass-bg-strong: rgba(255,255,255,.72);
-  --glass-panel: rgba(255,255,255,.58);
-  --glass-edge: rgba(10,10,10,.12);
-  --glass-edge-soft: rgba(10,10,10,.08);
-  --glass-shadow: 0 20px 60px -24px rgba(10,10,10,.35);
-  --glass-sheet: rgba(255,255,255,.8);
-  --well: rgba(10,10,10,.05);
-  --chip: rgba(10,10,10,.06);
-  --chip-hover: rgba(10,10,10,.11);
-  --glow-accent: rgba(42,68,224,.10);
+  --edge: 0 0 0 1px var(--line-strong);
 }
 :root {
-  --glass-blur: blur(24px) saturate(1.6);
-  --glass-blur-panel: blur(18px) saturate(1.4);
-  --radius-glass: 24px;   /* island, prompt */
-  --radius-panel: 18px;   /* lanes, feed */
-  --radius-tile: 14px;
-  --radius-card: 12px;
-  --radius-key: 10px;     /* buttons and terminal keys on glass */
-  --island-top: 16px;
-  --island-height: 48px;
-  --shell-top: 92px;      /* page padding that clears the island */
+  --bar-height: 84px;           /* the app's top bar; pages start under it */
 }

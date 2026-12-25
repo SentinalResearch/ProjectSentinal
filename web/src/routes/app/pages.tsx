@@ -3,6 +3,7 @@ import { Navigate, type RouteObject } from "react-router-dom";
 import { AgentsPage } from "./AgentsPage";
 import { HiddenSessionsPage } from "./HiddenSessionsPage";
 import { HistoryPage } from "./HistoryPage";
+import { MachinesPage } from "./machines/MachinesPage";
 import { OverviewPage } from "./OverviewPage";
 import { MoreRedirect } from "./phone/SettingsHome";
 import { SessionTerminalRoute } from "./phone/PhoneTerminal";
@@ -26,6 +27,7 @@ export const APP_PAGES: RouteObject[] = [
   { path: "split", element: <SplitViewPage /> },
   { path: "projects/:id", element: <ProjectPage /> },
   { path: "agents", element: <AgentsPage /> },
+  { path: "machines", element: <MachinesPage /> },
   { path: "history", element: <HistoryPage /> },
   { path: "recipes", element: <RecipesPage /> },
   { path: "recipes/:id", element: <RecipesPage /> },

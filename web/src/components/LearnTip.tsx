@@ -4,7 +4,7 @@ import styles from "./LearnTip.module.css";
 
 /**
  * The learning curve (UX pass): a new user is shown the two ways to move
- * around: the places menu for browsing, and search for speed. It goes away
+ * around: the menu for browsing, and search for speed. It goes away
  * once dismissed or once search has been used a few times.
  */
 
@@ -77,12 +77,12 @@ export function LearnTip({ phone = false, onTry }: { phone?: boolean; onTry?: ()
       <p className={styles.text}>
         {phone ? (
           <>
-            Tap the page name in the island to move around. Faster: tap the search pill and type{" "}
+            Menu takes you anywhere. Faster: tap Search and type{" "}
             <span className={styles.words}>go · run · find · y · end · inbox</span>.
           </>
         ) : (
           <>
-            Browse with the page name in the island. Faster: press <kbd className={styles.key}>/</kbd> or{" "}
+            The menu takes you anywhere. Faster: press <kbd className={styles.key}>/</kbd> or{" "}
             <kbd className={styles.key}>{IS_MAC ? "⌘K" : "Ctrl K"}</kbd> and type{" "}
             <span className={styles.words}>go · run · find · y · end · inbox</span>.
           </>

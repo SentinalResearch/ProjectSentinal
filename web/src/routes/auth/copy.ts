@@ -1,52 +1,54 @@
+import { defaultDaemonHttpUrl } from "../../data/api";
 import { config } from "../../data/config";
 
 export type AuthMode = "startup" | "unreachable" | "login" | "wrong" | "locked" | "expired" | "setup";
 
 export interface AuthCopy {
-  overline: string;
-  title: string;
-  body: string;
-  overlineColor: string;
+  /** The title: a heavy first line, then a light one. */
+  heavy: string;
+  light: string;
+  /** One sentence under the title; `host` is the server being signed in to. */
+  body: (host: string) => string;
 }
 
 const SIGN_IN: AuthCopy = {
-  overline: "SIGN IN",
-  title: "Welcome back",
-  body: "Enter the admin password for this Sentinal server.",
-  overlineColor: "var(--text-3)",
+  heavy: "Sign in",
+  light: "to Sentinal",
+  body: (host) => `Enter the admin password for ${host}.`,
 };
 
 export const AUTH_COPY: Record<AuthMode, AuthCopy> = {
-  startup: {
-    overline: "STARTING",
-    title: "Sentinal",
-    body: "Control plane for your terminal sessions.",
-    overlineColor: "var(--text-3)",
-  },
+  startup: { heavy: "Connecting", light: "to Sentinal", body: (host) => `Looking for ${host}.` },
   unreachable: {
-    overline: "DISCONNECTED",
-    title: "Can't reach the server",
-    body: "Nothing answered at this address. Check that Sentinal is running, then try again.",
-    overlineColor: "var(--text-3)",
+    heavy: "No answer",
+    light: "from the server",
+    body: (host) => `Nothing answered at ${host}. Check that Sentinal is running, then try again.`,
   },
   login: SIGN_IN,
   wrong: SIGN_IN,
   locked: {
-    overline: "LOCKED",
-    title: "Too many attempts",
-    body: `Sign-in is paused after ${config.loginMaxAttempts} incorrect passwords. Your sessions keep running.`,
-    overlineColor: "var(--s-failed-fg)",
+    heavy: "Locked",
+    light: "for now",
+    body: () => `Sign-in is paused after ${config.loginMaxAttempts} wrong passwords. Your Sessions keep running.`,
   },
   expired: {
-    overline: "SESSION EXPIRED",
-    title: "Sign in again",
-    body: "Your sign-in on this browser expired. Your sessions kept running.",
-    overlineColor: "var(--s-waiting-fg)",
+    heavy: "Sign in",
+    light: "again",
+    body: (host) => `Your sign-in to ${host} ran out. Your Sessions kept running.`,
   },
   setup: {
-    overline: "FIRST RUN",
-    title: "Create the admin password",
-    body: "This server has no password yet. Sentinal has one account: yours. You'll use this password on every device.",
-    overlineColor: "var(--accent-fg)",
+    heavy: "First run",
+    light: "set a password",
+    body: () => "Sentinal has one account: yours. You will use this password on every device.",
   },
 };
+
+/** The server being signed in to: the daemon's host when it lives elsewhere, else this page's. */
+export function serverHost(daemonUrl: string = defaultDaemonHttpUrl(), pageHost: string = window.location.host): string {
+  try {
+    if (/^https?:\/\//.test(daemonUrl)) return new URL(daemonUrl).host;
+  } catch {
+    // Fall through to the page host.
+  }
+  return pageHost;
+}

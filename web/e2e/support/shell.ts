@@ -5,12 +5,12 @@ import { expect, type Locator, type Page } from "@playwright/test";
  * the sidebar from 1024 px; these helpers work under either shell.
  */
 
-/** The glass island, present at ≥ 1024 px. */
+/** The top bar, present at ≥ 768 px (and the phone's top row). */
 export function island(page: Page): Locator {
   return page.getByRole("navigation", { name: "Sentinal" });
 }
 
-/** Signed in: the island, or the classic Overview heading. */
+/** Signed in: the top bar, or the classic Overview heading. */
 export async function expectSignedIn(page: Page): Promise<void> {
   await expect(island(page).or(page.getByRole("heading", { name: "Overview" })).first()).toBeVisible();
 }
@@ -25,7 +25,7 @@ export function currentPage(page: Page): Locator {
 
 /** Type one command into the prompt and run it. */
 export async function runCommand(page: Page, command: string): Promise<void> {
-  await page.getByRole("button", { name: "Open the prompt" }).click();
+  await page.getByRole("button", { name: "Search or type a command" }).click();
   const input = page.getByRole("combobox", { name: "Command" });
   await input.fill(command);
   await expect(page.getByRole("option", { selected: true })).toBeVisible();

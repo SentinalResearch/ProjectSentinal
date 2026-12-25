@@ -51,7 +51,7 @@ export function PairingRequestsCard({ pollMs = 3_000 }: { pollMs?: number }) {
   if (requests.length === 0) return null;
   return (
     <section className={styles.card} aria-label="Machines waiting for approval">
-      <span className={styles.overline}>WAITING FOR APPROVAL</span>
+      <span className={styles.overline}>Waiting for approval</span>
       <p className={styles.muted}>Approve a Machine only if its terminal shows the same four words.</p>
       {requests.map((item) => {
         const words = item.verification_words.join(" · ");

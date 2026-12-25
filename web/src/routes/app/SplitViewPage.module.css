@@ -6,79 +6,58 @@
 }
 
 .header {
-  height: 60px;
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
-  padding: 0 24px;
-  border-bottom: var(--rule) solid var(--line);
+  gap: 4px 20px;
+  padding: 20px 32px 14px;
 }
 
 .title {
-  font-size: 20px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  margin: 0 0 0 -2px;
+  font-size: 44px;
+  line-height: 48px;
+  font-weight: 700;
+  letter-spacing: -0.05em;
+}
+
+.title::after {
+  content: "";
+  display: inline-block;
+  width: 0.19em;
+  height: 0.19em;
+  margin-left: 0.05em;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 .count {
-  font-size: 13px;
-  color: var(--text-3);
+  font-size: 15px;
+  color: var(--text-2);
 }
 
 .headRight {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 8px;
-}
-
-.layoutLabel {
-  font-size: 12px;
-  color: var(--text-3);
-}
-
-.layoutGroup {
-  display: flex;
-}
-
-.layoutBtn {
-  height: 32px;
-  min-width: 40px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
-  margin-left: -1px;
-  font-family: var(--font-ui);
-  font-size: 13px;
-  font-weight: 700;
+  gap: 32px;
 }
 
 .addWrap {
   position: relative;
 }
 
-.addBtn {
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
-  background: transparent;
-  font-family: var(--font-ui);
-  font-size: 13px;
-  font-weight: 700;
-}
-.addBtn:disabled {
-  cursor: not-allowed;
-}
-
 .addMenu {
   position: absolute;
   right: 0;
-  top: 36px;
+  top: 46px;
   z-index: 20;
   width: 260px;
-  background: var(--bg-1);
-  border: 1px solid var(--line-strong);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+  background: var(--bg-0);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: var(--edge);
   display: flex;
   flex-direction: column;
 }
@@ -90,7 +69,6 @@
   gap: 10px;
   padding: 0 12px;
   border: 0;
-  border-bottom: var(--rule) solid var(--line);
   background: transparent;
   color: var(--text-1);
   font-family: var(--font-ui);
@@ -121,8 +99,8 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  gap: 2px;
-  background: var(--line);
+  gap: 16px 24px;
+  padding: 0 32px 24px;
 }
 
 .empty {
@@ -134,17 +112,6 @@
   background: var(--term-bg);
   color: var(--text-3);
   font-size: 14px;
-}
-
-.emptyAdd {
-  height: 36px;
-  padding: 0 14px;
-  border: 1px solid var(--line-strong);
-  background: transparent;
-  color: var(--text-1);
-  font-family: var(--font-ui);
-  font-size: 13px;
-  font-weight: 700;
 }
 
 /* QUESTION: the design has no phone treatment for split view (2-4 side-by-side

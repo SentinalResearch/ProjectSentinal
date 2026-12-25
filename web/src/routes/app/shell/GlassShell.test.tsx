@@ -34,9 +34,13 @@ function renderShell(path: string) {
 
 async function islandReady() {
   const island = screen.getByRole("navigation", { name: "Sentinal" });
-  // The mock's live data has arrived once the ticker names a Session.
-  await within(island).findAllByText(/waiting|failed|stalled/);
+  // The mock's live data has arrived once Sessions says how many need you.
+  await within(island).findByRole("link", { name: /^Sessions, \d+ needs? you$/ });
   return island;
+}
+
+async function expectPlace(label: string) {
+  await waitFor(() => expect(within(screen.getByRole("group", { name: "Places" })).getByRole("link", { current: "page" })).toHaveTextContent(label));
 }
 
 describe("glass shell prompt (GLASS_SPEC.md §5)", () => {
@@ -60,7 +64,7 @@ describe("glass shell prompt (GLASS_SPEC.md §5)", () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0][1]).toBe("y\r");
     expect(screen.queryByRole("dialog", { name: "Prompt" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /You are on History/ })).toBeInTheDocument();
+    await expectPlace("History");
   });
 
   it("⌘K opens it, go navigates, Escape closes and returns focus", async () => {
@@ -72,9 +76,9 @@ describe("glass shell prompt (GLASS_SPEC.md §5)", () => {
     await user.keyboard("go history");
     expect(screen.getByRole("option", { selected: true })).toHaveTextContent("go history");
     await user.keyboard("{Enter}");
-    expect(await screen.findByRole("button", { name: /You are on History/ })).toBeInTheDocument();
+    await expectPlace("History");
 
-    const button = screen.getByRole("button", { name: "Open the prompt" });
+    const button = screen.getByRole("button", { name: "Search or type a command" });
     await user.click(button);
     expect(screen.getByRole("dialog", { name: "Prompt" })).toBeInTheDocument();
     await user.keyboard("{Escape}");
@@ -82,10 +86,10 @@ describe("glass shell prompt (GLASS_SPEC.md §5)", () => {
     expect(button).toHaveFocus();
   });
 
-  it("is the search: a click on the island's body opens the prompt", async () => {
+  it("has one search field, which opens the prompt", async () => {
     renderShell("/app/history");
     const island = await islandReady();
-    await userEvent.setup().click(island);
+    await userEvent.setup().click(within(island).getByRole("button", { name: "Search or type a command" }));
     expect(screen.getByRole("dialog", { name: "Prompt" })).toBeInTheDocument();
   });
 
@@ -128,16 +132,30 @@ describe("glass shell prompt (GLASS_SPEC.md §5)", () => {
     expect(remove).not.toHaveBeenCalled();
   });
 
-  it("the page name drops down the main places, and Search opens the prompt", async () => {
+  it("shows every main place as a word in the bar, marks where you are, and goes there on a click", async () => {
+    renderShell("/app/history");
+    await islandReady();
+    const user = userEvent.setup();
+    const places = within(screen.getByRole("group", { name: "Places" }));
+    expect(places.getAllByRole("link").map((link) => link.textContent?.replace(/\d.*/, ""))).toEqual([
+      "Sessions",
+      "Agents",
+      "Machines",
+      "History",
+      "Recipes",
+      "Settings",
+    ]);
+    await expectPlace("History");
+    await user.click(places.getByRole("link", { name: "Recipes" }));
+    await expectPlace("Recipes");
+  });
+
+  it("starts a new Session from any page, asking which Machine when there are several", async () => {
     renderShell("/app/history");
     const island = await islandReady();
-    const user = userEvent.setup();
-    expect(screen.queryByRole("group", { name: "Places" })).not.toBeInTheDocument();
-    await user.hover(within(island).getByRole("button", { name: /You are on History/ }));
-    const places = screen.getByRole("group", { name: "Places" });
-    expect(within(places).getByRole("link", { name: "History" })).toHaveAttribute("aria-current", "page");
-    await user.click(within(places).getByRole("button", { name: "Search" }));
-    expect(screen.getByRole("combobox", { name: "Command" })).toBeInTheDocument();
+    await userEvent.setup().click(within(island).getByRole("button", { name: /New session/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Start a Session on" });
+    expect(within(sheet).getByRole("button", { name: /RTX-PC/ })).toBeInTheDocument();
   });
 
   it("has no sidebar", () => {
@@ -169,17 +187,17 @@ describe("glass shell prompt (GLASS_SPEC.md §5)", () => {
 
     await go("go recipes");
     await go("go split");
-    expect(await screen.findByRole("button", { name: /You are on Split view/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Back to/ })).toHaveLength(2));
     expect(screen.getAllByRole("button", { name: /^Back to/ }).map((b) => b.getAttribute("aria-label"))).toEqual([
       "Back to Recipes",
       "Back to History",
     ]);
 
     await user.keyboard("{Meta>}[[{/Meta}");
-    expect(await screen.findByRole("button", { name: /You are on Recipes/ })).toBeInTheDocument();
+    await expectPlace("Recipes");
 
     await user.click(screen.getByRole("button", { name: "Back to History" }));
-    expect(await screen.findByRole("button", { name: /You are on History/ })).toBeInTheDocument();
+    await expectPlace("History");
     // Real pages (split view mounts terminals) render slowly under jsdom.
   }, 20_000);
 
@@ -221,10 +239,10 @@ describe("glass shell prompt (GLASS_SPEC.md §5)", () => {
     expect(hit).toHaveTextContent("CUDA out of memory");
 
     await user.click(hit);
-    expect(await screen.findByRole("button", { name: /You are on History/ })).toBeInTheDocument();
+    await expectPlace("History");
   });
 
-  it("the newest notification pops under the island; × tucks it away and it stays unread in the inbox", async () => {
+  it("the newest notification pops under the bar; × tucks it away and it stays unread in the inbox", async () => {
     resetLifecycle();
     renderShell("/app/history");
     const island = await islandReady();

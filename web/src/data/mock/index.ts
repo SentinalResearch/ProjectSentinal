@@ -76,30 +76,17 @@ export const mockAdapter: DataAdapter = {
     return { ...session };
   },
 
-  async continueSession(sessionId) {
+  async resumeSession(sessionId) {
     await delay(undefined);
-    const existing = store.sessions.find((session) => session.continuedFrom === sessionId);
-    if (existing) return { ...existing };
-    const source = findSession(sessionId);
-    const id = `session-${Date.now()}`;
-    const session: Session = {
-      id,
-      machine: source.machine,
-      name: source.name,
-      project: source.project,
-      cwd: source.cwd,
-      shell: source.shell,
+    updateSession(sessionId, {
       state: "IDLE",
-      origin: "UI",
-      capture: "FULL",
-      continuedFrom: source.id,
-      createdAt: Date.now(),
-      runningFor: "0s",
-      events: [],
-    };
-    store.sessions.push(session);
-    updateSession(id, { state: "IDLE" });
-    return { ...session };
+      exitCode: null,
+      command: undefined,
+      health: undefined,
+      dismissed: undefined,
+      updatedAt: Date.now(),
+    });
+    return { ...findSession(sessionId) };
   },
 
   async replayOutput() {

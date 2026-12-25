@@ -15,31 +15,28 @@
 
 .title {
   margin: 0;
-  font-size: 18px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
 }
 
 .subtitle {
-  margin: 8px 0 0;
-  font-size: 13px;
+  margin: 24px 0 0;
+  font-size: 24px;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-3);
+  letter-spacing: -0.035em;
 }
 
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 12px;
+  gap: 40px 32px;
 }
 
 .card {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  background: var(--bg-1);
 }
 
 .cardHead {
@@ -50,11 +47,10 @@
 }
 
 .badge {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
+  font-size: 14px;
+  font-weight: 500;
+  text-transform: lowercase;
+  color: var(--text-2);
 }
 
 .readings {
@@ -159,13 +155,15 @@
 }
 
 .select {
-  height: 32px;
-  padding: 0 32px 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 0;
-  background: var(--bg-0)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23A6A6A2' stroke-width='1.5'/%3E%3C/svg%3E")
-    no-repeat right 10px center;
+  height: 40px;
+  padding: 0 24px 0 0;
+  border: 0;
+  border-bottom: 2px solid var(--text-1);
+  border-radius: var(--radius);
+  background:
+    linear-gradient(45deg, transparent 50%, var(--text-2) 50%) right 9px center / 5px 5px no-repeat,
+    linear-gradient(-45deg, transparent 50%, var(--text-2) 50%) right 4px center / 5px 5px no-repeat,
+    var(--bg-0);
   color: var(--text-1);
   font-family: var(--font-ui);
   font-size: 13px;
@@ -186,7 +184,7 @@
   vertical-align: middle;
 }
 
-/* Incidents read as a log: one rule-separated row each, no bullets. */
+/* Incidents read as a log: one row each, no bullets. */
 .incidents {
   list-style: none;
   padding-left: 0;
@@ -194,9 +192,5 @@
 }
 .incidents li {
   padding: 8px 0;
-  border-bottom: 1px solid var(--line);
   color: var(--text-2);
-}
-.incidents li:first-child {
-  border-top: 1px solid var(--line);
 }

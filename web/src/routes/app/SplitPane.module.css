@@ -3,56 +3,73 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--term-bg);
   cursor: default;
 }
 
 .head {
-  height: 36px;
+  min-height: 44px;
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 8px 0 10px;
-  background: var(--bg-1);
+  gap: 12px;
+}
+
+/* The pane you type into has the blue dot. */
+.dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--text-3);
+}
+.pane[data-active] .dot {
+  background: var(--accent);
+  box-shadow: none;
 }
 
 .name {
-  font-size: 13px;
+  font-size: 20px;
   font-weight: 700;
+  letter-spacing: -0.03em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
-  flex: none;
+  flex: 0 1 auto;
 }
 
 .fact {
-  font-size: 12px;
-  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  flex: 1 1 0;
   min-width: 0;
 }
 
 .detailsBtn {
   margin-left: auto;
-  height: 28px;
-  padding: 0 8px;
+  min-height: 44px;
+  padding: 0;
   border: 0;
   background: transparent;
-  color: var(--text-2);
-  font-family: var(--font-ui);
-  font-size: 12px;
+  color: var(--text-1);
+  font-size: 15px;
   font-weight: 600;
+  white-space: nowrap;
   flex: none;
 }
 .detailsBtn:hover {
-  color: var(--text-1);
-  background: var(--bg-2);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
 }
 
 .closeBtn {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 44px;
   border: 0;
   background: transparent;
   color: var(--text-2);
@@ -62,7 +79,6 @@
 }
 .closeBtn:hover {
   color: var(--text-1);
-  background: var(--bg-2);
 }
 
 .terminalWrap {
@@ -70,6 +86,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  background: var(--term-bg);
 }
 
 @media (max-width: 640px) {
@@ -88,6 +105,8 @@
 }
 
 .unavailable {
+  flex: 1;
+  background: var(--term-bg);
   margin: 0;
   padding: 20px;
   font-size: 13px;

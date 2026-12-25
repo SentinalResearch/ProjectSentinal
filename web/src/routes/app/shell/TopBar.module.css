@@ -1,0 +1,266 @@
+/* The menu bar: words on the page itself, no box around them. */
+.bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  height: var(--bar-height);
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0 32px;
+  background: var(--bg-app);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bar :where(button) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.logo {
+  flex: none;
+  height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+.places {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.place {
+  position: relative;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-3);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.place[aria-current="page"] {
+  color: var(--text-1);
+}
+
+.place:hover,
+.newSession:hover {
+  color: var(--text-1);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+/* How many need you, beside Sessions from any page. */
+.needs {
+  color: var(--accent-fg);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.search {
+  flex: none;
+  width: 200px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: var(--radius-pill);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  cursor: text;
+}
+
+.search > span {
+  padding-left: 18px;
+}
+
+.search > kbd {
+  padding-right: 18px;
+  font-family: inherit;
+}
+
+.search:hover {
+  box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* Search is open under the bar: its field took the pill's place. */
+.bar:has(~ [data-prompt]) .search {
+  opacity: 0;
+}
+
+.unread {
+  flex: none;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.unread[aria-expanded="true"] {
+  background: var(--line);
+  color: var(--text-1);
+}
+
+.themeWide,
+.themeNarrow {
+  flex: none;
+}
+
+.themeNarrow {
+  display: none;
+}
+
+.newSession {
+  flex: none;
+  min-height: 44px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ── Back: where you came from ───────────── */
+
+.back {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.backPill {
+  min-height: 44px;
+  max-width: 180px;
+  color: var(--text-3);
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.backPill:hover {
+  color: var(--text-1);
+}
+
+/* Earlier pages drop down on hover or keyboard focus; still reachable by Tab. */
+.backMenu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 200px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius);
+  background: var(--bg-app);
+  box-shadow: var(--edge);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-4px);
+  transition: opacity var(--quick) var(--ease-out), transform var(--quick) var(--ease-out);
+}
+
+.back:hover .backMenu,
+.back:focus-within .backMenu {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+
+/* A bridge so moving from the pill to the menu does not close it. */
+.backMenu::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -8px;
+  height: 8px;
+}
+
+.backItem {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+  color: var(--text-1);
+  font-size: 13px;
+  text-align: left;
+}
+
+.backItem:hover {
+  background: var(--bg-2);
+}
+
+.backDot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.backDot[data-state="RUNNING"] { background: var(--s-running-fg); }
+.backDot[data-state="WAITING"] { background: var(--s-waiting-fg); }
+.backDot[data-state="STALLED"] { background: var(--s-stalled-fg); }
+.backDot[data-state="FAILED"] { background: var(--s-attention-fg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .backMenu {
+    transition: none;
+  }
+}
+
+/* Narrower windows: one theme button, then less air, then no back link (⌘[ still works). */
+@media (max-width: 1359px) {
+  .themeWide {
+    display: none;
+  }
+  .themeNarrow {
+    display: block;
+  }
+}
+
+@media (max-width: 1179px) {
+  .back {
+    display: none;
+  }
+  .search {
+    width: 132px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .bar {
+    gap: 14px;
+    padding: 0 20px;
+  }
+  .places {
+    gap: 14px;
+  }
+  .newSession {
+    width: 44px;
+    overflow: hidden;
+    font-size: 0;
+  }
+  .newSession::before {
+    content: "+";
+    font-size: 24px;
+  }
+}

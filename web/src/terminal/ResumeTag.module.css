@@ -25,43 +25,43 @@
 .resumed {
   margin-left: 0;
   padding-left: 10px;
-  border-radius: 11px 0 0 11px;
+  border-radius: var(--radius);
   clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 50%, calc(100% - 9px) 100%, 0 100%);
-  background: #3d5afe;
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--on-accent);
   font-weight: 500;
 }
 
 .when {
-  background: #2e2e33;
-  color: #e6e6e2;
+  background: color-mix(in srgb, var(--term-fg) 18%, var(--term-bg));
+  color: var(--text-1);
 }
 
 .before.interrupted {
-  background: #463a12;
-  color: #ffd27a;
+  background: color-mix(in srgb, var(--term-fg) 12%, var(--term-bg));
+  color: var(--text-1);
 }
 
 .before.ok {
-  background: #183a24;
-  color: #7fe0a0;
+  background: color-mix(in srgb, var(--term-fg) 12%, var(--term-bg));
+  color: var(--text-1);
 }
 
 .before.failed {
-  background: #4a1a16;
-  color: #ff9a90;
+  background: color-mix(in srgb, var(--s-failed-fg) 16%, var(--term-bg));
+  color: var(--text-1);
 }
 
 .part {
-  background: #1e1e22;
-  color: #9a9a96;
+  background: color-mix(in srgb, var(--term-fg) 6%, var(--term-bg));
+  color: var(--text-2);
 }
 
 .rule {
   flex: 1;
   height: 1px;
   margin-left: 12px;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--line);
 }
 
 .livePill {
@@ -73,16 +73,16 @@
   height: 36px;
   padding: 0 16px;
   border: 0;
-  border-radius: 18px;
-  background: var(--accent, #2a44e0);
-  color: #ffffff;
-  font-family: var(--font-sans, inherit);
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-family: var(--font-ui);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
 }
 
 .livePill:focus-visible {
-  outline: 2px solid #ffffff;
+  outline: 2px solid var(--text-1);
   outline-offset: 2px;
 }

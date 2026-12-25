@@ -11,6 +11,7 @@ import { NotificationsTab } from "./NotificationsTab";
 import { SetupGuideTab } from "./SetupGuideTab";
 import { SimulationTab } from "./SimulationTab";
 import { settingsTabs, type SettingsTabKey } from "./settings-tabs";
+import { Choices, Page, PageHeading } from "./page/Page";
 import styles from "./SettingsPage.module.css";
 import { useIsPhone } from "../../hooks/useViewport";
 import { BackBar } from "./phone/BackBar";
@@ -53,44 +54,24 @@ export function SettingsPage() {
   }
 
   return (
-    <div className={styles.page}>
-      <aside className={styles.aside}>
-        <h1 className={styles.asideTitle}>Settings</h1>
-        <div className={styles.asideDivider} />
-        {TABS.map((t) => {
-          const on = t.key === active;
-          return (
-            <button
-              key={t.key}
-              type="button"
-              className={styles.tabBtn}
-              style={{
-                background: on ? "var(--bg-1)" : "transparent",
-                color: on ? "var(--text-1)" : "var(--text-2)",
-                fontWeight: on ? 700 : 500,
-                boxShadow: on ? "inset 2px 0 0 var(--accent)" : "none",
-              }}
-              onClick={() => navigate(`/app/settings/${t.key}`)}
-            >
-              {t.label}
-            </button>
-          );
-        })}
-      </aside>
-
-      <section className={styles.main}>
-        <div className={styles.mainInner}>
-          <MockBadge />
-          {active === "machines" && <MachinesTab />}
-          {active === "agents" && <AgentsTab />}
-          {active === "notifications" && <NotificationsTab />}
-          {active === "diagnostics" && <DiagnosticsTab />}
-          {active === "account" && <AccountTab />}
-          {active === "setup" && <SetupGuideTab />}
-          {active === "simulation" && isMockData && <SimulationTab />}
-        </div>
-      </section>
-
-    </div>
+    <Page>
+      <PageHeading heavy="Settings" compact />
+      <Choices
+        label="Settings sections"
+        value={active}
+        options={TABS.map((t) => ({ value: t.key, label: t.label }))}
+        onChange={(key) => navigate(`/app/settings/${key}`)}
+      />
+      <div className={styles.main}>
+        {active === "machines" && <MachinesTab />}
+        {active === "agents" && <AgentsTab />}
+        {active === "notifications" && <NotificationsTab />}
+        {active === "diagnostics" && <DiagnosticsTab />}
+        {active === "account" && <AccountTab />}
+        {active === "setup" && <SetupGuideTab />}
+        {active === "simulation" && isMockData && <SimulationTab />}
+      </div>
+      <MockBadge />
+    </Page>
   );
 }

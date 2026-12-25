@@ -1,7 +1,7 @@
 import type { Session } from "../data/types";
 import styles from "./ResumeTag.module.css";
 
-/** How the part before a resume ended: green, amber or red segment. */
+/** How the part before a resume ended: a plain or a red segment. */
 export type ResumeTone = "ok" | "interrupted" | "failed";
 
 /** The four segments of one Resumed tag (design H1/H2), plus its spoken form. */

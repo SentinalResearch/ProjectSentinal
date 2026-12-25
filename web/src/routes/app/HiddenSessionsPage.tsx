@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
-import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { StateTag } from "../../components/StateTag";
 import { useLiveData } from "../../data/LiveDataContext";
+import { Page, PageHeading } from "./page/Page";
+import page from "./page/Page.module.css";
 import styles from "./HiddenSessionsPage.module.css";
 import { useSessionRemoval } from "./useSessionRemoval";
 
@@ -16,15 +17,13 @@ export function HiddenSessionsPage() {
   const machineName = (id: string) => machines.find((machine) => machine.id === id)?.name ?? id;
 
   return (
-    <div className={styles.page}>
-      <header className={styles.header}>
-        <h1 className={styles.title}>Hidden Sessions</h1>
-        {hidden.length > 0 && (
-          <Button type="button" disabled={removal.busy} onClick={() => setConfirming(true)}>
-            Delete all {hidden.length}…
-          </Button>
-        )}
-      </header>
+    <Page>
+      <PageHeading heavy="Hidden Sessions" light={hidden.length > 0 ? String(hidden.length) : undefined} compact />
+      {hidden.length > 0 && (
+        <button type="button" className={`${page.action} ${styles.remove}`} disabled={removal.busy} onClick={() => setConfirming(true)}>
+          Delete all {hidden.length}…
+        </button>
+      )}
       {removal.error && (
         <p className={styles.error} role="alert">
           {removal.error}
@@ -36,14 +35,14 @@ export function HiddenSessionsPage() {
         <ul className={styles.list}>
           {hidden.map((session) => (
             <li key={session.id} className={styles.row}>
-              <StateTag state={session.state} size="sm" />
+              <StateTag state={session.state} size="sm" variant="line" />
               <Link className={styles.name} to={`/app/sessions/${session.id}`}>
                 {session.name}
               </Link>
               <span className={styles.machine}>{machineName(session.machine)}</span>
-              <Button type="button" disabled={removal.busy} onClick={() => void removal.restore([session.id])}>
+              <button type="button" className={page.action} disabled={removal.busy} onClick={() => void removal.restore([session.id])}>
                 Restore
-              </Button>
+              </button>
             </li>
           ))}
         </ul>
@@ -60,6 +59,6 @@ export function HiddenSessionsPage() {
         }}
         onCancel={() => setConfirming(false)}
       />
-    </div>
+    </Page>
   );
 }

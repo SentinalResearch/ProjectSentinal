@@ -1,111 +1,119 @@
+/* `hidden` holds the ripple and the dot that fills the page on success. */
 .root {
   position: relative;
-  height: 100vh;
-  overflow-y: auto;
+  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  padding: calc(28px + var(--safe-top)) 32px calc(40px + var(--safe-bottom));
   background: var(--bg-0);
   color: var(--text-1);
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .main {
-  position: relative;
   flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  /* Clears the fixed live island. */
-  padding: var(--shell-top) 24px 56px;
-}
-
-.frame {
-  width: 100%;
-  max-width: 880px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 40px 0;
-}
-
-.left {
-  flex: 1 1 340px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 28px;
-  padding-right: 48px;
-}
-
-.markSlot {
-  height: 88px;
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+  gap: 32px;
+  padding-top: 56px;
 }
 
 .copy {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.overline {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-}
-
-.title {
-  margin: 0;
-  min-height: 96px;
-  font-size: 48px;
-  line-height: 48px;
-  font-weight: 800;
-  letter-spacing: -0.04em;
-  text-wrap: balance;
-}
-
-.cursor {
-  display: inline-block;
-  width: 0.42em;
-  height: 0.78em;
-  margin-left: 4px;
-  vertical-align: -0.04em;
-  background: var(--accent);
-  animation: tg-blink 1s step-end infinite;
-}
-
-.body {
-  margin: 0;
-  font-size: 15px;
-  line-height: 22px;
-  color: var(--text-2);
-  text-wrap: pretty;
-  transition: opacity 0.4s;
-}
-
-.right {
-  flex: 1 1 340px;
+  position: relative;
+  z-index: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  padding-left: 48px;
-  border-left: 1px solid var(--line);
 }
 
-.foot {
-  font-size: 12px;
-  line-height: 17px;
-  color: var(--text-3);
+.title {
+  margin-left: -4px;
+  font-size: clamp(60px, 8.4vw, 124px);
+  line-height: 1;
+  letter-spacing: -0.06em;
+}
+.heavy,
+.light {
+  display: block;
+}
+.heavy {
+  font-weight: 800;
+}
+.light {
+  padding-bottom: 0.08em;
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.dot {
+  display: inline-block;
+  width: 0.19em;
+  height: 0.19em;
+  margin-left: 0.05em;
+  border-radius: 50%;
+}
+
+.body {
+  max-width: 46ch;
+  padding: 20px 0 36px;
+  font-size: 17px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
   text-wrap: pretty;
 }
 
-@media (max-width: 640px) {
-  .left,
-  .right {
-    padding-left: 0;
-    padding-right: 0;
-    border-left: 0;
+.foot {
+  max-width: 60ch;
+  margin-top: auto;
+  padding-top: 40px;
+  font-size: 14px;
+  color: var(--text-3);
+}
+
+.mark {
+  align-self: center;
+  justify-self: end;
+  width: 100%;
+  max-width: 420px;
+}
+.mark[data-ok] {
+  position: relative;
+  z-index: 2;
+}
+
+@media (max-width: 860px) {
+  .root {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+  .head {
+    justify-content: flex-end;
+  }
+  .logo {
+    display: none;
+  }
+  .main {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    padding-top: 0;
+  }
+  .copy {
+    flex: 1 0 auto;
+  }
+  .mark {
+    order: -1;
+    align-self: flex-start;
+    width: 88px;
+    margin: -40px 0 0 -14px;
   }
 }

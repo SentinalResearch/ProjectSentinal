@@ -32,7 +32,7 @@ function renderShell(path: string) {
         <AuthProvider>
           <Routes>
             <Route path="/app" element={<AppShell />}>
-              <Route path="overview" element={<TopLevel title="Overview" />} />
+              <Route path="overview" element={<TopLevel title="Sessions" />} />
               <Route path="split" element={<TopLevel title="Terminals" />} />
               <Route path="history" element={<TopLevel title="History" />} />
               <Route path="*" element={<Where />} />
@@ -51,69 +51,94 @@ describe("phone shell (MOBILE_GLASS_SPEC.md §1)", () => {
     vi.restoreAllMocks();
   });
 
-  it("over the terminal the island docks to the top edge and the prompt pill steps aside", () => {
+  it("over the terminal the top row docks to the edge and the bottom bar steps aside", () => {
     setViewport(390);
     renderShell("/app/sessions/qwen/terminal");
     expect(screen.getByRole("navigation", { name: "Sentinal" })).toHaveAttribute("data-docked", "true");
-    expect(screen.queryByRole("button", { name: /^Open the prompt/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Search or type a command/ })).not.toBeInTheDocument();
   });
 
-  it("elsewhere the island floats", () => {
+  it("elsewhere the top row is not docked", () => {
     setViewport(390);
     renderShell("/app/overview");
     expect(screen.getByRole("navigation", { name: "Sentinal" })).not.toHaveAttribute("data-docked");
   });
 
-  it("has an island (logo, page, one live item, unread count) and a prompt pill — no top bar, tab bar, or menu", async () => {
+  it("has the mark and unread count on top, and Menu, search and New at the bottom", async () => {
     setViewport(390);
     renderShell("/app/overview");
-    const island = screen.getByRole("navigation", { name: "Sentinal" });
-    expect(within(island).getByRole("link", { name: "Overview" })).toBeInTheDocument();
-    expect(within(island).getByText("Overview", { selector: "span" })).toBeInTheDocument();
-    expect(await within(island).findByRole("button", { name: /^\d+ unread notifications?$/ })).toBeInTheDocument();
-    expect(within(island).getByRole("link", { name: /failed$/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Open the prompt/ })).toHaveTextContent("go, run, find, y / n…");
-    expect(screen.queryByRole("banner")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Search" })).not.toBeInTheDocument();
+    const top = screen.getByRole("navigation", { name: "Sentinal" });
+    expect(within(top).getByRole("link", { name: "Sentinal, home" })).toBeInTheDocument();
+    expect(await within(top).findByRole("button", { name: /^\d+ unread notifications?$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Menu" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "Search or type a command" })).toHaveTextContent("Search");
+    expect(screen.getByRole("button", { name: "New session" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Tabs" })).not.toBeInTheDocument();
-    // The prompt is the fast path; tapping the page name shows the main places.
-    expect(screen.queryByRole("group", { name: "Places" })).not.toBeInTheDocument();
-    await userEvent.setup().click(within(island).getByRole("button", { name: /Go somewhere/ }));
-    const places = screen.getByRole("group", { name: "Places" });
-    for (const name of ["Overview", "Machines", "History", "Recipes", "Settings"]) {
-      expect(within(places).getByRole("link", { name })).toBeInTheDocument();
-    }
+  });
+
+  it("Menu shows every place as a full page; choosing one goes there and closes it", async () => {
+    setViewport(390);
+    renderShell("/app/overview");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Menu" }));
+    const menu = within(screen.getByRole("dialog", { name: "Menu" }));
+    expect(menu.getAllByRole("link").map((link) => link.textContent)).toEqual(["Sessions", "Agents", "Machines", "History", "Recipes", "Settings"]);
+    expect(menu.getByRole("link", { name: "Sessions" })).toHaveAttribute("aria-current", "page");
+    expect(menu.getByRole("radio", { name: "Light" })).toBeInTheDocument();
+    // The page under it cannot be reached meanwhile.
+    expect(document.querySelector("main")).toHaveAttribute("inert");
+    await user.click(menu.getByRole("link", { name: "History" }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/app/history");
+    expect(screen.queryByRole("dialog", { name: "Menu" })).not.toBeInTheDocument();
+    expect(document.querySelector("main")).not.toHaveAttribute("inert");
+  });
+
+  it("the menu closes on Escape, on Close, and on the page you are already on", async () => {
+    setViewport(390);
+    renderShell("/app/overview");
+    const user = userEvent.setup();
+    const closed = () => expect(screen.queryByRole("dialog", { name: "Menu" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Menu" }));
+    await user.keyboard("{Escape}");
+    closed();
+    expect(screen.getByRole("button", { name: "Menu" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Menu" }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    closed();
+    await user.click(screen.getByRole("button", { name: "Menu" }));
+    await user.click(screen.getByRole("link", { name: "Sessions" }));
+    closed();
   });
 
   it("uses the desktop glass shell from 768 px (START_HERE.md)", () => {
     setViewport(900);
     renderShell("/app/overview");
     expect(screen.getByRole("navigation", { name: "Sentinal" })).toBeInTheDocument();
-    expect(screen.queryByText("go, run, find, y / n…")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Menu" })).not.toBeInTheDocument();
   });
 
   it("has the glass island and prompt at 1440 px (GLASS_SPEC.md)", () => {
     setViewport(1440);
     renderShell("/app/overview");
     expect(screen.getByRole("navigation", { name: "Sentinal" })).toBeInTheDocument();
-    expect(screen.queryByText("go, run, find, y / n…")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Menu" })).not.toBeInTheDocument();
   });
 
   it("keeps the phone layout when a phone turns to landscape, but not for a short desktop window", () => {
     setViewport(844, { height: 390, coarse: true });
     const { unmount } = renderShell("/app/overview");
-    expect(screen.getByText("go, run, find, y / n…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Menu" })).toBeInTheDocument();
     unmount();
     setViewport(844, { height: 390, coarse: false });
     renderShell("/app/overview");
-    expect(screen.queryByText("go, run, find, y / n…")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Menu" })).not.toBeInTheDocument();
   });
 
   it("the prompt pill opens the prompt; go navigates and the menu's job is done by the prompt", async () => {
     setViewport(390);
     renderShell("/app/overview");
     const user = userEvent.setup();
-    const pill = screen.getByRole("button", { name: /^Open the prompt/ });
+    const pill = screen.getByRole("button", { name: /^Search or type a command/ });
     await user.click(pill);
     await user.keyboard("go history");
     await user.keyboard("{Enter}");
@@ -130,7 +155,7 @@ describe("phone shell (MOBILE_GLASS_SPEC.md §1)", () => {
     renderShell("/app/history");
     const user = userEvent.setup();
     await screen.findByRole("button", { name: /^\d+ unread notifications?$/ });
-    await user.click(screen.getByRole("button", { name: /^Open the prompt/ }));
+    await user.click(screen.getByRole("button", { name: /^Search or type a command/ }));
     const command = screen.getByRole("combobox", { name: "Command" });
     expect(command).toHaveAttribute("inputmode", "none");
     const keys = screen.getByRole("group", { name: "Terminal keyboard" });
@@ -142,7 +167,7 @@ describe("phone shell (MOBILE_GLASS_SPEC.md §1)", () => {
     expect(screen.queryByRole("dialog", { name: "Prompt" })).not.toBeInTheDocument();
   });
 
-  it("the unread count opens the inbox under the island; Open goes to that Session", async () => {
+  it("the unread count opens the inbox under the top row; Open goes to that Session", async () => {
     setViewport(390);
     renderShell("/app/history");
     const user = userEvent.setup();

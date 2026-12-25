@@ -1,14 +1,15 @@
 import { useEffect, useId, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
-import { AgentStateChip } from "../../components/AgentStateChip";
 import { PromptChoices } from "../../components/PromptChoices";
-import { StateIcon } from "../../components/StateIcon";
 import { answerPrompt, canAnswer, offeredChoices } from "../../data/actions";
 import { AGENT_STATUS_WORD, agentPercent, agentProgressParts, reporterName } from "../../data/agentState";
 import { needsAttention } from "../../data/format";
 import { useLiveData } from "../../data/LiveDataContext";
 import type { Machine, Session } from "../../data/types";
+import { DotRow } from "./dashboard/Dots";
+import { Choices, Page, PageHeading } from "./page/Page";
+import page from "./page/Page.module.css";
 import styles from "./AgentsPage.module.css";
 
 /** The four filters of the Agents view (6.5). */
@@ -104,57 +105,37 @@ export function AgentsView({
   const machineName = (id: string) => machines.find((machine) => machine.id === id)?.name ?? id;
 
   return (
-    <div className={styles.page}>
-      <header className={styles.header}>
-        <h1 className={styles.title}>Agents</h1>
-        <p className={styles.subtitle}>
-          {all.length} agent{all.length === 1 ? "" : "s"}
-          {needs > 0 && (
-            <>
-              {" · "}
-              <span className={styles.accent}>{needs} need{needs === 1 ? "s" : ""} you</span>
-            </>
-          )}
-        </p>
-      </header>
-
-      <div className={styles.filters} role="group" aria-label="Show">
-        {FILTERS.map(({ key, label }) => (
-          <button key={key} type="button" className={styles.pill} aria-pressed={filter === key} onClick={() => onFilter(key)}>
-            {label}
-            <span className={styles.pillCount}>{count(key)}</span>
-          </button>
-        ))}
-      </div>
+    <Page>
+      <PageHeading
+        heavy={all.length === 0 ? "No agents" : `${all.length} agent${all.length === 1 ? "" : "s"}`}
+        light={needs > 0 ? `${needs} need${needs === 1 ? "s" : ""} you` : undefined}
+      />
+      <Choices label="Show" value={filter} options={FILTERS.map(({ key, label }) => ({ value: key, label, count: count(key) }))} onChange={onFilter} />
 
       {groups.length === 0 ? (
         <div className={styles.empty}>
-          <p>No agents here yet.</p>
-          <p className={styles.muted}>
-            Run Claude Code, Codex or any agent in a Sentinal terminal. It can report its task with{" "}
-            <code>sentinal agent-state</code>, and a script can print <code>::sentinal task</code> lines.
-          </p>
+          <p>{all.length === 0 ? "No agents here yet." : "No agents here right now."}</p>
+          {all.length === 0 && (
+            <p className={styles.muted}>
+              Run Claude Code, Codex or any agent in a Sentinal terminal. It can report its task with{" "}
+              <code>sentinal agent-state</code>, and a script can print <code>::sentinal task</code> lines.
+            </p>
+          )}
         </div>
       ) : (
         groups.map((group) => (
-          <section key={group.label} className={styles.group} aria-label={group.label}>
-            <h2 className={styles.groupHead}>
-              <span>{group.label}</span>
-              <span className={styles.muted}>
-                {group.sessions.length} agent{group.sessions.length === 1 ? "" : "s"}
-              </span>
-            </h2>
+          <section key={group.label} aria-label={group.label}>
             {group.sessions.map((session) => (
-              <AgentRow key={session.id} session={session} machineName={machineName(session.machine)} now={now} />
+              <AgentRow key={session.id} session={session} group={group.label} machineName={machineName(session.machine)} now={now} />
             ))}
           </section>
         ))
       )}
-    </div>
+    </Page>
   );
 }
 
-function AgentRow({ session, machineName, now }: { session: Session; machineName: string; now: number }) {
+function AgentRow({ session, group, machineName, now }: { session: Session; group: string; machineName: string; now: number }) {
   const navigate = useNavigate();
   const titleId = `agent-${useId()}`;
   const state = session.agentState;
@@ -163,62 +144,42 @@ function AgentRow({ session, machineName, now }: { session: Session; machineName
   const percent = agentPercent(state);
   const answerable = canAnswer(session);
   const choices = answerable && offeredChoices(session).length > 0;
-  const open = () => navigate(`/app/sessions/${session.id}`);
+  const open = () => navigate(`/app/sessions/${encodeURIComponent(session.id)}`);
   const statusWord = state ? AGENT_STATUS_WORD[state.status] : session.state === "WAITING" ? "waiting" : session.state.toLowerCase();
-  const facts = [parts.steps, parts.said, parts.pace, parts.onTask].filter(Boolean);
+  const said = session.state === "WAITING" && session.prompt ? session.prompt : state?.detail;
 
   return (
-    <article className={styles.row} aria-labelledby={titleId} data-bucket={bucket(session)}>
-      <StateIcon state={session.state} size={20} />
+    <article className={styles.agent} aria-labelledby={titleId} data-bucket={bucket(session)}>
       <div className={styles.body}>
-        <h3 className={styles.rowTitle} id={titleId}>
-          <button type="button" className={styles.titleButton} onClick={open}>
+        <p className={styles.meta}>
+          <span className={styles.status}>{statusWord}</span> {who} on {machineName}, {group}
+        </p>
+        <h2 className={styles.task} id={titleId}>
+          <button type="button" onClick={open}>
             {parts.task ?? session.name}
           </button>
-          <span className={styles.who}>{who}</span>
-          <span className={styles.status} data-status={state?.status ?? session.state}>
-            {statusWord}
-          </span>
-        </h3>
-        <p className={styles.meta}>
-          {machineName}
-          {session.state === "WAITING" && session.prompt ? (
-            <>
-              {" · "}
-              <span className={styles.mono}>{session.prompt}</span>
-            </>
-          ) : (
-            state?.detail && <> · {state.detail}</>
-          )}
-        </p>
-        {facts.length > 0 && (
-          // Reported values (steps, the agent's ETA) carry the solid outline;
-          // Sentinal's own pace and time on task stay plain.
-          <p className={styles.facts}>
-            {parts.steps && (
-              <span className={styles.reported} title={`Reported by ${who}, not measured by Sentinal`}>
-                {parts.steps}
-              </span>
-            )}
-            {parts.said && <span className={styles.reported}>{parts.said}</span>}
-            {parts.pace && <span>{parts.pace}</span>}
-            {parts.onTask && <span className={styles.muted}>{parts.onTask}</span>}
-          </p>
-        )}
-        {!state?.task && state && <AgentStateChip session={session} compact />}
+        </h2>
+        {said && <p className={styles.said}>{said}</p>}
         {choices && (
           <div className={styles.choices}>
             <PromptChoices session={session} />
           </div>
         )}
       </div>
-      <div className={styles.actions}>
-        {percent !== undefined && (
-          <span className={styles.percent} data-quiet={state?.status !== "WORKING" || undefined} aria-label={`${who} says ${percent} % done`}>
-            {percent} %
-          </span>
+      <div className={styles.progress}>
+        {percent !== undefined && <DotRow percent={percent} kind="reported" label={`${who} says ${percent} % done`} />}
+        {(percent !== undefined || parts.steps) && (
+          <p title={`Reported by ${who}, not measured by Sentinal`}>
+            {[percent !== undefined && `${percent} %`, parts.steps].filter(Boolean).join(", ")}, says {who}
+          </p>
         )}
-        {answerable && !choices ? (
+        {parts.said && <p>{parts.said}</p>}
+        {/* Sentinal's own numbers: its pace, and the time on this task. */}
+        {parts.pace && <p>{parts.pace}</p>}
+        {parts.onTask && <p>{parts.onTask}</p>}
+      </div>
+      <div className={styles.actions}>
+        {answerable && !choices && (
           <>
             <button type="button" className={styles.yes} onClick={() => void answerPrompt(session.id, "y")} aria-label={`Answer y to ${session.name}`}>
               y
@@ -227,11 +188,10 @@ function AgentRow({ session, machineName, now }: { session: Session; machineName
               n
             </button>
           </>
-        ) : (
-          <button type="button" className={styles.pill} onClick={open}>
-            Open
-          </button>
         )}
+        <button type="button" className={page.action} onClick={open} aria-label={`Open ${session.name}`}>
+          Open →
+        </button>
       </div>
     </article>
   );

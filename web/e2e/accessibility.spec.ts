@@ -54,6 +54,7 @@ const PAGES = [
   "/app/overview",
   "/app/split",
   "/app/agents",
+  "/app/machines",
   "/app/history",
   "/app/recipes",
   "RECIPE",
@@ -130,15 +131,18 @@ for (const theme of THEMES) {
       await expect(page.getByText("Sign out every browser and terminal?")).toBeVisible();
       await check("confirm dialog");
       await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "Open the prompt" }).click();
+      await page.getByRole("button", { name: "Search or type a command" }).click();
       await expect(page.getByRole("combobox", { name: "Command" })).toBeVisible();
       await check("prompt");
       await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: /^You are on/ }).focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("group", { name: "Places" })).toBeVisible();
-      await check("places menu");
+      // Below 768 px the places are behind Menu.
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.getByRole("button", { name: "Menu", exact: true }).click();
+      await expect(page.getByRole("dialog", { name: "Menu" })).toBeVisible();
+      await check("phone menu");
       await page.keyboard.press("Escape");
+      if (size) await page.setViewportSize(size);
       await page.getByRole("button", { name: /unread notification|^Notifications$/ }).first().click();
       await expect(page.getByRole("dialog", { name: "Notifications" })).toBeVisible();
       await check("notifications");
@@ -161,7 +165,7 @@ for (const theme of THEMES) {
       await page.waitForURL(/\/app\//);
       const broken = await auditPages(page, [...PAGES, "SESSION/terminal"], theme);
       await page.goto("/app/overview");
-      await page.getByRole("button", { name: /^Open the prompt/ }).click();
+      await page.getByRole("button", { name: /^Search or type a command/ }).click();
       await expect(page.getByRole("combobox", { name: "Command" })).toBeVisible();
       await settle(page);
       broken.push(...(await audit(page)).map((line) => `prompt: ${line}`));

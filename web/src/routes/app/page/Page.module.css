@@ -1,0 +1,359 @@
+/* What every page is made of: type on the paper, no boxes and no ruled lines. */
+.page {
+  padding: 0 32px 72px;
+  color: var(--text-1);
+  font-size: 15px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A page that rises into place when it opens. */
+.enter {
+  animation: page-in var(--settle) var(--ease-out);
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.title {
+  margin-left: -4px;
+  padding: clamp(24px, 4.6vw, 72px) 0 clamp(40px, 5vw, 80px);
+  font-size: clamp(52px, 8.4vw, 124px);
+  line-height: 0.92;
+  font-weight: 800;
+  letter-spacing: -0.06em;
+  overflow-wrap: anywhere;
+}
+.title[data-compact] {
+  padding: 28px 0 20px;
+  font-size: clamp(40px, 4.4vw, 64px);
+}
+.light {
+  display: inline-block;
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+/* The site's blue dot after a heavy word. */
+:is(.dotted, .sectionTitle)::after {
+  content: "";
+  display: inline-block;
+  width: 0.19em;
+  height: 0.19em;
+  margin-left: 0.05em;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 9fr);
+  column-gap: 32px;
+  align-items: start;
+  padding-top: 112px;
+}
+.section > * {
+  grid-column: 2;
+}
+.section > .sectionHead {
+  grid-column: 1;
+  grid-row: 1 / span 40;
+}
+
+.sectionTitle {
+  font-size: 44px;
+  line-height: 44px;
+  font-weight: 700;
+  letter-spacing: -0.05em;
+}
+
+.sectionTools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  padding-top: 8px;
+}
+
+.tool,
+.all {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.tool[aria-pressed]::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+}
+.tool[aria-pressed="true"] {
+  color: var(--text-1);
+}
+.tool[aria-pressed="true"]::before {
+  background: var(--accent);
+  box-shadow: none;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+}
+.choices .tool {
+  font-size: 15px;
+  font-weight: 600;
+}
+.count {
+  margin-left: 6px;
+  color: var(--text-3);
+  font-weight: 400;
+}
+.action {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-1);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.action:disabled {
+  color: var(--text-3);
+}
+.all {
+  margin-top: 24px;
+  color: var(--text-1);
+  font-size: 15px;
+  font-weight: 600;
+}
+.title + .all {
+  margin: -24px 0 40px;
+}
+
+:is(.tool, .all, .action:enabled):hover,
+.running:hover .rowName,
+.machine:hover .machineName,
+.idle a:hover,
+.feedItem:enabled:hover .rowName {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.empty {
+  padding: 10px 0;
+  font-size: 18px;
+  color: var(--text-2);
+}
+
+/* Running */
+
+.running {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 380px) 150px;
+  gap: 32px;
+  align-items: center;
+  min-height: 52px;
+  color: inherit;
+  text-decoration: none;
+}
+.running[data-away] {
+  color: var(--text-2);
+}
+
+.runningName {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.rowName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.where {
+  flex: none;
+  color: var(--text-3);
+  font-size: 14px;
+}
+.how {
+  min-width: 0;
+}
+.words {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+.end {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-2);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Machines */
+
+.machines {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 40px;
+}
+.machine {
+  max-width: 420px;
+  color: inherit;
+  text-decoration: none;
+}
+.machineName {
+  display: block;
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+.machine[data-offline] .machineName {
+  color: var(--text-2);
+}
+.fact {
+  display: block;
+  padding: 2px 0 14px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-2);
+}
+
+.idle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 40px;
+}
+.idle a {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  color: var(--text-2);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+/* While you were away */
+
+.feed {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.feedItem {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: baseline;
+  min-height: 44px;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.feedItem:disabled {
+  cursor: default;
+}
+.feedItem .end {
+  text-align: left;
+}
+
+:is(.tool, .all, .action, .running, .machine, .idle a, .feedItem):focus-visible {
+  outline: 2px solid var(--accent-fg);
+  outline-offset: 3px;
+}
+
+.muted {
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+/* Narrow windows and phones: one column. */
+@media (max-width: 1023px) {
+  .section {
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: 72px;
+  }
+  .section > *,
+  .section > .sectionHead {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .sectionHead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 20px;
+    padding-bottom: 12px;
+  }
+  .sectionTitle {
+    font-size: 36px;
+    line-height: 40px;
+  }
+  .sectionTools {
+    padding-top: 0;
+  }
+  .running {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 240px) 130px;
+    gap: 20px;
+  }
+}
+
+/* Phones: the dots go under the name. */
+.page[data-phone] {
+  padding: 0 24px 24px;
+}
+.page[data-phone] .title {
+  margin-left: -2px;
+  padding: 4px 0 32px;
+  font-size: clamp(44px, 14.4vw, 58px);
+}
+.page[data-phone] .title[data-compact] {
+  padding-bottom: 16px;
+}
+.page[data-phone] .light {
+  display: block;
+}
+.page[data-phone] .running {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 16px;
+  padding: 10px 0;
+}
+.page[data-phone] .runningName {
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.page[data-phone] .how {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}

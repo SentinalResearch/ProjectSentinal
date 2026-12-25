@@ -97,7 +97,7 @@ export function WorkerUpdatesCard({ pollMs = 5_000 }: { pollMs?: number }) {
 
   return (
     <section className={styles.card} aria-label="Worker updates">
-      <span className={styles.overline}>WORKER UPDATES</span>
+      <span className={styles.overline}>Worker updates</span>
       <p className={styles.muted}>
         {available} on stable · {behind.length} of {workers.length} workers behind
       </p>
@@ -152,7 +152,7 @@ export function WorkerUpdatesCard({ pollMs = 5_000 }: { pollMs?: number }) {
         ) : (
           <ConfirmDialog
             open
-            overline="UPDATE WORKER"
+            overline="Update worker"
             question={question}
             consequence={consequence}
             confirmLabel={confirmLabel}

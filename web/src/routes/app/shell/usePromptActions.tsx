@@ -13,7 +13,7 @@ import { useNewSession } from "../NewSession";
 import { useSessionRemoval } from "../useSessionRemoval";
 import type { PromptSuggestion } from "./promptGrammar";
 
-/** Asks whichever island is showing to open its inbox. */
+/** Asks whichever bar is showing to open its inbox. */
 export const OPEN_INBOX_EVENT = "sentinal:open-inbox";
 
 /**
@@ -100,7 +100,7 @@ export function usePromptActions(): {
       />
       <ConfirmDialog
         open={Boolean(deletingSession)}
-        overline="DELETE PERMANENTLY"
+        overline="Delete permanently"
         question={`Delete ${deletingSession?.name ?? ""}?`}
         consequence="This erases the Session and its saved output. It cannot be undone."
         confirmLabel="Delete permanently"
@@ -113,7 +113,7 @@ export function usePromptActions(): {
       />
       <ConfirmDialog
         open={Boolean(endingSession)}
-        overline="END TERMINAL"
+        overline="End terminal"
         question={`End ${endingSession?.name ?? ""}?`}
         consequence="Sends Ctrl-C, then closes the terminal if it is still open. Its output is kept and it moves to Done."
         confirmLabel="End"

@@ -9,15 +9,16 @@
   max-width: calc(100vw - 32px);
   padding: 12px 14px;
   color: var(--text-1);
-  background: var(--bg-2);
-  border: 1px solid var(--line-strong);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+  background: var(--bg-0);
+  box-shadow: var(--edge);
 }
 
 .prompt button {
   color: var(--bg-0);
   background: var(--text-1);
   border: 0;
-  padding: 8px 10px;
+  border-radius: var(--radius-pill);
+  min-height: 36px;
+  padding: 0 16px;
   cursor: pointer;
 }

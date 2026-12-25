@@ -7,6 +7,8 @@ import { StateTag } from "../../components/StateTag";
 import { useLiveData } from "../../data/LiveDataContext";
 import { useIsPhone } from "../../hooks/useViewport";
 import { PhoneTerminals } from "./phone/PhoneTerminals";
+import { Choices } from "./page/Page";
+import page from "./page/Page.module.css";
 import { SplitPane } from "./SplitPane";
 import styles from "./SplitViewPage.module.css";
 
@@ -108,32 +110,20 @@ function DesktopSplitView() {
         </span>
         <MockBadge />
         <div className={styles.headRight}>
-          <span className={styles.layoutLabel}>Layout</span>
-          <div className={styles.layoutGroup}>
-            {LAYOUTS.map((k) => (
-              <button
-                key={k}
-                type="button"
-                className={styles.layoutBtn}
-                style={{
-                  background: n === k ? "var(--text-1)" : "transparent",
-                  color: n === k ? "var(--bg-0)" : "var(--text-2)",
-                }}
-                onClick={() => pickLayout(k)}
-              >
-                {k}
-              </button>
-            ))}
-          </div>
+          <Choices
+            label="Terminals on screen"
+            value={String(n)}
+            options={LAYOUTS.map((k) => ({ value: String(k), label: String(k) }))}
+            onChange={(k) => pickLayout(Number(k))}
+          />
           <div className={styles.addWrap} ref={addRef}>
             <button
               type="button"
-              className={styles.addBtn}
-              style={{ color: canAdd ? "var(--text-1)" : "var(--text-3)" }}
-              disabled={n >= 4}
+              className={page.action}
+              disabled={!canAdd}
               onClick={() => setAddOpen((o) => !o)}
             >
-              + Add terminal
+              Add a terminal
             </button>
             {addOpen && canAdd && (
               <div className={styles.addMenu}>
@@ -175,8 +165,8 @@ function DesktopSplitView() {
         {n === 0 && (
           <div className={styles.empty}>
             <span>No terminals open.</span>
-            <button type="button" className={styles.emptyAdd} onClick={() => setAddOpen(true)} disabled={!canAdd}>
-              + Add terminal
+            <button type="button" className={page.action} onClick={() => setAddOpen(true)} disabled={!canAdd}>
+              Add a terminal
             </button>
           </div>
         )}

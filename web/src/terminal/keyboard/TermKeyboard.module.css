@@ -1,12 +1,12 @@
-/* MOBILE_GLASS_SPEC §4: panel, rows, keys. Terminal chrome, so fixed colours in both themes. */
+/* MOBILE_GLASS_SPEC §4: panel, rows, keys. Follows the theme like the terminal above it. */
 .panel {
   display: flex;
   flex-direction: column;
   gap: 7px;
   padding: 6px 4px calc(6px + var(--safe-bottom, 0px));
-  background: rgba(22, 22, 26, 0.96);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
-  color: #f2f2f0;
+  background: var(--bg-1);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text-1) 10%, transparent);
+  color: var(--text-1);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   user-select: none;
@@ -36,8 +36,8 @@
   gap: 1px;
   padding: 0 2px;
   border: 0;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.11);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--text-1) 11%, transparent);
   color: inherit;
   font: inherit;
   font-size: 17px;
@@ -45,7 +45,7 @@
 }
 
 .key:active {
-  background: rgba(255, 255, 255, 0.2);
+  background: color-mix(in srgb, var(--text-1) 20%, transparent);
 }
 
 .key:focus-visible {
@@ -62,13 +62,13 @@
   font-size: 9px;
   line-height: 1;
   /* ≥ 4.5:1 on any key, in both themes. */
-  color: rgba(242, 242, 240, 0.72);
+  color: var(--text-2);
 }
 
 /* Accessory and modifier keys: quieter, with a 1 px edge. */
 .mod {
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  background: color-mix(in srgb, var(--text-1) 5%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-1) 10%, transparent);
   font-size: 13px;
 }
 
@@ -80,11 +80,11 @@
 .mod[data-state="locked"] {
   background: var(--accent);
   box-shadow: none;
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .mod[data-state="locked"] {
-  box-shadow: inset 0 -3px 0 #fff;
+  box-shadow: inset 0 -3px 0 var(--on-accent);
 }
 
 .wide {
@@ -98,11 +98,11 @@
 
 .enter {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .snippet {
-  background: color-mix(in srgb, var(--accent) 28%, rgba(255, 255, 255, 0.05));
+  background: color-mix(in srgb, var(--accent) 28%, color-mix(in srgb, var(--text-1) 5%, transparent));
   font-size: 12px;
   white-space: nowrap;
   letter-spacing: -0.03em;
@@ -125,8 +125,8 @@
   height: 30px;
   padding: 0 12px;
   border: 0;
-  border-radius: 15px;
-  background: rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--text-1) 8%, transparent);
   color: inherit;
   font: inherit;
   font-size: 13px;
@@ -150,17 +150,17 @@
 }
 
 .danger {
-  background: color-mix(in srgb, var(--s-failed) 30%, rgba(255, 255, 255, 0.05));
+  background: color-mix(in srgb, var(--s-failed-fg) 7%, var(--bg-0));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--s-failed) 70%, transparent);
-  color: #ff6b61;
+  color: var(--destructive-fg);
 }
 
 .notice {
   align-self: flex-start;
   margin: 0 2px;
   padding: 6px 10px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--text-1) 6%, transparent);
   font-size: 12px;
 }
 
@@ -168,7 +168,7 @@
   margin: 2px 0;
   text-align: center;
   font-size: 12px;
-  color: rgba(242, 242, 240, 0.72);
+  color: var(--text-2);
 }
 
 .panel[data-compact] {

@@ -5,6 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { AuthProvider } from "../../context/AuthContext";
 import { ThemeProvider } from "../../context/ThemeContext";
+import { store } from "../../data/mock/store";
 import { dataAdapter } from "../../data";
 import { PageShell } from "../../test-shell";
 import { SessionDetailPage } from "./SessionDetailPage";
@@ -36,7 +37,7 @@ describe("SessionDetailPage", () => {
 
     expect(await screen.findByRole("heading", { name: "Qwen Training" })).toBeInTheDocument();
     expect(screen.getByText("epoch 68/100")).toBeInTheDocument();
-    expect(screen.getByText("LOSS")).toBeInTheDocument();
+    expect(screen.getByText("Loss")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Live resources" })).toBeInTheDocument();
     expect(screen.getByTestId("terminal-host")).toBeInTheDocument();
   });
@@ -62,8 +63,8 @@ describe("SessionDetailPage", () => {
     const ordered = [
       within(details).getByRole("navigation", { name: "Breadcrumb" }),
       within(details).getByRole("heading", { name: "Qwen Training" }),
-      within(details).getByText("LOSS"),
-      within(details).getByText("HEALTH"),
+      within(details).getByText("Loss"),
+      within(details).getByText("Health"),
       within(details).getByText("Events"),
     ];
     for (let i = 1; i < ordered.length; i += 1) {
@@ -102,7 +103,7 @@ describe("SessionDetailPage", () => {
   it("renders the failed panel for a FAILED session with a result", async () => {
     renderSession("/app/sessions/pytest");
 
-    expect(await screen.findByText("FAILURE SUMMARY")).toBeInTheDocument();
+    expect(await screen.findByText("What failed")).toBeInTheDocument();
     expect(screen.getByText("3 failed")).toBeInTheDocument();
     expect(screen.getByText("182 passed · 42s")).toBeInTheDocument();
     expect(screen.getByText(/Session ended — output saved/)).toHaveTextContent("FAILED");
@@ -112,30 +113,49 @@ describe("SessionDetailPage", () => {
     expect(screen.getByTestId("terminal-host")).toHaveAttribute("data-readonly", "true");
   });
 
-  it("resumes once into one terminal, with the resume in the History list", async () => {
+  it("resumes the same Session in place, once", async () => {
+    const resume = vi.spyOn(dataAdapter, "resumeSession");
     renderSession("/app/sessions/pytest");
     const user = userEvent.setup();
     await screen.findByRole("heading", { name: "pytest" });
 
     await user.dblClick(screen.getByRole("button", { name: "Resume terminal" }));
 
-    expect(await screen.findByText("Resumed 1 time")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("terminal-host")).toHaveAttribute("data-readonly", "false"));
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(resume).toHaveBeenCalledWith("pytest");
     expect(screen.getByRole("heading", { name: "pytest" })).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByText("pytest tests/")).not.toBeInTheDocument());
-    const history = screen.getByRole("region", { name: "Terminal history" });
-    expect(history).toHaveTextContent("2 parts · resumed 1 time");
-    expect(history).toHaveTextContent(/Resumed · before: failed/);
-    expect(history).toHaveTextContent("Started");
-    expect(screen.queryByText(/Part \d of \d/)).not.toBeInTheDocument();
-    const terminals = screen.getAllByTestId("terminal-host");
-    expect(terminals).toHaveLength(1);
-    expect(terminals[0]).toHaveAttribute("data-readonly", "false");
+    expect(screen.queryByRole("button", { name: "Resume terminal" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Session ended/)).not.toBeInTheDocument();
+    // No second part: it is one Session with one terminal.
+    expect(screen.queryByRole("region", { name: "Terminal history" })).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("terminal-host")).toHaveLength(1);
+  });
+
+  it("lists the parts of a terminal an older Sentinal resumed as new Sessions", async () => {
+    const parts = [
+      { id: "part-1", machine: "rtx", name: "Long build", state: "FAILED", capture: "FULL", origin: "UI" },
+      { id: "part-2", machine: "rtx", name: "Long build", state: "IDLE", capture: "FULL", origin: "UI", continuedFrom: "part-1" },
+    ] as const;
+    store.sessions.push(...parts.map((session) => ({ ...session, events: [] })));
+    try {
+      renderSession("/app/sessions/part-2");
+      expect(await screen.findByText("Resumed 1 time")).toBeInTheDocument();
+      const history = screen.getByRole("region", { name: "Terminal history" });
+      expect(history).toHaveTextContent("2 parts · resumed 1 time");
+      expect(history).toHaveTextContent(/Resumed · before: failed/);
+      expect(history).toHaveTextContent("Started");
+      expect(screen.queryByText(/Part \d of \d/)).not.toBeInTheDocument();
+      expect(screen.getAllByTestId("terminal-host")).toHaveLength(1);
+    } finally {
+      store.sessions.splice(store.sessions.findIndex((session) => session.id === "part-1"), parts.length);
+    }
   });
 
   it("renders the waiting panel with y/n for a WAITING session", async () => {
     renderSession("/app/sessions/npm");
 
-    expect(await screen.findByText("WAITING FOR INPUT")).toBeInTheDocument();
+    expect(await screen.findByText("Waiting for input")).toBeInTheDocument();
     expect(screen.getByText("Continue? [y/N]")).toBeInTheDocument();
   });
 

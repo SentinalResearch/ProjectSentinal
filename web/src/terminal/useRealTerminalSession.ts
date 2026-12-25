@@ -150,7 +150,7 @@ export function useRealTerminalSession(
           }
           if (envelope.payload.type === "ERROR") {
             health.count("ERRORS", machine, "ERROR_ATTACH");
-            terminal.write(`\r\n\x1b[38;2;255;59;47m[error] ${envelope.payload.message}\x1b[0m\r\n`);
+            terminal.write(`\r\n\x1b[31m[error] ${envelope.payload.message}\x1b[0m\r\n`);
           }
         } catch {
           // ignore malformed control messages

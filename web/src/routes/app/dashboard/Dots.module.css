@@ -1,0 +1,17 @@
+.row,
+.field {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  fill: none;
+  stroke-linecap: round;
+}
+.row { stroke-width: 6; }
+.field { stroke-width: 8; }
+
+.empty { stroke: var(--dot); }
+.done { stroke: var(--text-1); }
+.now { stroke: var(--accent); }
+
+.row[data-kind="guess"] :is(.done, .now) { stroke-width: 3; }

@@ -8,12 +8,13 @@
   justify-content: space-between;
   align-items: baseline;
   padding-bottom: 8px;
-  border-bottom: 2px solid var(--text-1);
 }
 
 .headTitle {
-  font-size: 15px;
-  font-weight: 800;
+  font-size: 24px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
 }
 
 .headCount {
@@ -29,8 +30,7 @@
   column-gap: 12px;
   align-items: start;
   padding: 8px 4px;
-  border-bottom: 1px solid var(--line);
-  transition: background 0.12s ease;
+  transition: background var(--quick) var(--ease-out);
 }
 
 .row:hover {
@@ -49,6 +49,7 @@
 .square {
   width: 8px;
   height: 8px;
+  border-radius: 50%;
   margin-top: 4.5px;
   flex-shrink: 0;
 }
@@ -94,11 +95,7 @@
 
 /* Glass shell: this section is a glass panel (GLASS_SPEC.md §3). */
 :global([data-glass]) .wrap {
-  overflow: hidden;
-  padding: 16px;
-  border-radius: var(--radius-panel);
-  background: var(--glass-panel);
-  box-shadow: inset 0 0 0 1px var(--glass-edge-soft);
+  padding: 0;
 }
 
 /* Design L4: a guess from the intelligence layer is a dashed ring, never a solid square. */

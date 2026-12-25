@@ -25,6 +25,8 @@ export default defineConfig(({ mode }) => {
       environment: "jsdom",
       include: ["src/**/*.test.{ts,tsx}"],
       setupFiles: "./src/test-setup.ts",
+      // Stylesheets are left out of tests, except when one asks for the text (src/styles/noGreen.test.ts).
+      css: { include: [/\.css\?raw$/] },
     },
   };
 });

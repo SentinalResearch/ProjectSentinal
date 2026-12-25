@@ -106,7 +106,7 @@ export function ControlReleaseCard({ pollMs = 3_000 }: { pollMs?: number }) {
     <section className={styles.card} aria-label="Control release">
       <div className={styles.head}>
         <div className={styles.headText}>
-          <span className={styles.overline}>CONTROL RELEASE</span>
+          <span className={styles.overline}>Control release</span>
           <span className={styles.version}>
             {release.current} · {release.channel === "BETA" ? "beta" : "stable"}
           </span>
@@ -221,7 +221,7 @@ export function ControlReleaseCard({ pollMs = 3_000 }: { pollMs?: number }) {
         ) : (
           <ConfirmDialog
             open={confirming}
-            overline="UPDATE CONTROL"
+            overline="Update control"
             question={question}
             consequence={consequence}
             confirmLabel={`Update to ${offer.version}`}

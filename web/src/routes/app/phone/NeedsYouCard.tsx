@@ -9,7 +9,7 @@ import styles from "./phoneSession.module.css";
 
 const STATE_LINE: Record<string, string> = {
   WAITING: "var(--s-waiting)",
-  FAILED: "var(--s-failed)",
+  FAILED: "var(--s-attention)",
   STALLED: "var(--s-stalled)",
 };
 

@@ -46,8 +46,8 @@ export function HealthCard({ health, interrupted }: HealthCardProps) {
 
   return (
     <div className={styles.card}>
-      <div className={styles.headRow} style={{ background: fill }}>
-        <span className={styles.headLabel}>HEALTH</span>
+      <div className={styles.headRow} style={{ background: fill, "--head-ink": `var(--s-${slug}-ink, var(--ink))` } as CSSProperties}>
+        <span className={styles.headLabel}>Health</span>
         <span className={styles.headValue} style={{ "--health-fg": `var(--s-${slug}-fg)` } as CSSProperties}>
           {overall}
         </span>

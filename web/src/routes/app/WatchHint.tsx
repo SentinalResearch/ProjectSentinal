@@ -5,7 +5,7 @@ import styles from "./ReducedCapturePanel.module.css";
 export function WatchHint({ command }: { command: string }) {
   return (
     <div className={styles.watchHint} aria-label="Watch fully next time">
-      <span className={styles.overline}>WATCH FULLY NEXT TIME</span>
+      <span className={styles.overline}>Watch fully next time</span>
       <code className={`${styles.watchCommand} mono`}>{command}</code>
       <CopyButton text={command} label="Copy" />
     </div>

@@ -157,7 +157,7 @@ export function AccountTab() {
       />
 
       <div className={styles.prototypeRow}>
-        <span className={styles.prototypeLabel}>PROTOTYPE</span>
+        <span className={styles.prototypeLabel}>Prototype</span>
         <button type="button" className={styles.smallBtn} onClick={markExpired}>
           Simulate session expiry
         </button>

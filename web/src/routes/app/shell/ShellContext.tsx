@@ -4,11 +4,11 @@ import type { Session } from "../../../data/types";
 
 /** What any page under the glass shell can ask of it. */
 export interface ShellValue {
-  /** Open the prompt, optionally prefilled (e.g. "go "). */
+  /** Search or type a command, optionally prefilled (e.g. "go "). */
   openPrompt(prefill?: string): void;
-  /** Ask, in the island, before sending Ctrl-C to a Session. */
+  /** Ask, under the top bar, before sending Ctrl-C to a Session. */
   requestInterrupt?(session: Session): void;
-  /** Ask, in the island, before ending a terminal: Ctrl-C, then close its shell. */
+  /** Ask, under the top bar, before ending a terminal: Ctrl-C, then close its shell. */
   requestEnd?(session: Session): void;
 }
 

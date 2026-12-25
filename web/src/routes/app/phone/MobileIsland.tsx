@@ -3,28 +3,24 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import { DevBadge } from "../../../components/DevBadge";
 import { SentinalMark } from "../../../components/SentinalMark";
-import { ThemeSwitch } from "../../../components/ThemeSwitch";
 import { useLiveData } from "../../../data/LiveDataContext";
 import { islandLocation } from "../shell/location";
-import { PlacesMenu } from "../shell/PlacesMenu";
 import { IslandInbox, useUnreadCount } from "../shell/IslandInbox";
 import { OPEN_INBOX_EVENT } from "../shell/usePromptActions";
-import { tickerItems } from "../shell/ticker";
 import type { IslandBack } from "./islandBack";
 import styles from "./MobileIsland.module.css";
 
 /**
- * The phone island (MOBILE_GLASS_SPEC §1): logo · page · the one most urgent
- * live item · the needs-you count. On a detail screen: ‹ back, the title, and
- * the screen's own trailing control. Over the terminal it is `docked`: a
- * flat bar above the terminal instead of glass floating on it.
+ * The top row on a phone: the mark and the unread count. On a detail screen:
+ * ‹ back, the title, and the screen's own trailing control. Moving around
+ * lives in the bottom bar (PhoneBar). Over the terminal it is `docked`: a
+ * short bar in the terminal's own colour.
  */
 export function MobileIsland({ back, docked = false }: { back: IslandBack | null; docked?: boolean }) {
   const navigate = useNavigate();
   const { pathname, search, key } = useLocation();
   const { machines, sessions, terminals } = useLiveData();
   const where = islandLocation(pathname, search, machines, sessions);
-  const [top] = tickerItems(terminals, 1);
   const unread = useUnreadCount(terminals);
   const [inboxOpen, setInboxOpen] = useState(false);
   useEffect(() => {
@@ -35,7 +31,7 @@ export function MobileIsland({ back, docked = false }: { back: IslandBack | null
   const islandRef = useRef<HTMLElement>(null);
   const inboxRef = useRef<HTMLDivElement>(null);
   const machineName = (id: string) => machines.find((machine) => machine.id === id)?.name ?? id;
-  // A tap outside the island and its inbox closes the inbox.
+  // A tap outside the top row and its inbox closes the inbox.
   useEffect(() => {
     if (!inboxOpen) return;
     const away = (event: PointerEvent) => {
@@ -52,7 +48,7 @@ export function MobileIsland({ back, docked = false }: { back: IslandBack | null
     const subtitle = where.kind === "session" ? [where.machine, session?.cwd].filter(Boolean).join(" · ") : null;
     const goBack = () => (key !== "default" ? navigate(-1) : navigate(back.parentPath, { replace: true }));
     return (
-      <nav className={`${styles.island} island-ink`} aria-label="Sentinal" data-docked={docked || undefined}>
+      <nav className={styles.island} aria-label="Sentinal" data-docked={docked || undefined}>
         <button type="button" className={styles.back} onClick={goBack} aria-label={`Back to ${back.parentLabel}`}>
           <span aria-hidden="true">‹</span>
         </button>
@@ -66,42 +62,30 @@ export function MobileIsland({ back, docked = false }: { back: IslandBack | null
     );
   }
 
-  const name = pathname.startsWith("/app/split") ? "Terminals" : where.kind === "page" ? where.name : where.title;
   return (
     <>
-    <nav ref={islandRef} className={`${styles.island} island-ink`} aria-label="Sentinal" data-docked={docked || undefined}>
-      <Link to="/app/overview" className={styles.logo} aria-label="Overview">
-        <SentinalMark size={18} />
-      </Link>
-      <DevBadge />
-      <PlacesMenu label={`You are on ${name}. Go somewhere`} triggerClass={styles.page}>
-        <span>{name}</span>
-        <span className={styles.caret} aria-hidden="true">▾</span>
-      </PlacesMenu>
-      {top && (
-        <Link to={`/app/sessions/${encodeURIComponent(top.sessionId)}`} className={styles.ticker} data-state={top.state}>
-          <span className={styles.square} aria-hidden="true" />
-          <span className={styles.tickerText}>{top.text}</span>
+      <nav ref={islandRef} className={styles.island} aria-label="Sentinal" data-docked={docked || undefined}>
+        <Link to="/app/overview" className={styles.logo} aria-label="Sentinal, home">
+          <SentinalMark size={24} />
         </Link>
+        <DevBadge />
+        {(unread > 0 || inboxOpen) && (
+          <button
+            type="button"
+            className={styles.unread}
+            aria-expanded={inboxOpen}
+            aria-label={unread > 0 ? `${unread} unread notification${unread === 1 ? "" : "s"}` : "Notifications"}
+            onClick={() => setInboxOpen((open) => !open)}
+          >
+            {unread > 0 ? unread : "×"}
+          </button>
+        )}
+      </nav>
+      {inboxOpen && (
+        <div ref={inboxRef} className={styles.inboxPanel}>
+          <IslandInbox terminals={terminals} machineName={machineName} onClose={() => setInboxOpen(false)} />
+        </div>
       )}
-      {(unread > 0 || inboxOpen) && (
-        <button
-          type="button"
-          className={styles.unread}
-          aria-expanded={inboxOpen}
-          aria-label={unread > 0 ? `${unread} unread notification${unread === 1 ? "" : "s"}` : "Notifications"}
-          onClick={() => setInboxOpen((open) => !open)}
-        >
-          {unread > 0 ? unread : "×"}
-        </button>
-      )}
-      <ThemeSwitch />
-    </nav>
-    {inboxOpen && (
-      <div ref={inboxRef} className={`${styles.inboxPanel} island-ink`}>
-        <IslandInbox terminals={terminals} machineName={machineName} onClose={() => setInboxOpen(false)} />
-      </div>
-    )}
     </>
   );
 }

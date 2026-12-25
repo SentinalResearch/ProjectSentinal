@@ -46,6 +46,11 @@ const GLYPHS: Record<TagState, ReactNode> = {
   ),
 };
 
+/** A failed Session is blue like the others that need you; red is for errors and destructive buttons. */
+export function stateColour(state: SessionState): string {
+  return state === "FAILED" ? "attention" : state.toLowerCase();
+}
+
 /** State is never color-only: solid fill (or line/outline) + glyph + uppercase label. */
 export function StateTag({
   state,
@@ -56,7 +61,7 @@ export function StateTag({
   exitUnknown = false,
 }: StateTagProps) {
   const unknownEnd = exitUnknown && state === "COMPLETED";
-  const s = unknownEnd ? "idle" : state.toLowerCase();
+  const s = unknownEnd ? "idle" : stateColour(state);
   const isDisconnected = state === "DISCONNECTED";
   const solid = variant === "solid" && !isDisconnected;
   const sm = size === "sm";
@@ -65,7 +70,7 @@ export function StateTag({
     height: sm ? "20px" : "26px",
     padding: variant === "line" ? "0" : sm ? "0 7px 0 6px" : "0 10px 0 8px",
     background: solid ? `var(--s-${s})` : "transparent",
-    color: solid ? "var(--ink)" : `var(--s-${s}-fg)`,
+    color: solid ? `var(--s-${s}-ink, var(--ink))` : `var(--s-${s}-fg)`,
     boxShadow: isDisconnected && variant !== "line" ? `inset 0 0 0 1.5px var(--s-${s}-fg)` : "none",
     fontSize: sm ? "10.5px" : "12px",
     gap: sm ? "5px" : "7px",

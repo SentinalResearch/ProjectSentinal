@@ -11,8 +11,8 @@ async function signIn(page: Page) {
     await page.goto("/setup");
     await page.getByLabel("Machine token").fill("test-token");
     await page.getByLabel("New password").fill(password);
-    await page.getByLabel("Confirm password").fill(password);
-    await page.getByRole("button", { name: "Create password and continue" }).click();
+    await page.getByLabel("The same password again").fill(password);
+    await page.getByRole("button", { name: /Create password/ }).click();
   } else {
     await page.goto("/login");
     await page.getByLabel("Password", { exact: true }).fill(password);

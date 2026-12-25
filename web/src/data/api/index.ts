@@ -46,6 +46,7 @@ import { agentActionWord, agentFinishedText, formatEventTime, sessionDisplayName
 import { markLoad } from "../load-timing";
 import { mergeResults, resultFromHit, type SearchResult, type SearchResults } from "../search";
 import { mapAgentState } from "../agentState";
+import { isReadOnlyTerminalState } from "../../terminal/lifecycle";
 
 export { AUTH_EXPIRED_EVENT, defaultDaemonHttpUrl, SESSION_TOKEN_KEY } from "./auth";
 
@@ -1100,17 +1101,30 @@ export function createApiAdapter(options: ApiAdapterOptions = {}): DataAdapter {
       if (message.type !== "SESSION_UPDATED") throw daemonError("missing created Session");
       return mapSession(message.session);
     },
-    async continueSession(sessionId) {
+    async resumeSession(sessionId) {
       await ensureInitialized();
-      const connection = liveOwner(sessionId, "Continue");
+      const connection = liveOwner(sessionId, "Resume");
       const source = localId(sessionId);
-      const message = await connection.transport.request(
-        { type: "CONTINUE_SESSION", session_id: source },
-        (reply) => reply.type === "SESSION_UPDATED" && reply.session.capture === "FULL" &&
-          reply.session.machine_id === connection.id && reply.session.continued_from === source,
-      );
-      if (message.type !== "SESSION_UPDATED") throw daemonError("missing continued Session");
-      return mapSession(message.session);
+      const request = async (
+        type: "RESUME_SESSION" | "CONTINUE_SESSION",
+        started: (session: WireSession) => boolean,
+      ) => {
+        const message = await connection.transport.request(
+          { type, session_id: source },
+          (reply) => reply.type === "SESSION_UPDATED" && reply.session.capture === "FULL" &&
+            reply.session.machine_id === connection.id && started(reply.session),
+        );
+        if (message.type !== "SESSION_UPDATED") throw daemonError("missing resumed Session");
+        return mapSession(message.session);
+      };
+      try {
+        return await request("RESUME_SESSION", (session) =>
+          session.id === source && !isReadOnlyTerminalState(session.state));
+      } catch (error) {
+        // Before RESUME_SESSION, a resumed terminal was a new Session.
+        if (!(error instanceof Error) || !error.message.includes("unknown variant `RESUME_SESSION`")) throw error;
+        return request("CONTINUE_SESSION", (session) => session.continued_from === source);
+      }
     },
     async replayOutput(sessionId, onChunk, replay = {}) {
       await ensureInitialized();

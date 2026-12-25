@@ -38,19 +38,22 @@ export function SplitPane({ session, machine, active, gridRow, onFocus, onClose 
   return (
     <section
       className={styles.pane}
-      style={{ gridRow, boxShadow: active ? "inset 0 2px 0 var(--accent)" : "none" }}
+      style={{ gridRow }}
+      aria-label={session.name}
+      data-active={active || undefined}
       onClick={onFocus}
     >
       <div className={styles.head}>
-        <StateTag state={session.state} size="sm" exitUnknown={exitUnknown(session)} />
+        <span className={styles.dot} aria-hidden="true" />
+        <span className={styles.name}>{session.name}</span>
+        <StateTag state={session.state} size="sm" variant="line" exitUnknown={exitUnknown(session)} />
         <CaptureBadge capture={session.capture ?? "FULL"} origin={session.origin} />
         {session.codingAgent && <AgentBadge agent={session.codingAgent} />}
-        <span className={styles.name}>{session.name}</span>
         <span className={styles.fact}>
           {machine?.name ?? session.machine} · {machine ? machineStatusText(machine, Date.now()) : "offline"} · {formatSessionFact(session)}
         </span>
         <button type="button" className={styles.detailsBtn} title="Open session" onClick={openDetails}>
-          Details
+          Open →
         </button>
         <button type="button" className={styles.closeBtn} title="Close pane" onClick={close}>
           ×

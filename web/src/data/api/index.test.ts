@@ -96,6 +96,8 @@ class FakeAuthServer {
   readonly unavailableMachines = new Set<string>();
   /** Machines whose Session list also carries a row stamped with another Machine ID. */
   readonly foreignSessionMachines = new Set<string>();
+  /** Every Machine runs a Sentinal that does not know RESUME_SESSION. */
+  beforeResume = false;
   readonly revokedMachines: string[] = [];
   readonly paths: string[] = [];
   registryMachines: RegistryMachine[] = [];
@@ -257,6 +259,11 @@ class FakeSocket implements ApiSocket {
       };
     }
     else if (request.type === "CREATE_SESSION") payload = { type: "SESSION_UPDATED", session: ownedSession };
+    else if (request.type === "RESUME_SESSION") {
+      payload = this.server.beforeResume
+        ? { type: "ERROR", message: "invalid message: unknown variant `RESUME_SESSION`, expected one of `GET_MACHINE`" }
+        : { type: "SESSION_UPDATED", session: { ...ownedSession, id: request.session_id, state: "IDLE" } };
+    }
     else if (request.type === "CONTINUE_SESSION") {
       payload = {
         type: "SESSION_UPDATED",
@@ -793,16 +800,28 @@ describe("apiAdapter authentication", () => {
     unsubscribe();
   });
 
-  it("continues through the dedicated idempotent daemon request", async () => {
+  it("resumes a finished Session as the same Session", async () => {
     const { adapter, sockets } = setup();
     await adapter.auth.login("correct horse battery staple");
 
-    const continued = await adapter.continueSession("test-machine:1");
+    const resumed = await adapter.resumeSession("test-machine:1");
 
-    expect(sockets[0].requests.at(-1)).toEqual({
-      type: "CONTINUE_SESSION",
-      session_id: 1,
-    });
+    expect(sockets[0].requests.at(-1)).toEqual({ type: "RESUME_SESSION", session_id: 1 });
+    expect(resumed).toMatchObject({ id: "test-machine:1", state: "IDLE" });
+    expect(resumed.continuedFrom).toBeUndefined();
+  });
+
+  it("falls back to a continued Session on a Machine from before RESUME_SESSION", async () => {
+    const { adapter, server, sockets } = setup();
+    server.beforeResume = true;
+    await adapter.auth.login("correct horse battery staple");
+
+    const continued = await adapter.resumeSession("test-machine:1");
+
+    expect(sockets[0].requests.slice(-2)).toEqual([
+      { type: "RESUME_SESSION", session_id: 1 },
+      { type: "CONTINUE_SESSION", session_id: 1 },
+    ]);
     expect(continued).toMatchObject({ id: "test-machine:2", continuedFrom: "test-machine:1" });
   });
 

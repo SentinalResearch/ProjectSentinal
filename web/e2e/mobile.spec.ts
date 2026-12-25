@@ -16,7 +16,7 @@ async function signIn(page: Page) {
   await shot(page, "b1-sign-in");
   await field.fill(password);
   await page.getByRole("button", { name: /Sign in/ }).click();
-  await expect(page.getByRole("navigation", { name: "Sentinal" }).getByRole("link", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Sentinal" }).getByRole("link", { name: "Sentinal, home" })).toBeVisible();
 }
 
 /** Nothing scrolls sideways except the deliberate chip rows and key bar, which scroll inside themselves. */
@@ -28,12 +28,12 @@ async function expectNoHorizontalOverflow(page: Page) {
   expect(overflow).toBe(false);
 }
 
-const PLACE = { Overview: "dashboard", Terminals: "terminals", History: "history", Recipes: "recipes", Settings: "settings" } as const;
-const PATH = { Overview: /\/app\/overview$/, Terminals: /\/app\/split$/, History: /\/app\/history/, Recipes: /\/app\/recipes$/, Settings: /\/app\/settings$/ };
+const PLACE = { Sessions: "dashboard", Terminals: "terminals", History: "history", Recipes: "recipes", Settings: "settings" } as const;
+const PATH = { Sessions: /\/app\/overview$/, Terminals: /\/app\/split$/, History: /\/app\/history/, Recipes: /\/app\/recipes$/, Settings: /\/app\/settings$/ };
 
-/** Switch top-level pages the phone way: the prompt pill's `go` (MOBILE_GLASS_SPEC §1). */
+/** Switch top-level pages the phone way: the prompt's `go`. */
 async function goTo(page: Page, label: keyof typeof PLACE) {
-  await page.getByRole("button", { name: "Open the prompt" }).click();
+  await page.getByRole("button", { name: "Search or type a command" }).click();
   await page.getByRole("combobox", { name: "Command" }).fill(`go ${PLACE[label]}`);
   await expect(page.getByRole("option", { selected: true })).toBeVisible();
   await page.keyboard.press("Enter");
@@ -88,37 +88,45 @@ async function dragTerminal(page: Page, fromY: number, toY: number) {
 test.describe("phone 390×844", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("island, prompt pill, Session, terminal, and Ctrl-C sheet on the production build", async ({ page }) => {
+  test("menu, prompt, Session, terminal, and Ctrl-C sheet on the production build", async ({ page }) => {
     test.setTimeout(120_000);
     // Time keeps flowing; installing the clock only lets the test jump ahead.
     await page.clock.install();
     await signIn(page);
 
-    // No tab bar or menu: a glass island on top and a prompt pill at the bottom.
+    // The mark on top; Menu, search and New at the bottom.
     const island = page.getByRole("navigation", { name: "Sentinal" });
     await expect(page.getByRole("navigation", { name: "Tabs" })).toHaveCount(0);
-    await expect(island.getByRole("link", { name: "Overview" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Open the prompt" })).toBeVisible();
+    await expect(island.getByRole("link", { name: "Sentinal, home" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Search or type a command" })).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await shot(page, "m1-dashboard");
 
     // The prompt does what the menu's search did.
-    await page.getByRole("button", { name: "Open the prompt" }).click();
+    await page.getByRole("button", { name: "Search or type a command" }).click();
     await page.getByRole("combobox", { name: "Command" }).fill("Watched");
     await expect(page.getByRole("option", { name: /Watched job|watched-job/ }).first()).toBeVisible();
     await shot(page, "m2-prompt");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Prompt" })).toHaveCount(0);
 
-    const needs = island.getByRole("link", { name: /need you$/ });
-    if (await needs.count()) {
-      await needs.click();
-      await expect(page).toHaveURL(/\/app\/overview\?needs=1$/);
-      await shot(page, "m1-needs-you");
-      await page.getByRole("button", { name: "Show all" }).click();
-    }
+    // Menu covers the page with every place; the current one is marked.
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    const menu = page.getByRole("dialog", { name: "Menu" });
+    await expect(menu.getByRole("link", { name: "Sessions" })).toHaveAttribute("aria-current", "page");
+    await shot(page, "m1-menu");
+    await menu.getByRole("link", { name: "Machines" }).click();
+    await expect(page).toHaveURL(/\/app\/machines$/);
+    await expect(menu).toHaveCount(0);
 
-    // A Session row: badge and duration on their own line, then the title.
+    // Only what needs you, and back to everything.
+    await page.goto("/app/overview?needs=1");
+    await expect(page.getByRole("region", { name: "Running" })).toHaveCount(0);
+    await shot(page, "m1-needs-you");
+    await page.getByRole("link", { name: "Show all →" }).click();
+    await expect(page.getByRole("region", { name: "Running" })).toBeVisible();
+
+    // A Session row opens the Session.
     // Targets "Watched job" (created once in session-smoke.spec.ts, never torn
     // down) specifically, not just the first row: by this point in the chain
     // adopted-log.spec.ts's reduced-capture Session can legitimately sort
@@ -127,14 +135,14 @@ test.describe("phone 390×844", () => {
     const row = page.locator("main a[href^='/app/sessions/']", { hasText: "Watched job" }).first();
     await expect(row).toBeVisible();
     await row.click();
-    await expect(page.getByRole("button", { name: "Back to Overview" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Back to Sessions" })).toBeVisible();
     await expect(page.getByRole("list", { name: "Metrics" })).toBeVisible();
     await shot(page, "b3-session");
 
-    // A swipe from the left edge goes back, like the island's ‹.
+    // A swipe from the left edge goes back, like the ‹ on top.
     const sessionUrl = page.url();
     await swipeFromLeftEdge(page);
-    await expect(page.getByRole("navigation", { name: "Sentinal" }).getByRole("link", { name: "Overview" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Sentinal" }).getByRole("link", { name: "Sentinal, home" })).toBeVisible();
     await page.goto(sessionUrl);
     await expect(page.getByRole("list", { name: "Metrics" })).toBeVisible();
 
@@ -144,7 +152,7 @@ test.describe("phone 390×844", () => {
     await expect(page.locator(".xterm-helper-textarea")).toHaveAttribute("inputmode", "none");
     const keys = page.getByRole("group", { name: "Terminal keys" });
     await expect(keys.getByRole("button", { name: "Ctrl" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Open the prompt" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Search or type a command" })).toHaveCount(0);
     await shot(page, "m3-terminal");
 
     // Make it a long job: five minutes later, ^C asks first (MOBILE_GLASS_SPEC §5, ≥ 30 s).
@@ -232,15 +240,15 @@ test.describe("phone 390×844", () => {
     await laptop.close();
   });
 
-  test("a notification link to a missing Session stays on its Machine and goes back to Overview", async ({ page }) => {
+  test("a notification link to a missing Session stays on its Machine and goes back to Sessions", async ({ page }) => {
     await signIn(page);
     const first = await page.locator("main a[href^='/app/sessions/']").first().getAttribute("href");
     const machine = decodeURIComponent(first ?? "").replace("/app/sessions/", "").split(":")[0];
     await page.goto(`/app/sessions/${encodeURIComponent(`${machine}:999999`)}`);
     await expect(page.getByText(/Session missing/)).toBeVisible();
     await shot(page, "b3-missing");
-    await page.getByRole("button", { name: "Back to Overview" }).click();
-    await expect(page.getByRole("navigation", { name: "Sentinal" }).getByRole("link", { name: "Overview" })).toBeVisible();
+    await page.getByRole("button", { name: "Back to Sessions" }).click();
+    await expect(page.getByRole("navigation", { name: "Sentinal" }).getByRole("link", { name: "Sentinal, home" })).toBeVisible();
   });
 
   test("Terminals, History filters, Recipes, Settings, and theme", async ({ page }) => {
@@ -274,12 +282,12 @@ test.describe("phone 390×844", () => {
     const runButton = page.getByRole("button", { name: /^Run on / });
     await expect(runButton).toBeEnabled();
     await runButton.click();
-    await expect(page.getByRole("button", { name: "Back to Overview" })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("button", { name: "Back to Sessions" })).toBeVisible({ timeout: 10_000 });
     expect(decodeURIComponent(new URL(page.url()).pathname)).toMatch(new RegExp(`^/app/sessions/${owner}:\\d+$`));
     await shot(page, "d4-recipe-session");
 
     // Back returns along in-app history: Session → Run Recipe → Recipes.
-    await page.getByRole("button", { name: "Back to Overview" }).click();
+    await page.getByRole("button", { name: "Back to Sessions" }).click();
     await page.getByRole("button", { name: "Back to Recipes" }).click();
     await goTo(page, "Settings");
     await expect(page.getByRole("region", { name: "Machines" })).toBeVisible();
@@ -300,7 +308,7 @@ test.describe("phone 390×844", () => {
     await page.getByRole("button", { name: "Back to Settings" }).click();
     await page.getByRole("radio", { name: "Light" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-    await goTo(page, "Overview");
+    await goTo(page, "Sessions");
     await shot(page, "b2-overview-light");
     await goTo(page, "Settings");
     await page.getByRole("radio", { name: "Dark" }).click();
@@ -313,7 +321,7 @@ test.describe("phone 390×844", () => {
     await expect(page.getByRole("list", { name: "Startup checks" })).toBeVisible();
     await shot(page, "a1-startup");
     await expect(page).toHaveURL(/\/login$/);
-    await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sign in to Sentinal" })).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await shot(page, "a2-sign-in");
   });
@@ -322,7 +330,7 @@ test.describe("phone 390×844", () => {
 test.describe("small phone 320×568", () => {
   test.use({ viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
 
-  test("Overview and Session fit without sideways scrolling", async ({ page }) => {
+  test("Sessions and one Session fit without sideways scrolling", async ({ page }) => {
     await signIn(page);
     await expectNoHorizontalOverflow(page);
     await shot(page, "b2-overview-320");

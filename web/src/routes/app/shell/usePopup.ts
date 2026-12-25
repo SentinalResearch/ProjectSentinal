@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 
 import type { InboxItem } from "../../../data/lifecycle";
 
-/** How long a new notification stays dropped down under the island. */
+/** How long a new notification stays dropped down under the top bar. */
 export const POPUP_MS = 6_000;
 
 /**
- * Which notification the island shows now (UX pass). Each new unread
+ * Which notification the bar shows now (UX pass). Each new unread
  * notification drops down once for `ms`, then tucks away into the inbox (it
  * stays unread there); the next new one then shows. Hovering pauses the
  * timer. On first load only the most urgent one shows, not a backlog.

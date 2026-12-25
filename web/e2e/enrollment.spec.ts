@@ -84,7 +84,7 @@ test("two workers enroll, rename, and revoke independently with no secret in the
   expect(delivered.every((entry) => entry.tokenConfigured)).toBe(true);
 
   await page.goto("/app/settings/notifications");
-  await expect(page.getByText(/DELIVERY HISTORY & PREVIEW/)).toBeVisible();
+  await expect(page.getByText("Delivery history and preview")).toBeVisible();
   await expect(page.getByText(/phone appearance is controlled by ntfy/)).toBeVisible();
   await expect(page.getByText(/Notification worker A — completed/)).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText(/Notification worker B — failed/)).toBeVisible();

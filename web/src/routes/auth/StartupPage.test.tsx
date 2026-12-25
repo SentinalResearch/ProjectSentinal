@@ -7,9 +7,8 @@ import { AuthProvider } from "../../context/AuthContext";
 import { ThemeProvider } from "../../context/ThemeContext";
 import { dataAdapter } from "../../data";
 import { config } from "../../data/config";
-import { serverHost } from "./AuthIsland";
-import { AUTH_COPY } from "./copy";
-import { islandFor } from "./LoginPage";
+import { dotFor } from "./AuthMark";
+import { AUTH_COPY, serverHost } from "./copy";
 import { StartupPage, startupDestination } from "./StartupPage";
 
 function renderStartup() {
@@ -39,7 +38,7 @@ describe("StartupPage", () => {
     renderStartup();
 
     expect(screen.getByRole("list", { name: "Startup checks" })).toBeInTheDocument();
-    expect(screen.getByText("Reaching the server")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Connecting to Sentinal" })).toBeInTheDocument();
     expect(await screen.findByText("login screen", {}, { timeout: 2000 })).toBeInTheDocument();
   });
 
@@ -50,9 +49,10 @@ describe("StartupPage", () => {
       .mockResolvedValue({ status: "setup", attempts: 0, lockUntil: null });
     renderStartup();
 
-    expect(await screen.findByRole("heading", { name: "Can't reach the server" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "No answer from the server" })).toBeInTheDocument();
     expect(screen.getByText("no answer")).toBeInTheDocument();
-    expect(screen.getByText("Unreachable")).toBeInTheDocument();
+    expect(screen.getAllByText("not checked")).toHaveLength(2);
+    expect(screen.getByText("sentinal status")).toBeInTheDocument();
 
     await userEvent.setup().click(screen.getByRole("button", { name: /try again/i }));
     expect(getState).toHaveBeenCalledTimes(2);
@@ -69,21 +69,12 @@ describe("startupDestination", () => {
   });
 });
 
-describe("islandFor", () => {
-  it("says what each sign-in state means, never by colour alone", () => {
-    const base = { reachable: true, attemptsLeft: 4, clock: null };
-    expect(islandFor("login", base)).toEqual({ tone: "ok", status: "Signed out" });
-    expect(islandFor("wrong", base)).toEqual({ tone: "failed", status: "4 tries left" });
-    expect(islandFor("wrong", { ...base, attemptsLeft: 1 })).toEqual({ tone: "failed", status: "1 try left" });
-    expect(islandFor("locked", { ...base, clock: "04:52" })).toEqual({ tone: "failed", status: "Locked · 04:52" });
-    expect(islandFor("expired", base)).toEqual({ tone: "waiting", status: "Sign-in expired" });
-  });
-
-  it("reports an unreachable server before anything else", () => {
-    expect(islandFor("locked", { reachable: false, attemptsLeft: 0, clock: "01:00" })).toEqual({
-      tone: "off",
-      status: "Unreachable",
-    });
+describe("dotFor", () => {
+  it("is red for a wrong password and a lock, grey without an answer, blue otherwise", () => {
+    expect(dotFor("wrong")).toBe("var(--s-failed)");
+    expect(dotFor("locked")).toBe("var(--s-failed)");
+    expect(dotFor("unreachable")).toBe("var(--s-disconnected-fg)");
+    for (const mode of ["login", "expired", "setup", "startup"] as const) expect(dotFor(mode)).toBe("var(--accent)");
   });
 });
 
@@ -97,8 +88,14 @@ describe("serverHost", () => {
   });
 });
 
-describe("locked copy", () => {
+describe("sign-in copy", () => {
+  it("names the server you are signing in to", () => {
+    for (const mode of ["login", "wrong", "unreachable"] as const) {
+      expect(AUTH_COPY[mode].body("mini.tail.example:7781")).toContain("mini.tail.example:7781");
+    }
+  });
+
   it("states the configured attempt limit", () => {
-    expect(AUTH_COPY.locked.body).toContain(`after ${config.loginMaxAttempts} incorrect passwords`);
+    expect(AUTH_COPY.locked.body("here")).toContain(`after ${config.loginMaxAttempts} wrong passwords`);
   });
 });

@@ -12,8 +12,7 @@ import { isDelayed, machineStatusLabel } from "../../data/machine-status";
 import type { Machine, Session } from "../../data/types";
 import { useIsPhone } from "../../hooks/useViewport";
 import { MachinePanel } from "./MachinePanel";
-import { PhoneOverview } from "./phone/PhoneOverview";
-import { GlassDashboard } from "./dashboard/GlassDashboard";
+import { SessionsDashboard } from "./dashboard/SessionsDashboard";
 import { useShell } from "./shell/ShellContext";
 import styles from "./OverviewPage.module.css";
 
@@ -45,9 +44,9 @@ function onActivateKey(handler: () => void) {
 export function OverviewPage() {
   const isPhone = useIsPhone();
   const glass = useShell() !== null;
-  if (isPhone) return <PhoneOverview />;
-  // Under the shell the dashboard handles `?machine=` itself: the device line scopes it in place.
-  if (glass) return <GlassDashboard />;
+  if (isPhone) return <SessionsDashboard phone />;
+  // Under the shell the dashboard handles `?machine=` itself: a Machine scopes it in place.
+  if (glass) return <SessionsDashboard />;
   return <DesktopOverview />;
 }
 

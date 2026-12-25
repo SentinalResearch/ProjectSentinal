@@ -28,6 +28,8 @@ interface Layout {
   main: { left: number; right: number; width: number; scrollWidth: number; clientWidth: number };
   terminal: { left: number; right: number; top: number; height: number };
   details: { left: number; right: number };
+  /** Where the menu bar ends. */
+  barBottom: number;
   host: { scrollWidth: number; clientWidth: number };
   screenWidth: number;
 }
@@ -54,6 +56,7 @@ async function measure(page: Page): Promise<Layout> {
       },
       terminal: { left: terminal.left, right: terminal.right, top: terminal.top, height: terminal.height },
       details: { left: details.left, right: details.right },
+      barBottom: document.querySelector('nav[aria-label="Sentinal"]')?.getBoundingClientRect().bottom ?? 0,
       host: { scrollWidth: host.scrollWidth, clientWidth: host.clientWidth },
       screenWidth: screen?.getBoundingClientRect().width ?? 0,
     };
@@ -88,9 +91,10 @@ function expectStacked(layout: Layout) {
 }
 
 function expectHalves(layout: Layout) {
-  // Full height, flush left in the content area, exactly half its width.
-  expect(Math.abs(layout.terminal.top)).toBeLessThanOrEqual(1);
-  expect(Math.abs(layout.terminal.height - layout.viewportHeight)).toBeLessThanOrEqual(1);
+  // From the menu bar to the bottom edge, flush left in the content area, exactly half its width.
+  expect(layout.barBottom).toBeGreaterThan(0);
+  expect(Math.abs(layout.terminal.top - layout.barBottom)).toBeLessThanOrEqual(1);
+  expect(Math.abs(layout.terminal.top + layout.terminal.height - layout.viewportHeight)).toBeLessThanOrEqual(1);
   expect(Math.abs(layout.terminal.left - layout.main.left)).toBeLessThanOrEqual(1);
   expect(Math.abs(layout.terminal.right - layout.main.left - layout.main.width / 2)).toBeLessThanOrEqual(2);
   // Nothing sits behind the terminal, and nothing scrolls sideways.
@@ -107,7 +111,7 @@ test("the terminal fills the left half and stays put while the details scroll", 
   await signIn(page);
   await openLiveSession(page);
 
-  // ≥ 1024 px is the glass shell: no sidebar, the island floats above.
+  // ≥ 1024 px is the glass shell: no sidebar, the menu bar on top.
   for (const width of [1280, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     await expect.poll(async () => (await measure(page)).terminal.height).toBeGreaterThan(0);
@@ -133,7 +137,7 @@ test("the terminal fills the left half and stays put while the details scroll", 
     const viewport = document.querySelector('[data-testid="terminal-host"] .xterm-viewport') as HTMLElement;
     return getComputedStyle(viewport).backgroundColor;
   });
-  expect(terminalColour).toBe("rgb(12, 12, 12)");
+  expect(terminalColour).toBe("rgb(20, 20, 20)");
   await page.screenshot({ path: test.info().outputPath("session-1280-scrolled.png"), animations: "disabled" });
 
   // 1024 px still splits in two halves with nothing hidden behind the terminal.
@@ -157,22 +161,23 @@ test("the terminal fills the left half and stays put while the details scroll", 
   expect(narrow.screenWidth).toBeLessThan(wide.screenWidth);
   expectHalves(narrow);
 
-  // The terminal chrome stays dark in the light theme.
+  // The terminal follows the theme: paper in light, with nothing dark left behind.
   await switchTheme(page, "light");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   const colours = await page.evaluate(() => {
     const column = document.querySelector('section[aria-label="Terminal"]') as HTMLElement;
     const key = column.querySelector('[aria-label="Terminal keys"] button:nth-child(2)') as HTMLElement;
-    const details = document.querySelector('section[aria-label="Session details"]') as HTMLElement;
     return {
       column: getComputedStyle(column).backgroundColor,
+      viewport: getComputedStyle(column.querySelector(".xterm-viewport") as HTMLElement).backgroundColor,
       key: getComputedStyle(key).backgroundColor,
-      page: getComputedStyle(details.closest("main") as HTMLElement).backgroundColor,
+      keyText: getComputedStyle(key).color,
     };
   });
-  expect(colours.column).toBe("rgb(12, 12, 12)");
-  expect(colours.key).toBe("rgb(22, 22, 22)");
-  expect(colours.page).not.toBe("rgb(12, 12, 12)");
+  expect(colours.column).toBe("rgb(236, 234, 227)");
+  expect(colours.viewport).toBe(colours.column);
+  expect(colours.key).toBe("rgb(239, 238, 233)");
+  expect(colours.keyText).toBe("rgb(10, 10, 10)");
   await page.screenshot({ path: test.info().outputPath("session-1280-light.png"), animations: "disabled" });
   await switchTheme(page, "dark");
 });

@@ -1,4 +1,4 @@
-/* Phone layout primitives (MOBILE_SPEC.md). Square, Swiss: no border radius. */
+/* Phone layout primitives (MOBILE_SPEC.md), in direction E: no rules, no boxes. */
 
 .shell {
   position: relative;
@@ -8,52 +8,14 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Content clears the island (7 px + 46 px, plus 23 px air) and the prompt pill (110 px), plus safe areas. */
+/* Content clears the top row and the bottom bar, plus safe areas. */
 .main {
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
   /* No -webkit-overflow-scrolling: it made this scroller a stacking context on iOS. */
-  padding-top: calc(var(--safe-top) + 76px);
-  padding-bottom: calc(var(--safe-bottom) + 110px);
-}
-
-/* MOBILE_GLASS_SPEC §1: 56 px glass pill, 16 px insets, bottom = safe area + 30 px. */
-.promptPill {
-  position: fixed;
-  left: 16px;
-  right: 16px;
-  bottom: calc(var(--safe-bottom) + 30px);
-  z-index: 40;
-  height: 56px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 20px;
-  border: 0;
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: inset 0 0 0 1px var(--glass-edge), var(--glass-shadow);
-  border-radius: 28px;
-  color: var(--text-2);
-  font: inherit;
-  text-align: left;
-}
-
-.promptPill:focus-visible {
-  outline: 2px solid var(--accent-fg);
-  outline-offset: 2px;
-}
-
-.promptCaret {
-  color: var(--accent-fg);
-  font-family: var(--font-mono);
-  font-weight: 700;
-}
-
-.promptPlaceholder {
-  font-size: 15px;
+  padding-top: calc(var(--safe-top) + 64px);
+  padding-bottom: calc(var(--safe-bottom) + 104px);
 }
 
 .visuallyHidden {
@@ -66,58 +28,24 @@
   white-space: nowrap;
 }
 
-/* Top bar on top-level screens: logo · needs-you count · search. No tab bar. */
-.topBar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 48px;
-  padding: 0 8px 0 20px;
-}
-
-.topLogo {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  color: var(--text-1);
-}
-
-.topSpacer {
-  flex: 1;
-}
-
-.needsBadge {
-  display: flex;
-  align-items: center;
-  height: 44px;
-  padding: 0 10px;
-  text-decoration: none;
-}
-
-.needsCount {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 20px;
-  min-width: 20px;
-  padding: 0 5px;
-  background: var(--s-waiting);
-  color: var(--ink);
-  font-size: 11px;
+.bigTitle {
+  margin: 0 0 0 -2px;
+  padding: 4px 0 16px;
+  font-size: 52px;
+  line-height: 0.95;
   font-weight: 800;
+  letter-spacing: -0.06em;
+  overflow-wrap: anywhere;
 }
 
-.topIcon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border: 0;
-  background: transparent;
-  color: var(--text-1);
-  font-size: 20px;
+.bigTitle::after {
+  content: "";
+  display: inline-block;
+  width: 0.19em;
+  height: 0.19em;
+  margin-left: 0.05em;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 .backBar {
@@ -145,39 +73,22 @@
   padding: 12px 20px calc(32px + var(--safe-bottom));
 }
 
-.pageTitle {
-  margin: 0;
-  font-size: 34px;
-  line-height: 36px;
-  font-weight: 800;
+/* The page title is the switcher: "Overview ▾" opens the Menu. */
+.sectionHead {
+  padding: 12px 0 8px;
+  font-size: 26px;
+  line-height: 30px;
+  font-weight: 700;
   letter-spacing: -0.04em;
 }
-
-/* The page title is the switcher: "Overview ▾" opens the Menu. */
-.titleSwitcher {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  letter-spacing: inherit;
-  text-align: left;
-}
-
-.titleCaret {
-  font-size: 20px;
-  color: var(--text-3);
-}
-
-.sectionHead {
-  padding-bottom: 8px;
-  border-bottom: var(--rule-heavy) solid var(--text-1);
-  font-size: 17px;
-  font-weight: 800;
+.sectionHead::after {
+  content: "";
+  display: inline-block;
+  width: 0.19em;
+  height: 0.19em;
+  margin-left: 0.05em;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 .linkRow {
@@ -186,9 +97,8 @@
   grid-template-areas: "title chevron" "meta chevron";
   align-items: center;
   gap: 2px 12px;
-  min-height: 60px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
+  min-height: 56px;
+  padding: 8px 0;
   color: var(--text-1);
   text-decoration: none;
 }
@@ -224,24 +134,36 @@
 }
 
 .segmented {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  margin-top: 12px;
-  border: 1px solid var(--line-strong);
+  display: flex;
+  gap: 24px;
 }
 
 .segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   min-height: 44px;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--text-2);
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 500;
 }
-
+.segment::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+}
 .segment[aria-checked="true"] {
-  background: var(--text-1);
-  color: var(--bg-0);
+  color: var(--text-1);
+  font-weight: 600;
+}
+.segment[aria-checked="true"]::before {
+  background: var(--accent);
+  box-shadow: none;
 }
 
 .ownerRow {
@@ -250,7 +172,6 @@
   justify-content: space-between;
   gap: 12px;
   min-height: 56px;
-  border-bottom: 1px solid var(--line);
 }
 
 .destructiveText {

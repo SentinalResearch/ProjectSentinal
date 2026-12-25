@@ -182,10 +182,11 @@ next step.
 - [x] Present bounded combined output with visible generation boundaries and version navigation
 - [x] Route input, resize, signals, and kill only to the latest live generation
 - [x] Prove duplicate/concurrent Continue requests create exactly one successor
+- [x] Resume in place: a new shell in the same Session, its text kept on screen, across restarts and crashes (2026-12-25)
 
-**Demo:** finish a Session, Continue it twice across page reloads, inspect all
-three retained outputs as one ordered history, and interact only with the
-latest live generation.
+**Demo:** finish a Session, Resume it twice across page reloads, and see the
+same Session at the same address with everything it printed, one mark line per
+resume, and a working prompt below.
 
 ## Milestone 3 — Events + watcher (v0.3)
 - [x] Event engine (raw observations → persisted and live `Event` values)
@@ -433,6 +434,27 @@ needs each one. The PWA stays the supported phone client.
 **Demo:** with the phone locked, a `[y/N]` question on a worker shows as a
 notification and a Live Activity; read the prompt, tap `y`, pass Face ID, and
 the Session continues with the input in the audit log.
+
+## Milestone 4.K — Web redesign, direction E
+The owner chose direction E and asked for it to be built (2026-12-25). It
+replaces the look and the menus of the glass shell; the prompt, sheets,
+terminal and data stay as they are. One page at a time.
+- [x] Colours, type, the top menu bar, the phone's bottom bar and full-page menu (2026-12-25)
+- [x] Sessions page for desktop and phone: one Session that needs you open, the rest in a list, dots for progress and memory (2026-12-25)
+- [x] Status colours: blue needs you, black or white runs, grey is the rest, red only for errors and destructive buttons; terminals, their keyboard and Resumed tags follow the theme (2026-12-25)
+- [x] Machines as a network map: this browser, the control and the Machines linked to it, with memory and open Sessions around each; the chosen Machine opens below (2026-12-25)
+- [x] Agents, History, Recipes, Split view, Settings, a Project's page, Hidden Sessions and saving a Command as a Recipe (2026-12-25)
+- [x] Session page: the new look in the details; the terminal stays in its resizable left half (2026-12-25)
+- [x] New session: the Machine chooser in the new look (2026-12-25)
+- [x] Decided: a Session's terminal stays beside its details, not at full width as drawn (2026-12-25)
+- [ ] Decide: New session as a full page, as drawn, or the small chooser it is now
+- [x] Sign-in drawn: ready, wrong password, locked, no answer, first run (2026-12-25)
+- [x] Sign-in built as drawn, with the animated mark: red dot for a wrong password and a lock, grey without an answer (2026-12-25)
+- [x] The five shared animations that CSS modules had silently switched off play again: button spinner, running badge pulse, Sessions and Project fade-in, Add Machine bar; a test keeps it so (2026-12-25)
+- [x] One theme everywhere: search opens out of its pill across the page, notifications and pop-ups are paper with an edge, no blur, shadows or tinted cards; `theme.test.ts` refuses a colour, shape, font or curve that is not a token (2026-12-25)
+
+**Demo:** open Sessions on a phone and on a desktop, answer the question on
+top, and watch the next one take its place without a double tap answering it.
 
 ## Milestone 4.J — Job queue
 Design: `docs/JOB_QUEUE_DESIGN.md`. Approved by the owner on 2026-12-24 with
