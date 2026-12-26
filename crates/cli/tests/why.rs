@@ -65,6 +65,9 @@ fn it_says_so_when_there_is_no_reason_or_no_failure() {
     assert!(why(&[command(1, Some(4), unknown)]).contains("The output does not say why."));
     assert!(why(&[command(1, Some(4), Value::Null)]).contains("No reason was saved"));
     assert!(why(&[command(1, Some(0), Value::Null)]).contains("No failed Command"));
+    let guess = json!({"reason": "UNKNOWN", "source": "MODEL", "proof": "quota reached"});
+    let text = why(&[command(1, Some(4), guess)]);
+    assert!(text.contains("Sentinal thinks this line shows why:\n  │ quota reached"));
     let killed = json!({"reason": "KILLED", "source": "RULE", "memory_percent": 97});
     assert!(why(&[command(1, Some(137), killed)]).contains("Killed; memory was at 97 %"));
 }

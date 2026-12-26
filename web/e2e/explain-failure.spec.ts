@@ -58,6 +58,16 @@ test("a failure says why on desktop and phone, and its button types without Ente
   await expect(card).toContainText("Changed since it last worked: --batch-size 64 (was 32)");
   await expect(card.getByRole("group", { name: "Was this right?" })).toBeVisible();
 
+  // A line the local model chose is marked as a guess and offers nothing.
+  const known = failed.failure;
+  failed.failure = { reason: "UNKNOWN", source: "MODEL", proof: "quota reached, push refused", changed: [] };
+  await page.reload();
+  await expect(card).toContainText("Sentinal thinks this line shows why");
+  await expect(card).toContainText("quota reached, push refused");
+  await expect(card.getByRole("button", { name: /Open with/ })).toHaveCount(0);
+  failed.failure = known;
+  await page.reload();
+
   await card.getByRole("button", { name: "Open with --batch-size 32" }).click();
   await expect(page).not.toHaveURL(new RegExp(`:${created.id}$`));
   await expect(currentPage(page).getByText("attached", { exact: true })).toBeVisible();

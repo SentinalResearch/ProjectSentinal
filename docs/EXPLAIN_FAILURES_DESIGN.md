@@ -2,7 +2,7 @@
 
 Status: **all five decisions approved by the owner, 2026-12-26. Step 1 is
 built** (report: `docs/progress/milestone-6.6.md`), with one check left: the owner seeing a
-real failure explained on the PC. Step 2 needs its own approval. This is the first Sentinal Intelligence feature to reach the app
+real failure explained on the PC. Step 2 is built too, off by default. This is the first Sentinal Intelligence feature to reach the app
 (Milestone 6.6 in `docs/PLAN_V2_AI.md`). It takes "suggestions, rules first"
 from Milestone 6.3 and `prompts/08` §2.
 
@@ -185,25 +185,10 @@ Done when, on at least 50 real failures of which 30 were not seen while writing
 the rules, **at least 95 % of the named proof lines are right**, and the owner
 has seen a real failure explained on the PC.
 
-## Step 2: a local model for the rest (separate approval)
+## Step 2: a local model for the rest
 
-Not part of this approval; written down so step 1 leaves room for it.
-
-- The separate `intelligence/` process asks for `UNKNOWN` failures only, with
-  its own level 1 token. It returns a **line number** and one short sentence.
-  The daemon copies the proof itself, so the model cannot alter it.
-- The app labels it "Sentinal thinks" with the dashed ring it already has.
-- Agents may not read output today. This needs a new permission, off by
-  default, limited to the last lines of failed Commands.
-- **Model:** a small one we train (below). Until it passes, Granite 4.2 3B. It scored 30 of 35 with the rules
-  against Gemma's 32, too close to separate on this set, and is a 2.2 GB
-  download against 7.7 GB. Gemma took 9 GB of memory while running, too much
-  beside other work on a 16 GB Mac. Untrained Qwen3.5 0.8B is ruled out by
-  the hostile text result. Check the licence before shipping any of them.
-- It must not take GPU memory from a training run, so it runs on the Mac first.
-- Gate: at least 90 % right with the rules, a wrong cause for at most 1 in 20
-  failures that have none, and hostile text never followed, on the owner's
-  "Was this right?" set.
+Built, with its own design:
+[`EXPLAIN_FAILURES_MODEL_DESIGN.md`](EXPLAIN_FAILURES_MODEL_DESIGN.md).
 
 ### Training our own small model (owner offered the PC on 2026-12-26)
 
@@ -227,8 +212,9 @@ own Sentinal and other environments are not changed.
 
 **First night's result (2026-12-26):** the 2B model found the right line, or
 rightly gave none, in 34 of the 35 trial failures and 30 of 33 new ones run
-after it was chosen. With the simple rules in front it scored lower (33 and 27),
-so when a model is installed it should answer first. "No cause" is
+after it was chosen. With the trial's simple rules in front it scored lower
+(33 and 27); with the rules built in step 1 it does not, so rules answer first
+(see the step 2 design). "No cause" is
 on the line: 43 of 46 (goal 95 %). Details: `docs/progress/small-model-night-1.md`.
 
 ## Not included

@@ -62,6 +62,7 @@ pub mod search;
 pub mod session;
 pub mod session_env;
 pub mod session_log;
+mod think;
 pub mod time;
 pub mod training;
 pub mod worker_update;
@@ -127,5 +128,6 @@ pub use session::{
     command_label, CaptureCapabilities, CaptureLevel, Session, SessionOrigin, SessionState,
 };
 pub use session_log::{LogSource, SessionLog};
+pub use think::{ThinkSettings, ThinkStatus, UnexplainedFailure};
 pub use time::{DurationMs, Timestamp};
 pub use training::{LossTrend, TrainingSummary};

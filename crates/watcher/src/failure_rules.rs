@@ -99,7 +99,7 @@ pattern!(
 );
 pattern!(
     empty_words,
-    r"(?i)could not compile|aborting due to|collect2: |linker command failed|recipe (?:for target )?.*failed|\*\*\* .*\bError \d+|error is not recoverable|child returned status|previous errors?\b|could not read from remote|command failed with exit code|exited with code"
+    r"(?i)could not compile|aborting due to|collect2: |linker command failed|recipe (?:for target )?.*failed|\*\*\* .*\bError \d+|error is not recoverable|child returned status|previous errors?\b|could not read from remote|command failed with exit code|exited with code|waiting for unfinished jobs"
 );
 pattern!(
     harmless,
@@ -113,6 +113,13 @@ fn is(pattern: Option<&'static Regex>, line: &str) -> bool {
 /// A line that names a compiler error; kept in a long build.
 pub(crate) fn is_compiler_error(line: &str) -> bool {
     is(compiler_error(), line)
+}
+
+/// A line that may be the real error, worth keeping when it scrolls away.
+pub(crate) fn may_be_an_error(line: &str) -> bool {
+    !is(harmless(), line)
+        && !is(empty_words(), line)
+        && (is_compiler_error(line) || is(own_error(), line) || stated(line).is_some())
 }
 
 /// Ctrl-C, Ctrl-Z, Ctrl-\ and a closed pipe: a person or the pipe ended it.

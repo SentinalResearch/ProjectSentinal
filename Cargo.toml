@@ -49,6 +49,9 @@ base64ct = { version = "1.8.3", features = ["alloc", "std"] }
 opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
+# `sentinal think on` hashes a 1.2 GB model file.
+[profile.dev.package.sha2]
+opt-level = 3
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

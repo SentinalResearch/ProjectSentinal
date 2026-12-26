@@ -112,7 +112,11 @@ fn the_first_compiler_error_survives_a_long_build() {
         failure.proof.as_deref(),
         Some("a.c:3:5: error: expected ';'")
     );
-    assert_eq!(recorder.saved_lines().len(), MAX_LINES + 1);
+    // The rules use the first error; the model also gets the later early ones.
+    let lines = recorder.saved_lines();
+    assert_eq!(lines.len(), MAX_LINES + 2);
+    assert_eq!(lines[0], "a.c:3:5: error: expected ';'");
+    assert_eq!(lines[1], "b.c:1:1: error: second");
 }
 
 #[test]
@@ -152,4 +156,27 @@ fn a_kill_after_high_memory_says_how_high() {
     );
     recorder.start();
     assert_eq!(recorder.finish("./x", 137).unwrap().memory_percent, None);
+}
+
+#[test]
+fn make_waiting_for_its_other_jobs_is_not_a_cause() {
+    let lines = ["cc -c a.c", "make: *** Waiting for unfinished jobs...."].map(String::from);
+    let failure = watcher::failure::explain("make -j8", 2, &lines).unwrap();
+    assert_eq!((failure.reason, failure.proof), (Unknown, None));
+}
+
+#[test]
+fn early_errors_are_kept_for_the_model_but_do_not_feed_the_rules() {
+    let mut recorder = FailureRecorder::default();
+    recorder.start();
+    recorder.output(b"error: the disk went away\nwarning: error: harmless\n");
+    for step in 0..200 {
+        recorder.output(format!("step {step}\n").as_bytes());
+    }
+    let failure = recorder.finish("./x", 1).unwrap();
+    assert_eq!((failure.reason, failure.proof), (Unknown, None));
+    let lines = recorder.saved_lines();
+    assert_eq!(lines.len(), 81);
+    assert_eq!(lines[0], "error: the disk went away");
+    assert_eq!(lines[1], "step 120");
 }

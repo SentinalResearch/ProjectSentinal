@@ -52,6 +52,9 @@ pub fn why(commands: &[Command]) -> String {
 
 fn reason(failure: &CommandFailure) -> String {
     let Some(phrase) = failure.reason.phrase() else {
+        if failure.source == protocol::FailureSource::Model && failure.proof.is_some() {
+            return "No known reason. Sentinal thinks this line shows why:".into();
+        }
         return "The output does not say why.".into();
     };
     let mut letters = phrase.chars();

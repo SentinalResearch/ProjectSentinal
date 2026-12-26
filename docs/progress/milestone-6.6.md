@@ -44,4 +44,27 @@ Ctrl-C, which are rightly not explained. All as expected.
 ## Not done
 
 - The owner has not yet seen a real failure explained on the PC.
-- Step 2, a local model for the rest, needs its own approval.
+- Step 2 is not yet judged on the owner's own answers.
+
+## Step 2: a local model for the rest
+
+Design, changes and numbers: `docs/EXPLAIN_FAILURES_MODEL_DESIGN.md`.
+
+- `sentinal think on --model FILE`, `off`, `status`, per Machine; off by default.
+- The model only returns a line number. The page shows that line as a guess, with
+  a dashed ring; notifications and the dashboard never show it.
+- The daemon also keeps up to five early lines that look like errors.
+- New on the local socket only: `SET_THINK`, `GET_THINK`, `NEXT_FAILURE`,
+  `ANSWER_FAILURE`. `FailureSource` gains `MODEL`, which older clients read as
+  `OTHER`. No migration.
+- Tried for real with the packed model on the Mac, also with `kill -9` on the
+  daemon while the model was loaded: nothing was left running.
+- Not tried on the PC or another Linux Machine.
+
+## Found on the way: a second start touched the database
+
+`sentinald --help` used to start the daemon, and a second daemon opened and
+migrated the database before it noticed the running one. Now the local socket is
+taken before anything is opened, and only a call without arguments starts the
+daemon (`crates/daemon/tests/second_start.rs`). Migrations `020` and `021` are
+already on the owner's Mac this way, so neither file may change.

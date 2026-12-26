@@ -295,7 +295,9 @@ Takes the "Suggestions, rules first" item from 6.3.
 - [x] Step 1, no model: the reason, the output line that proves it, and what
       changed since the Command last worked
 - [ ] The owner has seen a real failure explained on the PC
-- [ ] Step 2, separate approval: a small local model for failures no rule knows
+- [x] Step 2, off by default: a small local model for failures no rule knows
+      (`docs/EXPLAIN_FAILURES_MODEL_DESIGN.md`)
+- [ ] Step 2 judged on 30 of the owner's own answers
 
 ### Milestone 7.0 — Act with approval (level 3, separate approval)
 

@@ -115,6 +115,37 @@ impl SessionManager {
                 .map(|session| LocalResponse::Session {
                     session: Box::new(session),
                 }),
+            LocalRequest::SetThink { settings } => self
+                .inner
+                .thinking
+                .set(settings)
+                .map(|status| LocalResponse::Think { status })
+                .map_err(SessionManagerError::from),
+            LocalRequest::GetThink => self
+                .inner
+                .thinking
+                .status()
+                .map(|status| LocalResponse::Think { status })
+                .ok_or(crate::thinking::ThinkingError::Lock.into()),
+            LocalRequest::NextFailure { caller_pid } => self
+                .inner
+                .thinking
+                .started_here(caller_pid)
+                .map(|()| LocalResponse::UnexplainedFailure {
+                    failure: self.inner.thinking.next(),
+                })
+                .map_err(SessionManagerError::from),
+            LocalRequest::AnswerFailure {
+                command_id,
+                line,
+                caller_pid,
+            } => self
+                .inner
+                .thinking
+                .started_here(caller_pid)
+                .map_err(SessionManagerError::from)
+                .and_then(|()| self.answer_failure(command_id, line))
+                .map(|()| LocalResponse::FailureAnswered { command_id }),
             // Machine identity and control links belong to the link manager.
             LocalRequest::GetIdentity
             | LocalRequest::ConnectControl { .. }
@@ -142,13 +173,14 @@ impl SessionManager {
 
 fn error_code(error: &SessionManagerError) -> LocalErrorCode {
     match error {
-        SessionManagerError::UnknownSession(_) | SessionManagerError::ProcessNotFound(_) => {
-            LocalErrorCode::NotFound
-        }
+        SessionManagerError::UnknownSession(_)
+        | SessionManagerError::NoFailure(_)
+        | SessionManagerError::ProcessNotFound(_) => LocalErrorCode::NotFound,
         SessionManagerError::ProcessNotOwned { .. }
         | SessionManagerError::NotShellHook(_)
         | SessionManagerError::ShellPidMismatch { .. }
         | SessionManagerError::AgentCallerUnknown
+        | SessionManagerError::Thinking(crate::thinking::ThinkingError::Stranger)
         | SessionManagerError::AgentOutsideSession { .. }
         | SessionManagerError::TranscriptRefused { .. } => LocalErrorCode::Forbidden,
         SessionManagerError::AgentReportsNotTaken(_)
@@ -156,6 +188,10 @@ fn error_code(error: &SessionManagerError) -> LocalErrorCode {
         SessionManagerError::SequenceConflict { .. }
         | SessionManagerError::AlreadyAdopted { .. } => LocalErrorCode::Conflict,
         SessionManagerError::AdoptSelf(_) | SessionManagerError::InvalidLog { .. } => {
+            LocalErrorCode::InvalidRequest
+        }
+        SessionManagerError::NoSuchLine { .. }
+        | SessionManagerError::Thinking(crate::thinking::ThinkingError::Refused(_)) => {
             LocalErrorCode::InvalidRequest
         }
         SessionManagerError::ProcessProbeUnavailable => LocalErrorCode::Unavailable,

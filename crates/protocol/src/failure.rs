@@ -88,6 +88,8 @@ pub fn failed_text(exit_code: i32, reason: Option<FailureReason>) -> String {
 pub enum FailureSource {
     /// A fixed rule in the watcher.
     Rule,
+    /// The local model: a guess, shown as one. The reason stays `UNKNOWN`.
+    Model,
     /// Something this release does not know.
     #[serde(other)]
     Other,
@@ -139,7 +141,7 @@ mod tests {
     #[test]
     fn a_reason_or_source_from_a_newer_release_reads_as_unknown() {
         let failure: CommandFailure =
-            serde_json::from_str(r#"{"reason":"MELTED","source":"MODEL"}"#).unwrap();
+            serde_json::from_str(r#"{"reason":"MELTED","source":"ORACLE"}"#).unwrap();
         assert_eq!(failure.reason, FailureReason::Unknown);
         assert_eq!(failure.source, FailureSource::Other);
         assert!(failure.proof.is_none() && failure.changed.is_empty());

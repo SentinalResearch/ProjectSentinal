@@ -11,6 +11,8 @@ use std::collections::VecDeque;
 pub const MAX_LINES: usize = 80;
 /// Longest kept line, in characters.
 pub const MAX_LINE_CHARS: usize = 300;
+/// Early lines that look like errors, kept after they left the last lines.
+const MAX_EARLY: usize = 5;
 /// Longest kept line in bytes before it is cut to [`MAX_LINE_CHARS`].
 const MAX_LINE_BYTES: usize = MAX_LINE_CHARS * 4;
 
@@ -20,6 +22,9 @@ pub struct FailureRecorder {
     lines: VecDeque<String>,
     /// The first compiler error, once it left `lines` in a long build.
     first_error: Option<String>,
+    /// The first lines that look like any error, once they left `lines`. Not
+    /// for the rules: only for the local model and saved answers.
+    early: Vec<String>,
     /// A full-screen program had the terminal, so its output is not lines.
     full_screen: bool,
     /// Memory in use when it last ran high, 0 to 100.
@@ -33,6 +38,7 @@ impl Default for FailureRecorder {
             framer: LineFramer::new(MAX_LINE_BYTES),
             lines: VecDeque::new(),
             first_error: None,
+            early: Vec::new(),
             full_screen: false,
             memory_percent: None,
             recording: false,
@@ -89,10 +95,14 @@ impl FailureRecorder {
         Some(failure)
     }
 
-    /// The kept lines, oldest first, secrets hidden.
+    /// Early lines that look like errors, then the last lines, oldest first,
+    /// secrets hidden.
     pub fn saved_lines(&self) -> Vec<String> {
-        self.kept_lines()
+        let first = self.first_error.iter();
+        self.early
             .iter()
+            .chain(first.filter(|line| !self.early.contains(line)))
+            .chain(self.lines.iter())
             .map(|line| redact_secrets(line))
             .collect()
     }
@@ -119,7 +129,10 @@ impl FailureRecorder {
         if self.lines.len() > MAX_LINES {
             if let Some(gone) = self.lines.pop_front() {
                 if self.first_error.is_none() && rules::is_compiler_error(&gone) {
-                    self.first_error = Some(gone);
+                    self.first_error = Some(gone.clone());
+                }
+                if self.early.len() < MAX_EARLY && rules::may_be_an_error(&gone) {
+                    self.early.push(gone);
                 }
             }
         }

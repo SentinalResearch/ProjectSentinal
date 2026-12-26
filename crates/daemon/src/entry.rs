@@ -143,6 +143,15 @@ pub async fn run() -> Result<(), DaemonError> {
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".config/terminal-agent/daemon.toml"));
     let config = DaemonConfig::load(&config_path, &home)?;
+    ensure_private_dir(&config.data_dir).map_err(|source| DaemonError::DataDirectory {
+        path: config.data_dir.clone(),
+        source,
+    })?;
+    // Only one daemon per data directory: take the local socket before opening
+    // anything else, so a second start (by hand, or a service manager racing a
+    // running daemon) changes nothing. Opening the store alone would migrate it.
+    let local_socket =
+        UnixSocketServer::bind(&config.local_socket, SecurityAudit::new(&config.data_dir))?;
     let token = load_or_create_token(&config.token_file)?;
     let auth_file = std::env::var_os("TA_AUTH_FILE")
         .map(PathBuf::from)
@@ -169,10 +178,6 @@ pub async fn run() -> Result<(), DaemonError> {
         machine.name = format!("dev-{}", machine.name);
         tracing::warn!("isolated development daemon: no control link, no update checks");
     }
-    ensure_private_dir(&config.data_dir).map_err(|source| DaemonError::DataDirectory {
-        path: config.data_dir.clone(),
-        source,
-    })?;
     let store = Arc::new(Store::open(
         &config.data_dir.join("terminal-agent.sqlite3"),
     )?);
@@ -236,11 +241,6 @@ pub async fn run() -> Result<(), DaemonError> {
     } else {
         link
     };
-    // Only one daemon per data directory: take the local socket before
-    // touching any Session, so a second start (by hand, or a service manager
-    // racing a running daemon) changes nothing and steals no keeper.
-    let local_socket =
-        UnixSocketServer::bind(&config.local_socket, SecurityAudit::new(&config.data_dir))?;
     let interrupted = store.interrupt_orphaned_sessions(now())?;
     if !interrupted.is_empty() {
         tracing::info!(
@@ -463,6 +463,15 @@ pub async fn run() -> Result<(), DaemonError> {
                 | LocalRequest::ClaimApproval
                 | LocalRequest::CancelApproval
                 | LocalRequest::ResetIdentity => link.handle_local(request).await,
+                // Reads the whole model file, which takes seconds.
+                request @ LocalRequest::SetThink { .. } => {
+                    tokio::task::spawn_blocking(move || sessions.handle_local(request))
+                        .await
+                        .unwrap_or_else(|error| protocol::LocalResponse::Error {
+                            code: protocol::LocalErrorCode::Internal,
+                            message: error.to_string(),
+                        })
+                }
                 other => sessions.handle_local(other),
             }
         })
@@ -640,6 +649,18 @@ pub async fn run() -> Result<(), DaemonError> {
     }
     let (local_shutdown, local_shutdown_rx) = tokio::sync::watch::channel(false);
     let local_task = tokio::spawn(local_socket.serve(local_shutdown_rx, handler));
+    // The optional local model: a separate program, started only when needed.
+    let think_task = match sibling_sentinal_bin() {
+        Ok(program) => Some(tokio::spawn(shutdown_sessions.thinking().supervise(
+            program,
+            config.local_socket.clone(),
+            server_shutdown_rx.clone(),
+        ))),
+        Err(reason) => {
+            tracing::warn!(%reason, "the local model is unavailable");
+            None
+        }
+    };
     let package_task = if let Some(package_config) = config.packages.clone() {
         let package_address = package_config.listen;
         let package_origin = package_config.public_base_url.clone();
@@ -727,6 +748,10 @@ pub async fn run() -> Result<(), DaemonError> {
         };
     let _ = server_shutdown.send(true);
     let _ = local_shutdown.send(true);
+    if let Some(task) = think_task {
+        // Ends the model's program with this daemon.
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), task).await;
+    }
     // End live PTYs no keeper holds; keeper-held terminals go on and the next
     // start reclaims them (T5). `main` exits at once, so no reader stalls it.
     let stopped = shutdown_sessions.shutdown();

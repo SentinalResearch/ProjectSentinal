@@ -248,7 +248,8 @@ API:
 | Exact Command text and cwd | yes | structured SQLite history |
 | Command exit and duration | yes | structured SQLite history |
 | Why a Command failed | yes | with the Command in SQLite: a fixed reason, one output line and the changed options, secrets hidden (best effort); deleted with the Command |
-| Answers to "Was this right?" | only when pressed | the Command, its last 80 lines, the reason and the answer, secrets hidden (best effort), in owner-only `failure-answers.jsonl` on that Machine, at most two 8 MiB files; not removed with the Session |
+| Failures given to the local model | no | only after `sentinal think on`: the Command and its last lines, secrets hidden (best effort), go to a `llama-server` on `127.0.0.1` that needs a random key; only the program the daemon started may ask for them. `think.log` holds errors, never output |
+| Answers to "Was this right?" | only when pressed | the Command, its last 80 lines and up to 6 early ones, the reason and the answer, secrets hidden (best effort), in owner-only `failure-answers.jsonl` on that Machine, at most two 8 MiB files; not removed with the Session |
 | Machine/Session Metrics | yes | raw retention then minute aggregates |
 | Remote input metadata | yes | audit JSONL, without payload bytes |
 | Raw keystroke payload as its own log | no | must remain absent |

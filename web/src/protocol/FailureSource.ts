@@ -3,4 +3,4 @@
 /**
  * What named the reason.
  */
-export type FailureSource = "RULE" | "OTHER";
+export type FailureSource = "RULE" | "MODEL" | "OTHER";

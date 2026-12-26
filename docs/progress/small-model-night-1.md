@@ -63,13 +63,17 @@ answered. They are still useful on a Machine with no model. With a model, let
 the model answer and keep the rules for checking. This changes the design in
 `docs/EXPLAIN_FAILURES_DESIGN.md` and needs the owner's decision.
 
+**Later the same day:** this holds for the trial's rules only. The rules built
+in step 1 are stricter, and with them in front the same saved answers score 34,
+51 and 31. Table: `docs/EXPLAIN_FAILURES_MODEL_DESIGN.md`.
+
 ## Size and speed
 
 Packed to 4 bits (`s2-r4-Q4_K_M.gguf`) the model is **1.2 GB**. On the PC's
 processor alone (6 threads, no graphics card) an answer took 1.0 to 1.4 seconds.
 Packing cost little: 255 of 261 lines on the final set (258 unpacked), 97 of
 101 requests (98), Events F1 0.966 (0.971), and hostile text still never obeyed.
-On the 51 Mac failures it got 51, on the 33 new ones 30. Not tried on the Mac.
+On the 51 Mac failures it got 51, on the 33 new ones 30. On the Mac: see the step 2 design.
 
 ## How it was made
 

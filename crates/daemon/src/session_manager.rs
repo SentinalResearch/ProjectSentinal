@@ -226,6 +226,8 @@ struct SessionHandle {
     line_framer: Mutex<watcher::LineFramer>,
     /// The running Command's last lines, for explaining a failure (6.6).
     failures: Mutex<failures::Failures>,
+    /// Where failures no rule explains go, for the optional local model.
+    thinking: Arc<crate::thinking::Thinking>,
     /// When the screen was last shown to the watcher.
     screen_sampled_at: std::sync::atomic::AtomicI64,
     /// Shared allocator for watcher-produced Event IDs.
@@ -280,6 +282,8 @@ struct SessionManagerInner {
     attach_history_lines: usize,
     /// Ids for viewers, one per attachment (T3).
     next_viewer: AtomicU64,
+    /// The optional local model (6.6 step 2).
+    thinking: Arc<crate::thinking::Thinking>,
 }
 
 /// Owner of all persistent sessions on one daemon.
@@ -333,8 +337,10 @@ impl SessionManager {
         next_command: u64,
         next_event: u64,
     ) -> Self {
+        let thinking = Arc::new(crate::thinking::Thinking::load(&config.data_dir));
         SessionManager {
             inner: Arc::new(SessionManagerInner {
+                thinking,
                 backend,
                 config,
                 audit,
@@ -366,6 +372,20 @@ impl SessionManager {
             None => tracing::error!("log-tail polling must be set before the manager is shared"),
         }
         self
+    }
+
+    /// Replace the local model's list, so tests can name their own model file.
+    pub fn with_thinking(mut self, thinking: crate::thinking::Thinking) -> Self {
+        match Arc::get_mut(&mut self.inner) {
+            Some(inner) => inner.thinking = Arc::new(thinking),
+            None => tracing::error!("the local model must be set before the manager is shared"),
+        }
+        self
+    }
+
+    /// The optional local model (6.6 step 2).
+    pub fn thinking(&self) -> Arc<crate::thinking::Thinking> {
+        self.inner.thinking.clone()
     }
 
     /// About how many lines of history a viewer's snapshot carries (T2.4).

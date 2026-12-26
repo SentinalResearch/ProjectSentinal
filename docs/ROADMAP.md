@@ -385,7 +385,9 @@ Prompt `prompts/11-milestone-4h-observability.md`; measurements in `docs/progres
 - [ ] Fine-tune small model (FunctionGemma 270M / Qwen3-0.6B) for
       NL → tool call routing, then command classification, then triage
 - [x] 6.6 step 1, Explain failures by fixed rules: the reason, its proof line and what changed since the last success (design `docs/EXPLAIN_FAILURES_DESIGN.md`; report `docs/progress/milestone-6.6.md`)
-- [ ] 6.6 seen by the owner on a real failure on the PC; step 2, a local model, needs its own approval
+- [ ] 6.6 seen by the owner on a real failure on the PC
+- [x] 6.6 step 2, a small local model for what the rules miss, off by default: `sentinal think` (design `docs/EXPLAIN_FAILURES_MODEL_DESIGN.md`)
+- [ ] 6.6 step 2 judged on 30 of the owner's own "Was this right?" answers: 90 % right, an invented cause at most 1 in 20
 - [x] First small model for explaining failures and seven smaller jobs, trained on the owner's PC; not in the app (`docs/progress/small-model-night-1.md`)
 - [ ] Heartbeat, journal, summaries
 - [x] 6.4 Agent state over the local socket, sandbox Sessions, agent skill file (`prompts/12-milestone-6d-agent-sandbox-state.md`; design `docs/AGENT_STATE_DESIGN.md`; report `docs/progress/milestone-6.4.md`)

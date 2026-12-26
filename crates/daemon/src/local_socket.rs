@@ -314,7 +314,9 @@ pub async fn handle_connection(
                     // 6.4: who is calling comes from the OS, never from the request.
                     if let LocalRequest::AgentState { caller_pid, .. }
                     | LocalRequest::AgentTranscript { caller_pid, .. }
-                    | LocalRequest::Detach { caller_pid, .. } = &mut envelope.payload
+                    | LocalRequest::Detach { caller_pid, .. }
+                    | LocalRequest::NextFailure { caller_pid }
+                    | LocalRequest::AnswerFailure { caller_pid, .. } = &mut envelope.payload
                     {
                         *caller_pid = peer_pid(&stream);
                     }

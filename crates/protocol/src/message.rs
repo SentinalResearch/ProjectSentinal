@@ -704,6 +704,34 @@ pub enum LocalRequest {
         /// Most completions, 1 through [`crate::complete::MAX_COMPLETE_LIMIT`].
         limit: u32,
     },
+    /// Turn the local model on, or off with `None` (6.6 step 2).
+    SetThink {
+        /// The model file and the program that runs it.
+        settings: Option<crate::ThinkSettings>,
+    },
+    /// Whether the local model is on.
+    GetThink,
+    /// The program that asks the model takes the next unexplained failure.
+    /// Answered only for the program this daemon started: the reply holds output.
+    NextFailure {
+        /// The calling process as the OS reported it; set by the socket
+        /// layer after decoding, never read from the wire.
+        #[serde(skip)]
+        #[cfg_attr(feature = "ts", ts(skip))]
+        caller_pid: Option<u32>,
+    },
+    /// The model's answer about the failure taken last.
+    AnswerFailure {
+        /// The Command it was handed.
+        command_id: crate::CommandId,
+        /// The line that shows the cause, from 1; `None` when no line does.
+        line: Option<u32>,
+        /// The calling process as the OS reported it; set by the socket
+        /// layer after decoding, never read from the wire.
+        #[serde(skip)]
+        #[cfg_attr(feature = "ts", ts(skip))]
+        caller_pid: Option<u32>,
+    },
 }
 
 impl LocalRequest {
@@ -793,7 +821,17 @@ impl LocalRequest {
             | LocalRequest::ConnectionStatus
             | LocalRequest::DisconnectControl
             | LocalRequest::ResetIdentity
+            | LocalRequest::GetThink
+            | LocalRequest::NextFailure { .. }
+            | LocalRequest::AnswerFailure { .. }
+            | LocalRequest::SetThink { settings: None }
             | LocalRequest::WriteHealthReport { .. } => Ok(()),
+            LocalRequest::SetThink {
+                settings: Some(settings),
+            } => {
+                validate_text("model", &settings.model, MAX_PATH_BYTES)?;
+                validate_text("server", &settings.server, MAX_PATH_BYTES)
+            }
             LocalRequest::Complete {
                 prefix, cwd, limit, ..
             } => crate::complete::validate_request(prefix, cwd.as_deref(), *limit),
@@ -930,6 +968,21 @@ pub enum LocalResponse {
     Completions {
         /// Ranked completions.
         completions: Vec<crate::complete::Completion>,
+    },
+    /// The local model's settings and state.
+    Think {
+        /// The state.
+        status: crate::ThinkStatus,
+    },
+    /// Reply to `NEXT_FAILURE`.
+    UnexplainedFailure {
+        /// `None` when nothing waits.
+        failure: Option<crate::UnexplainedFailure>,
+    },
+    /// The model's answer was taken.
+    FailureAnswered {
+        /// The Command.
+        command_id: crate::CommandId,
     },
     /// The health report was written (owner-only file in the data directory).
     HealthReportWritten {

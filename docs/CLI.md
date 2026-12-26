@@ -321,6 +321,7 @@ sentinal ls
 sentinal top [--once]
 sentinal status <SESSION_ID>
 sentinal why [SESSION_ID]
+sentinal think <on --model FILE | off | status>
 sentinal new [--cwd DIR]
 sentinal attach <SESSION_ID>
 sentinal kill <SESSION_ID>
@@ -564,11 +565,30 @@ since it last worked in that folder.
   Changed since it last worked: --batch-size 64 (was 32)
 ```
 
-Fixed rules find the reason; no model is involved. When no rule fits, it says
-"The output does not say why." Ctrl-C (exit 130) is not a failure. Nothing is
+Fixed rules find the reason. When no rule fits, it says "The output does not say
+why.", or shows a line the local model chose if `sentinal think` is on. Ctrl-C (exit 130) is not a failure. Nothing is
 explained for full-screen programs or for Sessions whose output Sentinal cannot
 see, which can still show what changed. Only the last 500 Commands are looked
 through.
+
+### `think`
+
+Turns on a small model on this Machine that reads the last lines of a failure no
+rule explains, and points at the one that shows why. It is off by default, a
+trial, and can be wrong; its line is always marked as a guess and never appears
+in a notification.
+
+```console
+sentinal think on --model ~/models/s2-r4-Q4_K_M.gguf
+sentinal think status
+sentinal think off
+```
+
+It needs `llama-server` from llama.cpp, found on `PATH` or named with
+`--server FILE`. Sentinal downloads neither that nor the model, and accepts only
+model files it was tested with. The model loads for the first such failure,
+takes about 2 GB, and leaves memory after five quiet minutes. Away from a Mac it
+uses only the processor. Output never leaves the Machine.
 
 ### `hook`
 

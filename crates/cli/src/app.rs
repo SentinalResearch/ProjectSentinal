@@ -142,6 +142,9 @@ async fn dispatch(
         Command::AgentState { report } => {
             return Ok(crate::agent_state_command::run(report, err).await);
         }
+        Command::Think { action } => {
+            return Ok(crate::think_command::run(action, out, err).await);
+        }
         Command::Detach => {
             return Ok(crate::detach::detach_command(err).await);
         }
@@ -629,6 +632,7 @@ async fn run_with_daemon(
         | Command::AgentState { .. }
         | Command::AgentChat { .. }
         | Command::Detach
+        | Command::Think { .. }
         | Command::Identity { .. } => {}
     }
     Ok(ExitCode::SUCCESS)

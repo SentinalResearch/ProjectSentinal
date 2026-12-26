@@ -14,6 +14,17 @@ pub enum SessionManagerError {
     /// The Command is unknown or has no explained failure.
     #[error("Command {0} has no explained failure")]
     NoFailure(protocol::CommandId),
+    /// The local model named a line that was not among those it was given.
+    #[error("Command {command_id} has no line {line}")]
+    NoSuchLine {
+        /// The Command.
+        command_id: protocol::CommandId,
+        /// The line named.
+        line: u32,
+    },
+    /// The local model could not be turned on or off.
+    #[error(transparent)]
+    Thinking(#[from] crate::thinking::ThinkingError),
     /// A terminal dimension was zero.
     #[error("terminal size must be at least 1x1, got {cols}x{rows}")]
     InvalidTerminalSize {

@@ -36,7 +36,13 @@ export function FailureExplanation({ entry }: { entry: HistoryEntry }) {
   return (
     <div className={styles.explanation}>
       <strong className={styles.reason}>{failureTitle(failure, entry.exitCode)}</strong>
-      {failure.proof && <code className={styles.proof}>{failure.proof}</code>}
+      {failure.proof && failure.source === "MODEL" && (
+        <span className={styles.guess} title="No fixed rule knows this failure. The model on that Machine chose this line. It can be wrong.">
+          <span className={styles.ring} aria-hidden="true" />
+          Sentinal thinks this line shows why
+        </span>
+      )}
+      {failure.proof && <code className={styles.proof} data-guess={failure.source === "MODEL" || undefined}>{failure.proof}</code>}
       {changed.length > 0 && (
         <span className={styles.changed}>Changed since it last worked: {changed.map(changedText).join(", ")}</span>
       )}
@@ -64,10 +70,11 @@ export function FailureExplanation({ entry }: { entry: HistoryEntry }) {
 export function SessionFailure({ session }: { session: Session }) {
   const [entry, setEntry] = useState<HistoryEntry | null>(null);
 
-  // A Command that starts or ends changes one of these.
+  // A Command that starts or ends changes one of these. The local model's
+  // answer changes none of them; it only updates the Command.
   useEffect(() => {
     let cancelled = false;
-    void dataAdapter
+    const load = () => void dataAdapter
       .getHistory({ sessionId: session.id })
       .then((history) => {
         const newest = history.find((candidate) => candidate.sessionId === session.id);
@@ -75,8 +82,13 @@ export function SessionFailure({ session }: { session: Session }) {
       })
       // The Commands list below says when history cannot be read.
       .catch(() => undefined);
+    load();
+    const unsubscribe = dataAdapter.subscribe((event) => {
+      if (event.type === "COMMAND_UPDATED" && event.sessionId === session.id) load();
+    });
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, [session.id, session.state, session.command]);
 

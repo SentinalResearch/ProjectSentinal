@@ -35,6 +35,8 @@ struct Answer<'a> {
     lines: Vec<String>,
     reason: FailureReason,
     proof: Option<&'a str>,
+    /// Whether a rule or the local model chose the line.
+    source: FailureSource,
     right: bool,
 }
 
@@ -118,6 +120,12 @@ pub(super) fn explain(
         })
         .map(|earlier| watcher::changed::changed(&command.text, &earlier))
         .unwrap_or_default();
+    let unexplained = found
+        .as_ref()
+        .is_some_and(|failure| failure.reason == FailureReason::Unknown);
+    if unexplained {
+        offer(handle, command, exit_code);
+    }
     command.failure = match found {
         Some(failure) => Some(CommandFailure { changed, ..failure }),
         None if !changed.is_empty() => Some(CommandFailure {
@@ -129,6 +137,19 @@ pub(super) fn explain(
         }),
         None => None,
     };
+}
+
+/// Leave a failure no rule explains for the optional local model.
+fn offer(handle: &SessionHandle, command: &Command, exit_code: i32) {
+    let lines = with(handle.id, &handle.failures, |failures| {
+        failures.recorder.saved_lines()
+    });
+    handle.thinking.offer(protocol::UnexplainedFailure {
+        command_id: command.id,
+        command: watcher::redact::redact_secrets(&command.text),
+        exit_code,
+        lines: lines.unwrap_or_default(),
+    });
 }
 
 /// Put the reason, never the output, on the Command's last Event.
@@ -157,6 +178,46 @@ fn with<T>(
 }
 
 impl SessionManager {
+    /// Take the local model's answer: the number of the line that shows the
+    /// cause. The daemon copies the line itself. A failure that was not handed
+    /// out, or has a proof by now, is refused.
+    pub fn answer_failure(
+        &self,
+        command_id: CommandId,
+        line: Option<u32>,
+    ) -> Result<(), SessionManagerError> {
+        let refused = || SessionManagerError::NoFailure(command_id);
+        let asked = self
+            .inner
+            .thinking
+            .answered(command_id)
+            .ok_or_else(refused)?;
+        let Some(line) = line else {
+            return Ok(());
+        };
+        let proof = usize::try_from(line)
+            .ok()
+            .and_then(|line| line.checked_sub(1))
+            .and_then(|index| asked.lines.get(index))
+            .map(|line| line.trim().to_string())
+            .ok_or(SessionManagerError::NoSuchLine { command_id, line })?;
+        let mut command = self.store()?.command(command_id)?.ok_or_else(refused)?;
+        let failure = command
+            .failure
+            .as_mut()
+            .filter(|failure| failure.reason == FailureReason::Unknown && failure.proof.is_none())
+            .ok_or_else(refused)?;
+        failure.proof = Some(proof);
+        failure.source = FailureSource::Model;
+        self.store()?.finish_command(&command)?;
+        if let Ok(handle) = self.handle(command.session_id) {
+            let _ = handle
+                .structured
+                .send(protocol::DaemonMessage::CommandUpdated { command });
+        }
+        Ok(())
+    }
+
     /// Save the owner's answer to "Was this right?" with the failure's last
     /// lines, secrets hidden, to an owner-only file on this Machine.
     pub fn rate_failure(
@@ -193,6 +254,7 @@ impl SessionManager {
             lines,
             reason: failure.reason,
             proof: failure.proof.as_deref(),
+            source: failure.source,
             right,
         };
         let path = self.inner.config.data_dir.join(ANSWERS_FILE);

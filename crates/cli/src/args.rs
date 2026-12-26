@@ -59,6 +59,12 @@ pub enum Command {
         /// Session ID; without one, the latest failure on this Machine.
         id: Option<u64>,
     },
+    /// A local model that points at the line causing a failure no rule knows.
+    Think {
+        /// What to do.
+        #[command(subcommand)]
+        action: crate::think_command::ThinkAction,
+    },
     /// Create a new persistent session.
     New {
         /// Initial working directory.

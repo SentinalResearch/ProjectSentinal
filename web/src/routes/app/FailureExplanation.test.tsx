@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { dataAdapter } from "../../data";
+import type { LiveEvent } from "../../data/adapter";
 import type { HistoryEntry, Session } from "../../data/types";
 import { SessionFailure } from "./FailureExplanation";
 
@@ -42,6 +43,30 @@ describe("SessionFailure", () => {
     expect(screen.getByText(failed.failure!.proof!)).toBeInTheDocument();
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.getByText("Changed since it last worked: --batch-size 64 (was 32)")).toBeInTheDocument();
+  });
+
+  it("marks the local model's line as a guess, once it arrives", async () => {
+    let send: (event: LiveEvent) => void = () => undefined;
+    vi.spyOn(dataAdapter, "subscribe").mockImplementation((listener) => {
+      send = listener;
+      return () => undefined;
+    });
+    const unknown: HistoryEntry = { ...failed, exitCode: 4, failure: { reason: "UNKNOWN", source: "RULE" } };
+    show([unknown]);
+    expect(await screen.findByText("Exit 4. The output does not say why.")).toBeInTheDocument();
+
+    const proof = "quota reached, <b>push refused</b>";
+    vi.spyOn(dataAdapter, "getHistory").mockResolvedValue([
+      { ...unknown, failure: { reason: "UNKNOWN", source: "MODEL", proof } },
+    ]);
+    act(() => send({ type: "COMMAND_UPDATED", sessionId: "rtx:2", command: undefined }));
+    expect(screen.queryByText(proof)).toBeNull();
+    act(() => send({ type: "COMMAND_UPDATED", sessionId: "rtx:1", command: undefined }));
+    expect(await screen.findByText("Sentinal thinks this line shows why")).toBeInTheDocument();
+    expect(screen.getByText(proof)).toBeInTheDocument();
+    expect(screen.getByText("Exit 4")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Open with/ })).toBeNull();
+    expect(screen.getByRole("group", { name: "Was this right?" })).toBeInTheDocument();
   });
 
   it("types the Command with the old value and never presses Enter", async () => {

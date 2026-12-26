@@ -234,6 +234,9 @@ fn kind_of(response: &LocalResponse) -> String {
         LocalResponse::Handoff { .. } => "HANDOFF".into(),
         LocalResponse::HealthReportWritten { .. } => "HEALTH_REPORT_WRITTEN".into(),
         LocalResponse::Completions { .. } => "COMPLETIONS".into(),
+        LocalResponse::Think { .. } => "THINK".into(),
+        LocalResponse::UnexplainedFailure { .. } => "UNEXPLAINED_FAILURE".into(),
+        LocalResponse::FailureAnswered { .. } => "FAILURE_ANSWERED".into(),
         LocalResponse::Error { code, .. } => format!("ERROR {code:?}"),
     }
 }

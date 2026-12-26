@@ -73,5 +73,9 @@
   },
   {"version": 1, "payload": {"type": "AGENT_TRANSCRIPT", "session_id": 128, "path": "/Users/owner/.claude/projects/-Users-owner-work/7f3c.jsonl"}},
   {"version": 1, "payload": {"type": "SET_GROUP", "session_id": 128, "group": "layout-tests/gemma"}},
-  {"version": 1, "payload": {"type": "DETACH", "session_id": 128}}
+  {"version": 1, "payload": {"type": "DETACH", "session_id": 128}},
+  {"version": 1, "payload": {"type": "SET_THINK", "settings": {"model": "/models/s2.gguf", "server": "/opt/homebrew/bin/llama-server"}}},
+  {"version": 1, "payload": {"type": "GET_THINK"}},
+  {"version": 1, "payload": {"type": "NEXT_FAILURE"}},
+  {"version": 1, "payload": {"type": "ANSWER_FAILURE", "command_id": 8192, "line": 3}}
 ]

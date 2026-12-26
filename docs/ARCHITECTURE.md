@@ -22,6 +22,11 @@ defined once in `crates/protocol`.
           intelligence (optional) ─┘  same API as the UI, no special access
 ```
 
+One exception runs as its own program too: `sentinal think run` asks a local
+model about failures no rule explains, over the local socket
+(`docs/EXPLAIN_FAILURES_MODEL_DESIGN.md`). It is off by default and nothing
+waits for it.
+
 ## Repository layout
 
 Crates are added **only when their milestone starts** (see `ROADMAP.md`).

@@ -31,6 +31,8 @@ export function exitText(exitCode: number, reason?: FailureReason | null): strin
 /** The headline of an explanation: "Out of GPU memory", "Killed; memory was at 97 %". */
 export function failureTitle(failure: CommandFailure, exitCode?: number): string {
   const words = reasonWords(failure.reason);
+  // A guess about one line is not a reason: the headline claims nothing.
+  if (!words && failure.source === "MODEL" && failure.proof) return exitCode === undefined ? "It failed" : `Exit ${exitCode}`;
   if (!words) return `${exitCode === undefined ? "It failed" : `Exit ${exitCode}`}. The output does not say why.`;
   const title = words[0].toUpperCase() + words.slice(1);
   return failure.memory_percent === undefined ? title : `${title}; memory was at ${failure.memory_percent} %`;

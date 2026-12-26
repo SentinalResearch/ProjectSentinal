@@ -1,0 +1,199 @@
+//! `sentinal think`: turn the local model for unexplained failures on or off
+//! (6.6 step 2), and the program that asks it, which the daemon starts.
+
+use crate::{
+    connect_command::{default_socket, failure, local, report_local_error},
+    think_model::{ModelError, Server},
+};
+use protocol::{LocalRequest, LocalResponse, ThinkSettings, ThinkStatus, UnexplainedFailure};
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    time::Duration,
+};
+
+const DEADLINE: Duration = Duration::from_secs(5);
+/// The daemon reads the whole model file before it answers.
+const ON_DEADLINE: Duration = Duration::from_secs(120);
+/// How often the program looks for a failure.
+const LOOK_EVERY: Duration = Duration::from_secs(1);
+/// The model leaves memory after this long without a failure.
+pub const QUIET: Duration = Duration::from_secs(5 * 60);
+
+/// `sentinal think …`.
+#[derive(Debug, Clone, PartialEq, Eq, clap::Subcommand)]
+pub enum ThinkAction {
+    /// Turn it on for this Machine. Output never leaves it.
+    On {
+        /// The model file (.gguf); Sentinal does not download it.
+        #[arg(long, value_name = "FILE")]
+        model: PathBuf,
+        /// llama.cpp's server program; found on PATH when left out.
+        #[arg(long, value_name = "FILE")]
+        server: Option<PathBuf>,
+    },
+    /// Turn it off.
+    Off,
+    /// Whether it is on.
+    Status,
+    /// Ask the model about waiting failures; sentinald starts this.
+    #[command(hide = true)]
+    Run,
+}
+
+/// Run one `sentinal think` command.
+pub async fn run(action: ThinkAction, out: &mut dyn Write, err: &mut dyn Write) -> ExitCode {
+    let Some(socket) = default_socket() else {
+        let _ = writeln!(err, "sentinal think: HOME is not set");
+        return ExitCode::FAILURE;
+    };
+    let (request, deadline) = match action {
+        ThinkAction::Run => {
+            return match answer_failures(&socket, QUIET).await {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    let _ = writeln!(err, "sentinal think: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        ThinkAction::On { model, server } => match settings(&model, server.as_deref()) {
+            Ok(settings) => {
+                let _ = writeln!(out, "Checking the model file…");
+                let settings = Some(settings);
+                (LocalRequest::SetThink { settings }, ON_DEADLINE)
+            }
+            Err(reason) => {
+                let _ = writeln!(err, "sentinal think: {reason}");
+                return ExitCode::from(2);
+            }
+        },
+        ThinkAction::Off => (LocalRequest::SetThink { settings: None }, DEADLINE),
+        ThinkAction::Status => (LocalRequest::GetThink, DEADLINE),
+    };
+    let code = match local(&socket, request, deadline).await {
+        Ok(LocalResponse::Think { status }) => {
+            let _ = write!(out, "{}", status_text(&status));
+            0
+        }
+        Ok(other) => failure(other, err),
+        Err(error) => report_local_error(error, err),
+    };
+    u8::try_from(code).map_or(ExitCode::FAILURE, ExitCode::from)
+}
+
+fn settings(model: &Path, server: Option<&Path>) -> Result<ThinkSettings, String> {
+    let absolute = |path: &Path| {
+        std::path::absolute(path)
+            .map(|path| path.to_string_lossy().into_owned())
+            .map_err(|error| error.to_string())
+    };
+    let server = match server {
+        Some(server) => server.to_path_buf(),
+        None => std::env::var_os("PATH")
+            .and_then(|paths| {
+                std::env::split_paths(&paths)
+                    .map(|dir| dir.join("llama-server"))
+                    .find(|file| file.is_file())
+            })
+            .ok_or("llama-server is not installed. Get llama.cpp (on a Mac: brew install llama.cpp), or name it with --server")?,
+    };
+    Ok(ThinkSettings {
+        model: absolute(model)?,
+        server: absolute(&server)?,
+    })
+}
+
+/// What `on`, `off` and `status` print.
+pub fn status_text(status: &ThinkStatus) -> String {
+    let Some(settings) = &status.settings else {
+        return "The local model is off. Fixed rules still explain failures.\n".into();
+    };
+    let now = if status.running {
+        "loaded, or loading"
+    } else {
+        "not loaded; it loads when no rule explains a failure"
+    };
+    let mut text = format!(
+        "The local model is on.\n  Model    {}\n  Server   {}\n  Now      {now}\n  Waiting  {}\n",
+        settings.model, settings.server, status.waiting
+    );
+    if let Some(problem) = &status.problem {
+        text.push_str(&format!("  Problem  {problem}\n"));
+    }
+    text
+}
+
+/// Why the program stopped.
+#[derive(Debug, thiserror::Error)]
+pub enum RunError {
+    /// The daemon did not answer, or not as expected.
+    #[error("sentinald: {0}")]
+    Daemon(String),
+    /// The model could not be used.
+    #[error(transparent)]
+    Model(#[from] ModelError),
+}
+
+/// Answer failures until none came for `quiet`. The model loads for the first.
+pub async fn answer_failures(socket: &Path, quiet: Duration) -> Result<(), RunError> {
+    let settings = match call(socket, LocalRequest::GetThink).await? {
+        LocalResponse::Think { status } => status.settings,
+        other => return Err(unexpected(&other)),
+    };
+    let Some(settings) = settings else {
+        return Ok(());
+    };
+    let mut server: Option<Server> = None;
+    let mut last = tokio::time::Instant::now();
+    while last.elapsed() < quiet {
+        let Some(failure) = next(socket).await? else {
+            tokio::time::sleep(LOOK_EVERY).await;
+            continue;
+        };
+        let running = match server.take() {
+            Some(running) => running,
+            None => Server::start(&settings.server, Path::new(&settings.model)).await?,
+        };
+        // One that takes too long is left without an answer.
+        let line = running.model.ask(&failure).await.unwrap_or_else(|error| {
+            // Not the failure's text: this goes to a log file.
+            eprintln!("Command {}: {error}", failure.command_id);
+            None
+        });
+        server = Some(running);
+        let command_id = failure.command_id;
+        // A refused answer is not an error: the failure was explained or removed.
+        let answer = LocalRequest::AnswerFailure {
+            command_id,
+            line,
+            caller_pid: None,
+        };
+        call(socket, answer).await?;
+        last = tokio::time::Instant::now();
+    }
+    Ok(())
+}
+
+async fn next(socket: &Path) -> Result<Option<UnexplainedFailure>, RunError> {
+    match call(socket, LocalRequest::NextFailure { caller_pid: None }).await? {
+        LocalResponse::UnexplainedFailure { failure } => Ok(failure),
+        other => Err(unexpected(&other)),
+    }
+}
+
+async fn call(socket: &Path, request: LocalRequest) -> Result<LocalResponse, RunError> {
+    match tokio::time::timeout(DEADLINE, crate::hook_report::exchange(socket, request)).await {
+        Ok(Ok(reply)) => Ok(reply),
+        Ok(Err(error)) => Err(RunError::Daemon(error.to_string())),
+        Err(_) => Err(RunError::Daemon("did not answer in time".into())),
+    }
+}
+
+fn unexpected(reply: &LocalResponse) -> RunError {
+    RunError::Daemon(match reply {
+        LocalResponse::Error { message, .. } => message.clone(),
+        _ => "unexpected reply".into(),
+    })
+}

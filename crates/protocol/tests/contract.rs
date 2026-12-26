@@ -183,6 +183,10 @@ fn every_local_request_has_a_fixture() {
         "AGENT_TRANSCRIPT",
         "SET_GROUP",
         "DETACH",
+        "SET_THINK",
+        "GET_THINK",
+        "NEXT_FAILURE",
+        "ANSWER_FAILURE",
     ];
     let requests = load("local_requests.json");
     let present: Vec<&str> = requests

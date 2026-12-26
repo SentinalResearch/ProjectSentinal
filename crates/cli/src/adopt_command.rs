@@ -256,6 +256,9 @@ async fn adopt(
         | LocalResponse::ApprovalState { .. }
         | LocalResponse::Handoff { .. }
         | LocalResponse::HealthReportWritten { .. }
+        | LocalResponse::Think { .. }
+        | LocalResponse::UnexplainedFailure { .. }
+        | LocalResponse::FailureAnswered { .. }
         | LocalResponse::Completions { .. } => Err("sentinald sent an unexpected reply".into()),
     }
 }
