@@ -2,16 +2,16 @@
 
 use super::{catalog, Thinking};
 use crate::audit::{AuditDevice, InputSource};
-use protocol::ModelEngine;
+use protocol::{ModelEngine, Timestamp};
 use serde::Serialize;
-use std::{path::Path, time::SystemTime};
+use std::path::Path;
 
 pub(super) const FILE: &str = "model-audit.jsonl";
 
 /// One audit line. Test questions are never written anywhere.
 #[derive(Serialize)]
 struct ModelAudit<'a> {
-    at: u64,
+    at: Timestamp,
     kind: &'static str,
     /// The model file's name.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -29,13 +29,8 @@ impl Thinking {
     /// Write down the setting as it is now.
     pub(super) fn record(&self, by: Option<&InputSource>) {
         let settings = self.lock().and_then(|state| state.settings.clone());
-        let at = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map_or(0, |since| {
-                u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-            });
         self.audit.append_line(&ModelAudit {
-            at,
+            at: super::now(),
             kind: if settings.is_some() {
                 "TURNED_ON"
             } else {

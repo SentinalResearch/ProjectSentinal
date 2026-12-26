@@ -29,6 +29,7 @@ impl Thinking {
                     lines,
                 },
             )?,
+            ClientRequest::TestLocalModel { run } => self.test(run)?,
             _ => {}
         }
         self.local_model().ok_or(ThinkingError::Lock)
@@ -36,7 +37,7 @@ impl Thinking {
 
     /// Everything a browser may see. The first call reads whole model files.
     pub fn local_model(&self) -> Option<LocalModel> {
-        let (settings, running, waiting, problem, tries) = {
+        let (settings, running, waiting, problem, tries, test, results) = {
             let state = self.lock()?;
             (
                 state.settings.clone(),
@@ -44,6 +45,11 @@ impl Thinking {
                 u32::try_from(state.waiting.len()).unwrap_or(u32::MAX),
                 state.problem.clone(),
                 state.tries.list(),
+                state
+                    .test
+                    .as_ref()
+                    .map(super::full_test::FullTest::progress),
+                state.results.clone(),
             )
         };
         let in_use = settings.as_ref().map(|settings| Path::new(&settings.model));
@@ -74,6 +80,8 @@ impl Thinking {
                 .map(|(engine, _)| engine)
                 .collect(),
             tries,
+            test,
+            results,
         })
     }
 

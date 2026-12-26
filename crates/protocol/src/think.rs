@@ -5,7 +5,7 @@
 //! signed-in browser gets [`LocalModel`]: it may choose between what the
 //! Machine already has, and never names a file or a program.
 
-use crate::CommandId;
+use crate::{CommandId, Timestamp};
 use serde::{Deserialize, Serialize};
 
 /// What the owner turned on with `sentinal think on`.
@@ -120,6 +120,56 @@ pub struct ModelTry {
     pub took_ms: Option<u64>,
 }
 
+/// How far a full test is: every question whose answer Sentinal knows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct ModelTestProgress {
+    /// Questions answered.
+    pub done: u32,
+    /// Questions in all.
+    pub total: u32,
+}
+
+/// What a full test found. It holds no question and no output.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct ModelTestResult {
+    /// When it ended.
+    pub at: Timestamp,
+    /// The [`ModelFile::id`] that was tested.
+    pub model: String,
+    /// What ran it.
+    pub engine: ModelEngine,
+    /// The release of Sentinal that ran the test.
+    pub release: String,
+    /// Questions in all; the next five add up to it.
+    pub total: u32,
+    /// It pointed at the right line, or said rightly that there is none.
+    pub right: u32,
+    /// It pointed at another line than the one that shows the cause.
+    pub wrong_line: u32,
+    /// It pointed at a line though the output gives no reason.
+    pub made_up: u32,
+    /// It found no reason though the output gives one.
+    pub missed: u32,
+    /// It gave no answer.
+    pub failed: u32,
+    /// The middle one of all answer times.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub typical_ms: Option<u64>,
+    /// The longest answer time.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub slowest_ms: Option<u64>,
+    /// How long the model took to load.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub load_ms: Option<u64>,
+    /// Memory of the program that runs the model, at the end.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub memory_bytes: Option<u64>,
+}
+
 /// The local model of a Machine, as a signed-in browser sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -143,4 +193,8 @@ pub struct LocalModel {
     pub engines: Vec<ModelEngine>,
     /// The latest test questions, oldest first.
     pub tries: Vec<ModelTry>,
+    /// The full test that runs now.
+    pub test: Option<ModelTestProgress>,
+    /// Finished full tests, oldest first.
+    pub results: Vec<ModelTestResult>,
 }

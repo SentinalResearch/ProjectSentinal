@@ -524,7 +524,8 @@ impl AppState {
             },
             request @ (ClientRequest::GetLocalModel
             | ClientRequest::SetLocalModel { .. }
-            | ClientRequest::TryLocalModel { .. }) => {
+            | ClientRequest::TryLocalModel { .. }
+            | ClientRequest::TestLocalModel { .. }) => {
                 let thinking = self.sessions.thinking();
                 let by = connection.source();
                 // Reads whole model files, which takes seconds.

@@ -8,23 +8,24 @@
 mod audit;
 mod browser;
 mod catalog;
+mod full_test;
+mod program;
 mod tries;
 
 use crate::{audit::InputSource, link_audit::LinkAudit, private_fs};
 use catalog::Catalog;
 pub use catalog::Places;
-use nix::{
-    sys::signal::{killpg, Signal},
-    unistd::Pid,
+pub use full_test::Answer;
+use protocol::{
+    CommandId, ModelTestResult, ThinkSettings, ThinkStatus, Timestamp, UnexplainedFailure,
 };
-use protocol::{CommandId, ThinkSettings, ThinkStatus, UnexplainedFailure};
 use std::{
     collections::VecDeque,
     path::{Path, PathBuf},
-    process::Stdio,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Mutex, MutexGuard},
+    time::SystemTime,
 };
-use tokio::sync::{watch, Notify};
+use tokio::sync::Notify;
 pub use tries::Question;
 
 /// Failures kept for the model; the oldest gives way.
@@ -66,6 +67,11 @@ struct State {
     program: Option<u32>,
     problem: Option<String>,
     tries: tries::Tries,
+    /// The full test that runs now.
+    test: Option<full_test::FullTest>,
+    results: Vec<ModelTestResult>,
+    /// How many full tests were started.
+    tests: u64,
 }
 
 /// The list and the setting, shared by every Session.
@@ -93,6 +99,7 @@ impl Thinking {
             audit: LinkAudit::new(data_dir, audit::FILE),
             state: Mutex::new(State {
                 settings,
+                results: full_test::load(data_dir),
                 ..State::default()
             }),
             changed: Notify::new(),
@@ -143,6 +150,7 @@ impl Thinking {
             state.handed = None;
             state.problem = None;
             state.tries = tries::Tries::default();
+            state.test = None;
         }
         self.record(by);
         self.changed.notify_one();
@@ -204,20 +212,22 @@ impl Thinking {
         let mut state = self.lock()?;
         state.tries.give_up_handed();
         state.handed = state.waiting.pop_front();
-        // A real failure goes before a test question.
-        state.handed.clone().or_else(|| state.tries.next())
+        // A real failure goes before a test question, and that before a full test.
+        state
+            .handed
+            .clone()
+            .or_else(|| state.tries.next())
+            .or_else(|| state.test.as_mut()?.next())
     }
 
     /// Take the answer to a test question; false when it is about a real failure.
-    pub fn answered_try(
-        &self,
-        id: CommandId,
-        line: Option<u32>,
-        failed: bool,
-        took_ms: Option<u64>,
-    ) -> bool {
+    pub fn answered_try(&self, id: CommandId, answer: Answer) -> bool {
+        if id.0 >= full_test::FIRST {
+            self.answered_test(id, answer);
+            return true;
+        }
         self.lock()
-            .is_some_and(|mut state| state.tries.answer(id, line, failed, took_ms))
+            .is_some_and(|mut state| state.tries.answer(id, answer))
     }
 
     /// The failure handed out last, if it is this one; each is answered once.
@@ -227,121 +237,11 @@ impl Thinking {
             .take_if(|failure| failure.command_id == command_id)
     }
 
-    /// Run `program think run` whenever failures wait, until shutdown.
-    pub async fn supervise(
-        self: Arc<Self>,
-        program: PathBuf,
-        socket: PathBuf,
-        mut shutdown: watch::Receiver<bool>,
-    ) {
-        loop {
-            let wanted = self
-                .lock()
-                .is_some_and(|state| !state.waiting.is_empty() || state.tries.waiting());
-            if !wanted {
-                tokio::select! {
-                    () = self.changed.notified() => continue,
-                    _ = shutdown.changed() => return,
-                }
-            }
-            let ended = self.run_once(&program, &socket, &mut shutdown).await;
-            if let Some(mut state) = self.lock() {
-                state.program = None;
-                state.tries.give_up_handed();
-                if let Err(problem) = ended {
-                    // Not again for the same failures: it would fail again.
-                    tracing::warn!(%problem, "the local model stopped");
-                    state.waiting.clear();
-                    state.handed = None;
-                    state.tries.fail_all();
-                    state.problem = Some(problem);
-                }
-            }
-            if *shutdown.borrow() {
-                return;
-            }
-        }
-    }
-
-    async fn run_once(
-        &self,
-        program: &Path,
-        socket: &Path,
-        shutdown: &mut watch::Receiver<bool>,
-    ) -> Result<(), String> {
-        let log_path = self.data_dir.join(LOG_FILE);
-        let log = private_fs::private_file_options()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&log_path)
-            .map_err(|error| format!("cannot write {}: {error}", log_path.display()))?;
-        let mut child = tokio::process::Command::new(program)
-            .args(["think", "run"])
-            .env("SENTINAL_SOCKET", socket)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(log)
-            // Its own group, so the model server it starts ends with it.
-            .process_group(0)
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|error| format!("cannot start {}: {error}", program.display()))?;
-        let group = child.id();
-        let started_with = self.lock().and_then(|state| state.settings.clone());
-        if let Some(mut state) = self.lock() {
-            state.program = group;
-            state.problem = None;
-        }
-        let ended = loop {
-            tokio::select! {
-                status = child.wait() => break match status {
-                    Ok(status) if status.success() => Ok(()),
-                    Ok(status) => Err(why_it_ended(status, &log_path)),
-                    Err(error) => Err(error.to_string()),
-                },
-                () = self.changed.notified() => {
-                    // Turned off, or another model.
-                    if self.lock().is_none_or(|state| state.settings != started_with) {
-                        break Ok(());
-                    }
-                }
-                _ = shutdown.changed() => break Ok(()),
-            }
-        };
-        end_group(group);
-        // After a normal end this returns at once.
-        let _ = child.wait().await;
-        ended
-    }
-
     fn lock(&self) -> Option<MutexGuard<'_, State>> {
         self.state
             .lock()
             .map_err(|_| tracing::error!("local model state lock poisoned"))
             .ok()
-    }
-}
-
-/// The program's own last words, which never hold output of a Command.
-fn why_it_ended(status: std::process::ExitStatus, log: &Path) -> String {
-    let text = std::fs::read(log).unwrap_or_default();
-    let text = String::from_utf8_lossy(&text);
-    match text.lines().rev().find(|line| !line.trim().is_empty()) {
-        Some(last) => last
-            .trim_start_matches("sentinal think: ")
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(300)
-            .collect(),
-        None => format!("it ended with {status}"),
-    }
-}
-
-fn end_group(leader: Option<u32>) {
-    if let Some(group) = leader.and_then(|pid| i32::try_from(pid).ok()) {
-        // Gone already is fine.
-        let _ = killpg(Pid::from_raw(group), Signal::SIGKILL);
     }
 }
 
@@ -360,7 +260,7 @@ fn check_program(server: &str) -> Result<(), ThinkingError> {
     }
 }
 
-fn save(path: &Path, settings: &ThinkSettings) -> std::io::Result<()> {
+fn save(path: &Path, content: &impl serde::Serialize) -> std::io::Result<()> {
     use std::io::Write;
     let next = path.with_extension("json.new");
     let _ = std::fs::remove_file(&next);
@@ -368,7 +268,13 @@ fn save(path: &Path, settings: &ThinkSettings) -> std::io::Result<()> {
         .write(true)
         .create_new(true)
         .open(&next)?;
-    file.write_all(&serde_json::to_vec_pretty(settings)?)?;
+    file.write_all(&serde_json::to_vec_pretty(content)?)?;
     file.sync_all()?;
     std::fs::rename(&next, path)
+}
+
+fn now() -> Timestamp {
+    let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    let ms = since.map_or(0, |since| since.as_millis());
+    Timestamp(i64::try_from(ms).unwrap_or(i64::MAX))
 }

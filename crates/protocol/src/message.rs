@@ -410,7 +410,7 @@ pub enum ClientRequest {
         /// The times.
         messages: crate::JobMessages,
     },
-    /// This Machine's local model. The next two are answered the same way,
+    /// This Machine's local model. The next three are answered the same way,
     /// with `LOCAL_MODEL`.
     GetLocalModel,
     /// Turn the local model on with something the Machine already has, or off.
@@ -429,6 +429,12 @@ pub enum ClientRequest {
         exit_code: i32,
         /// Its output, oldest line first.
         lines: Vec<String>,
+    },
+    /// Test the local model with every question whose answer Sentinal knows.
+    /// The numbers are kept on the Machine.
+    TestLocalModel {
+        /// Start one, or stop the one that runs.
+        run: bool,
     },
     /// Read default and per-Session notification rules.
     GetNotificationRules,
@@ -822,6 +828,10 @@ pub enum LocalRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional, type = "number"))]
         took_ms: Option<u64>,
+        /// How long the model that answered took to load.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional, type = "number"))]
+        load_ms: Option<u64>,
         /// The calling process as the OS reported it; set by the socket
         /// layer after decoding, never read from the wire.
         #[serde(skip)]

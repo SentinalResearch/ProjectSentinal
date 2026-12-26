@@ -1,7 +1,7 @@
 //! Test questions the owner asks the local model from a browser. They live in
 //! memory only, and never touch the history of Commands.
 
-use super::ThinkingError;
+use super::{Answer, ThinkingError};
 use protocol::{CommandId, ModelTry, ModelTryState, UnexplainedFailure};
 use std::collections::VecDeque;
 
@@ -113,13 +113,7 @@ impl Tries {
     }
 
     /// Whether `number` is a test question; its answer is then kept.
-    pub(super) fn answer(
-        &mut self,
-        number: CommandId,
-        line: Option<u32>,
-        failed: bool,
-        took_ms: Option<u64>,
-    ) -> bool {
+    pub(super) fn answer(&mut self, number: CommandId, answer: Answer) -> bool {
         if number.0 < FIRST {
             return false;
         }
@@ -129,13 +123,13 @@ impl Tries {
                 && kept.shown.state == ModelTryState::Waiting
         });
         if let Some(kept) = asked {
-            kept.shown.state = if failed {
+            kept.shown.state = if answer.failed {
                 ModelTryState::Failed
             } else {
                 ModelTryState::Answered
             };
-            kept.shown.line = line.filter(|_| !failed);
-            kept.shown.took_ms = took_ms.filter(|_| !failed);
+            kept.shown.line = answer.line.filter(|_| !answer.failed);
+            kept.shown.took_ms = answer.took_ms.filter(|_| !answer.failed);
         }
         true
     }

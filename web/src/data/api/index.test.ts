@@ -333,7 +333,7 @@ class FakeSocket implements ApiSocket {
       payload = { type: "ERROR", message: "invalid request: unknown variant `GET_LOCAL_MODEL`, expected one of" };
     } else if (request.type === "GET_LOCAL_MODEL" || request.type === "SET_LOCAL_MODEL") {
       const on = request.type === "SET_LOCAL_MODEL" && request.choice !== null;
-      payload = { type: "LOCAL_MODEL", local_model: { on, model: null, engine: null, running: false, waiting: 0, problem: null, models: [], engines: [], tries: [] } };
+      payload = { type: "LOCAL_MODEL", local_model: { on, model: null, engine: null, running: false, waiting: 0, problem: null, models: [], engines: [], tries: [], test: null, results: [] } };
     } else if (request.type === "GET_MACHINE_DETAILS") {
       payload = {
         type: "MACHINE_DETAILS",

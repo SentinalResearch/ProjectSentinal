@@ -126,6 +126,15 @@ happens and the page keeps saying "The output does not say why".
 - **Test questions** come from that page: five real failures with known answers,
   or pasted output. They wait behind real failures, stay in memory, are never
   logged or saved, and are gone when the model changes or the daemon restarts.
+- **Full test** (2026-12-26). The page also starts a test of the 120 labelled
+  failures with output in `eval/assistant` (`real_`, `fresh_` and
+  `nocause_failures.jsonl`; four more have no output, and Sentinal never asks
+  the model about those). They are part of `sentinald` and never used for
+  training. They are asked one by one behind real failures and the owner's own
+  questions. `model-tests.json` keeps the numbers of the last 30 tests: right
+  answers, each kind of mistake, middle and longest answer time, loading time
+  and memory. A test ends without a result when it is stopped, the model is
+  changed, or the program that asks the model ends.
 - One question holds at most 16,000 characters of output; older lines go first.
 
 ## Safety

@@ -271,4 +271,8 @@ export type LocalRequest =
      * How long the model took, without loading.
      */
     took_ms?: number;
+    /**
+     * How long the model that answered took to load.
+     */
+    load_ms?: number;
   };

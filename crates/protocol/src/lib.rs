@@ -140,8 +140,8 @@ pub use session::{
 };
 pub use session_log::{LogSource, SessionLog};
 pub use think::{
-    LocalModel, ModelChoice, ModelEngine, ModelFile, ModelTry, ModelTryState, ThinkSettings,
-    ThinkStatus, UnexplainedFailure,
+    LocalModel, ModelChoice, ModelEngine, ModelFile, ModelTestProgress, ModelTestResult, ModelTry,
+    ModelTryState, ThinkSettings, ThinkStatus, UnexplainedFailure,
 };
 pub use time::{DurationMs, Timestamp};
 pub use training::{LossTrend, TrainingSummary};

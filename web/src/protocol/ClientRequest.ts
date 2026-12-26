@@ -495,6 +495,13 @@ export type ClientRequest =
      */
     lines: Array<string>;
   }
+  | {
+    "type": "TEST_LOCAL_MODEL";
+    /**
+     * Start one, or stop the one that runs.
+     */
+    run: boolean;
+  }
   | { "type": "GET_NOTIFICATION_RULES" }
   | {
     "type": "SET_NOTIFICATION_RULE";

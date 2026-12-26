@@ -8,7 +8,7 @@ use daemon::{
     audit::{AuditLog, InputSource},
     pty::FakePty,
     session_manager::{CreateSession, SessionManager, SessionManagerConfig},
-    thinking::{Places, Thinking},
+    thinking::{Answer, Places, Thinking},
 };
 use protocol::{
     ClientRequest, Command, FailureReason, FailureSource, LocalErrorCode, LocalRequest,
@@ -265,6 +265,7 @@ async fn only_the_program_the_daemon_started_gets_output() {
                 line: Some(2),
                 failed: false,
                 took_ms: None,
+                load_ms: None,
                 caller_pid,
             },
         ] {
@@ -506,10 +507,34 @@ async fn test_questions_wait_behind_real_failures_and_are_never_saved() {
     assert_eq!(thinking.next().unwrap().command_id, command.id);
     let first = thinking.next().unwrap();
     assert_eq!(first.lines, ["no rule"]);
-    assert!(thinking.answered_try(first.command_id, Some(1), false, Some(200)));
+    assert!(thinking.answered_try(
+        first.command_id,
+        Answer {
+            line: Some(1),
+            failed: false,
+            took_ms: Some(200),
+            load_ms: None
+        }
+    ));
     let second = thinking.next().unwrap();
-    assert!(thinking.answered_try(second.command_id, None, true, None));
-    assert!(!thinking.answered_try(command.id, Some(1), false, None));
+    assert!(thinking.answered_try(
+        second.command_id,
+        Answer {
+            line: None,
+            failed: true,
+            took_ms: None,
+            load_ms: None
+        }
+    ));
+    assert!(!thinking.answered_try(
+        command.id,
+        Answer {
+            line: Some(1),
+            failed: false,
+            took_ms: None,
+            load_ms: None
+        }
+    ));
 
     let tries = thinking
         .answer(ClientRequest::GetLocalModel, &by())

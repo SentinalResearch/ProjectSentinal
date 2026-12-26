@@ -140,6 +140,7 @@ impl SessionManager {
                 line,
                 failed,
                 took_ms,
+                load_ms,
                 caller_pid,
             } => self
                 .inner
@@ -148,7 +149,13 @@ impl SessionManager {
                 .map_err(SessionManagerError::from)
                 .and_then(|()| {
                     let thinking = &self.inner.thinking;
-                    if thinking.answered_try(command_id, line, failed, took_ms) {
+                    let answer = crate::thinking::Answer {
+                        line,
+                        failed,
+                        took_ms,
+                        load_ms,
+                    };
+                    if thinking.answered_try(command_id, answer) {
                         Ok(())
                     } else {
                         self.answer_failure(command_id, line)

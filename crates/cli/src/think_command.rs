@@ -200,6 +200,7 @@ pub async fn answer_failures(socket: &Path, quiet: Duration) -> Result<(), RunEr
         return Ok(());
     };
     let mut loaded: Option<Running> = None;
+    let mut load_ms = None;
     let mut last = tokio::time::Instant::now();
     while last.elapsed() < quiet {
         let Some(failure) = next(socket).await? else {
@@ -208,7 +209,12 @@ pub async fn answer_failures(socket: &Path, quiet: Duration) -> Result<(), RunEr
         };
         let mut running = match loaded.take() {
             Some(running) => running,
-            None => Running::start(&settings).await?,
+            None => {
+                let started = std::time::Instant::now();
+                let running = Running::start(&settings).await?;
+                load_ms = u64::try_from(started.elapsed().as_millis()).ok();
+                running
+            }
         };
         // One that takes too long is left without an answer.
         let asked = std::time::Instant::now();
@@ -231,6 +237,7 @@ pub async fn answer_failures(socket: &Path, quiet: Duration) -> Result<(), RunEr
             line,
             failed,
             took_ms: took_ms.filter(|_| !failed),
+            load_ms,
             caller_pid: None,
         };
         call(socket, answer).await?;

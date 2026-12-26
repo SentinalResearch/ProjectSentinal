@@ -88,7 +88,7 @@ describe("ModelTab", () => {
     expect(await screen.findByRole("alert", {}, { timeout: 5000 })).toHaveTextContent("runs an older Sentinal");
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
     unmount();
-    spy.mockResolvedValue({ on: false, model: null, engine: null, running: false, waiting: 0, problem: null, models: [], engines: [], tries: [] });
+    spy.mockResolvedValue({ on: false, model: null, engine: null, running: false, waiting: 0, problem: null, models: [], engines: [], tries: [], test: null, results: [] });
     show();
     expect(await theSwitch()).toBeDisabled();
     expect(screen.getByText(/No model file is on RTX-PC/)).toHaveTextContent("sentinal think on");

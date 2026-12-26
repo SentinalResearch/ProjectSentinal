@@ -291,5 +291,7 @@
   {"version": 1, "payload": {"type": "GET_LOCAL_MODEL"}},
   {"version": 1, "payload": {"type": "SET_LOCAL_MODEL", "choice": null}},
   {"version": 1, "payload": {"type": "SET_LOCAL_MODEL", "choice": {"model": "2c5ed68f1990989e30c7849d9417df211fb3cd2a716b79b2e3203a3e2aec8cbf", "engine": "SENTINAL"}}},
-  {"version": 1, "payload": {"type": "TRY_LOCAL_MODEL", "id": 1795131000001, "command": "tar -xf i.png", "exit_code": 1, "lines": ["tar: Error opening archive: Unrecognized archive format"]}}
+  {"version": 1, "payload": {"type": "TRY_LOCAL_MODEL", "id": 1795131000001, "command": "tar -xf i.png", "exit_code": 1, "lines": ["tar: Error opening archive: Unrecognized archive format"]}},
+  {"version": 1, "payload": {"type": "TEST_LOCAL_MODEL", "run": true}},
+  {"version": 1, "payload": {"type": "TEST_LOCAL_MODEL", "run": false}}
 ]
