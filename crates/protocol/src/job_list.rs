@@ -3,7 +3,7 @@
 
 use crate::{
     job::{text, validate_id},
-    JobId, ProtocolError, Timestamp,
+    JobId, MachineUse, MachineUseSettings, ProtocolError, Timestamp,
 };
 use serde::{Deserialize, Serialize};
 
@@ -69,7 +69,7 @@ pub enum JobListEndReason {
 }
 
 /// What a Machine's queue does by itself.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct JobQueue {
@@ -82,6 +82,13 @@ pub struct JobQueue {
     /// What the owner should know about the queue now.
     #[serde(default)]
     pub notes: Vec<String>,
+    /// The owner has this Machine, or is getting it (J4).
+    #[serde(default)]
+    pub in_use: Option<MachineUse>,
+    /// What happens when the owner takes it; absent from a daemon that cannot
+    /// pause a Job.
+    #[serde(default)]
+    pub use_settings: Option<MachineUseSettings>,
 }
 
 /// Check an approval: some Jobs, each named once, each with what the owner saw.

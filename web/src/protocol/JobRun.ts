@@ -26,4 +26,8 @@ export type JobRun = {
    * Why it did not count as done; `None` when it did.
    */
   reason: string | null;
+  /**
+   * It was stopped to go on later, which is no failure (J4).
+   */
+  paused?: boolean;
 };

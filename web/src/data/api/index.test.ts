@@ -79,6 +79,7 @@ const WIRE_JOB: Job = {
   spec: { name: "train", cwd: "~/work", command: "make", inputs: [], after: [], gpu_memory_bytes: null, proof: null },
   state: "RUNNING", reasons: [], notes: [], code: null, needs_accept: false, session_id: 128, exit_code: null,
   added_at: 1, started_at: 2, ended_at: null, usual_ms: null, fingerprint: null, runs: [], list_id: null, retry_at: null, stopping_at: null,
+  pause: null, pause_options: [], question: null, paused_ms: 0, resumed_at: null, resumes: false,
 };
 
 class MemoryStorage {

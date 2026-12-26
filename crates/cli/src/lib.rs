@@ -27,6 +27,7 @@ pub mod hook_script;
 pub mod job_args;
 pub mod job_command;
 pub mod job_list;
+pub mod job_pause;
 pub mod job_text;
 mod local_screen;
 pub mod login;

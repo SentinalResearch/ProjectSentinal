@@ -1,6 +1,7 @@
 //! Arguments for `sentinal job` (Milestone 4.J, `docs/JOB_QUEUE_DESIGN.md`).
 
 use clap::{Args, Subcommand};
+use protocol::JobAnswer;
 
 /// `sentinal job` and what it should do; without an action it lists.
 #[derive(Debug, Args)]
@@ -45,6 +46,16 @@ pub struct NewJob {
     /// Stop it after this long, e.g. 90m, 12h or 2d.
     #[arg(long, value_name = "TIME", value_parser = crate::job_text::parse_span)]
     pub time_limit: Option<i64>,
+    /// The command that goes on from its last checkpoint, e.g.
+    /// 'python train.py --resume latest'. Without it, only --freeze can pause it.
+    #[arg(long, value_name = "COMMAND")]
+    pub resume: Option<String>,
+    /// The folder it saves checkpoints in; its own folder when left out.
+    #[arg(long, value_name = "DIR", requires = "resume")]
+    pub checkpoints: Option<String>,
+    /// Stop it with TERM and not with Ctrl-C (INT) when it is paused.
+    #[arg(long, requires = "resume")]
+    pub stop_with_term: bool,
     /// The command. One quoted argument may be a whole shell line:
     /// `-- 'python eval.py | tee eval.log'`.
     #[arg(last = true, required = true, num_args = 1.., value_name = "COMMAND")]
@@ -62,7 +73,7 @@ pub enum JobAction {
         all: bool,
     },
     /// Check a Job and put it at the end of the list. It starts nothing.
-    Add(NewJob),
+    Add(Box<NewJob>),
     /// One Job: its command, checks, times and Session.
     Status {
         /// Job ID.
@@ -99,6 +110,36 @@ pub enum JobAction {
         /// `on` or `off`.
         switch: Switch,
     },
+    /// Pause a running Job. It stops after its next checkpoint and goes on from
+    /// it later; its costs are in `sentinal job status`.
+    #[command(group(clap::ArgGroup::new("how").args(["now", "freeze"])))]
+    Pause {
+        /// Job ID.
+        id: u64,
+        /// Stop it now. Work since its last checkpoint is lost.
+        #[arg(long)]
+        now: bool,
+        /// Hold its processes still. They keep their memory, also the GPU's.
+        #[arg(long)]
+        freeze: bool,
+    },
+    /// Let a paused Job go on.
+    Resume {
+        /// Job ID.
+        id: u64,
+    },
+    /// Answer the question a Job has open.
+    Answer {
+        /// Job ID, or `model` for the question about your model.
+        about: Asked,
+        /// The answer; `sentinal job status` shows which ones there are.
+        answer: Answer,
+    },
+    /// "I'm using this": the queue starts nothing, a Job on the GPU is paused,
+    /// and your model starts. Choose the model on the Jobs page.
+    Take,
+    /// "I'm done": your model ends, the paused Job and the queue go on.
+    GiveBack,
     /// Take a held Job as it is now, e.g. after its code changed. Starts nothing.
     Accept {
         /// Job ID.
@@ -129,6 +170,76 @@ pub enum JobAction {
         /// Job ID.
         id: u64,
     },
+}
+
+/// What an answer is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asked {
+    /// A Job.
+    Job(u64),
+    /// The owner's model.
+    Model,
+}
+
+impl std::str::FromStr for Asked {
+    type Err = &'static str;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        if text == "model" {
+            return Ok(Asked::Model);
+        }
+        text.parse()
+            .map(Asked::Job)
+            .map_err(|_| "give a Job ID, or `model`")
+    }
+}
+
+/// An answer to a Job's question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Answer {
+    /// Wait longer.
+    Wait,
+    /// Stop it now, to go on later from its last checkpoint.
+    StopNow,
+    /// Hold it still; it keeps its memory.
+    Freeze,
+    /// End it with force. A file it is writing may be damaged.
+    End,
+    /// Do not pause it.
+    KeepRunning,
+}
+
+impl Answer {
+    pub(crate) const fn wire(self) -> JobAnswer {
+        match self {
+            Answer::Wait => JobAnswer::Wait,
+            Answer::StopNow => JobAnswer::StopNow,
+            Answer::Freeze => JobAnswer::Freeze,
+            Answer::End => JobAnswer::End,
+            Answer::KeepRunning => JobAnswer::KeepRunning,
+        }
+    }
+
+    pub(crate) const fn of(answer: JobAnswer) -> Self {
+        match answer {
+            JobAnswer::Wait => Answer::Wait,
+            JobAnswer::StopNow => Answer::StopNow,
+            JobAnswer::Freeze => Answer::Freeze,
+            JobAnswer::End => Answer::End,
+            JobAnswer::KeepRunning => Answer::KeepRunning,
+        }
+    }
+
+    /// As it is typed.
+    pub(crate) const fn word(self) -> &'static str {
+        match self {
+            Answer::Wait => "wait",
+            Answer::StopNow => "stop-now",
+            Answer::Freeze => "freeze",
+            Answer::End => "end",
+            Answer::KeepRunning => "keep-running",
+        }
+    }
 }
 
 /// On or off.

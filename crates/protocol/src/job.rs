@@ -1,6 +1,6 @@
 //! Jobs: work waiting for its turn on one Machine (J2, `docs/JOB_QUEUE_DESIGN.md`).
 
-use crate::{JobId, ProtocolError, SessionId, Timestamp};
+use crate::{JobId, JobPause, JobQuestion, PauseOption, ProtocolError, SessionId, Timestamp};
 use serde::{Deserialize, Serialize};
 
 /// Longest Job name, in characters.
@@ -17,7 +17,7 @@ pub const JOB_TIME_LIMIT_MS: std::ops::RangeInclusive<i64> = 60_000..=30 * 24 * 
 
 /// What the owner asked for. Once added it stays as it is, except that
 /// accepting a Job drops the Jobs it waited for that failed.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct JobSpec {
@@ -49,6 +49,19 @@ pub struct JobSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional, type = "number"))]
     pub time_limit_ms: Option<i64>,
+    /// The command that goes on from its last checkpoint. Without it the Job
+    /// can be frozen, but not stopped and resumed (J4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub resume: Option<String>,
+    /// The folder it saves checkpoints to; left out to search `cwd`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub checkpoints: Option<String>,
+    /// Stop it with TERM; INT, as Ctrl-C sends, when left out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+    pub stop_with_term: bool,
 }
 
 /// One time a Job ran, once it is over (J3).
@@ -66,9 +79,13 @@ pub struct JobRun {
     pub exit_code: Option<i32>,
     /// Why it did not count as done; `None` when it did.
     pub reason: Option<String>,
+    /// It was stopped to go on later, which is no failure (J4).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+    pub paused: bool,
 }
 
-/// Where a Job is. There is no paused state until Sentinal can pause (J4).
+/// Where a Job is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
@@ -82,6 +99,12 @@ pub enum JobState {
     Starting,
     /// Its Session has a live process.
     Running,
+    /// It is being paused (J4); `Job::pause` says how.
+    Pausing,
+    /// Frozen, or stopped to go on from a checkpoint.
+    Paused,
+    /// It goes on, and has not shown yet from where.
+    Resuming,
     /// The command ended; processes it started are still running.
     Finishing,
     /// It exited with 0, left nothing running, and its proof file exists.
@@ -94,11 +117,14 @@ pub enum JobState {
 
 impl JobState {
     /// Every state, in the order a Job goes through them.
-    pub const ALL: [JobState; 8] = [
+    pub const ALL: [JobState; 11] = [
         JobState::Queued,
         JobState::Blocked,
         JobState::Starting,
         JobState::Running,
+        JobState::Pausing,
+        JobState::Paused,
+        JobState::Resuming,
         JobState::Finishing,
         JobState::Done,
         JobState::Failed,
@@ -114,7 +140,12 @@ impl JobState {
     pub const fn is_active(self) -> bool {
         matches!(
             self,
-            JobState::Starting | JobState::Running | JobState::Finishing
+            JobState::Starting
+                | JobState::Running
+                | JobState::Pausing
+                | JobState::Paused
+                | JobState::Resuming
+                | JobState::Finishing
         )
     }
 
@@ -201,6 +232,58 @@ pub struct Job {
     /// It reached its time limit, and Sentinal is stopping it since then.
     #[serde(default)]
     pub stopping_at: Option<Timestamp>,
+    /// The pause it is in, or going into (J4).
+    #[serde(default)]
+    pub pause: Option<JobPause>,
+    /// The ways it can be paused now.
+    #[serde(default)]
+    pub pause_options: Vec<PauseOption>,
+    /// Something only the owner can decide.
+    #[serde(default)]
+    pub question: Option<JobQuestion>,
+    /// How long it was paused since `started_at`, in milliseconds. That is no
+    /// part of its usual time or its time limit.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub paused_ms: i64,
+    /// When it went on after its last stop.
+    #[serde(default)]
+    pub resumed_at: Option<Timestamp>,
+    /// It has a checkpoint from before: it starts with its `resume` command.
+    #[serde(default)]
+    pub resumes: bool,
+}
+
+impl Job {
+    /// A Job that was just added and has not been checked or stored.
+    pub fn new(spec: JobSpec, added_at: Timestamp) -> Self {
+        Job {
+            id: JobId(0),
+            spec,
+            state: JobState::Queued,
+            reasons: Vec::new(),
+            notes: Vec::new(),
+            code: None,
+            needs_accept: false,
+            session_id: None,
+            exit_code: None,
+            added_at,
+            started_at: None,
+            ended_at: None,
+            usual_ms: None,
+            fingerprint: None,
+            runs: Vec::new(),
+            list_id: None,
+            retry_at: None,
+            stopping_at: None,
+            pause: None,
+            pause_options: Vec::new(),
+            question: None,
+            paused_ms: 0,
+            resumed_at: None,
+            resumes: false,
+        }
+    }
 }
 
 impl JobSpec {
@@ -233,6 +316,12 @@ impl JobSpec {
         }
         if let Some(proof) = &self.proof {
             text("job proof file", proof, MAX_JOB_PATH_BYTES)?;
+        }
+        if let Some(resume) = &self.resume {
+            text("job resume command", resume, MAX_JOB_COMMAND_BYTES)?;
+        }
+        if let Some(folder) = &self.checkpoints {
+            text("job checkpoint folder", folder, MAX_JOB_PATH_BYTES)?;
         }
         if self.gpu_memory_bytes == Some(0) {
             return Err(ProtocolError::InvalidJob(
@@ -302,6 +391,9 @@ mod tests {
             proof: Some("out/model.safetensors".into()),
             retries: Some(2),
             time_limit_ms: Some(12 * 3_600_000),
+            resume: Some("python train.py --resume".into()),
+            checkpoints: Some("out".into()),
+            stop_with_term: true,
         }
     }
 
@@ -329,6 +421,9 @@ mod tests {
             |job| job.retries = Some(MAX_JOB_RETRIES + 1),
             |job| job.time_limit_ms = Some(59_999),
             |job| job.time_limit_ms = Some(i64::MAX),
+            |job| job.resume = Some(" ".into()),
+            |job| job.resume = Some("a\nb".into()),
+            |job| job.checkpoints = Some(String::new()),
         ];
         for (index, change) in broken.into_iter().enumerate() {
             let mut job = spec();
@@ -341,6 +436,7 @@ mod tests {
     fn a_job_without_the_new_fields_keeps_its_json_and_so_its_approval() {
         let mut job = spec();
         (job.retries, job.time_limit_ms) = (None, None);
+        (job.resume, job.checkpoints, job.stop_with_term) = (None, None, false);
         assert_eq!(
             serde_json::to_string(&job).ok().as_deref(),
             Some(

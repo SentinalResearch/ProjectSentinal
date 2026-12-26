@@ -3,14 +3,16 @@
 
 use super::{
     checks,
-    rules::hold,
+    rules::{frozen, hold},
     runs::{self, Stop},
     JobError, Jobs,
 };
-use protocol::{Job, JobState, Session, SessionState};
+use protocol::{Job, JobState, Session, SessionId, SessionState};
 
 /// How long after a restart a Job's shell has to report the command it began.
 const REPORT_MS: i64 = 10_000;
+/// How often a running Job's folder is searched for checkpoints.
+const SEARCH_MS: i64 = 15_000;
 
 impl Jobs {
     /// Catch up with started Jobs, then take the approved list one step
@@ -18,11 +20,18 @@ impl Jobs {
     pub async fn tick(&self) -> Result<(), JobError> {
         self.follow().await?;
         let advanced = self.advance().await;
-        let busy = self.store.has_active_job()?
+        let busy = self.works()?
+            || self.store.machine_use()?.1.is_some()
             || ((self.open_list()?.is_some() || self.store.has_job_retry()?)
                 && !self.store.jobs_hands_off()?);
         self.awake.keep(busy, &self.host.keep_awake);
         advanced
+    }
+
+    /// Whether a Job does something; a paused one waits.
+    fn works(&self) -> Result<bool, JobError> {
+        let started = |job: &Job| job.state.is_active() && job.state != JobState::Paused;
+        Ok(self.store.has_active_job()? && self.store.jobs()?.iter().any(started))
     }
 
     async fn follow(&self) -> Result<(), JobError> {
@@ -45,8 +54,23 @@ impl Jobs {
                 continue;
             }
             let before = job.clone();
-            if job.state == JobState::Starting && job.session_id.is_some() {
-                self.begin(&mut job)?;
+            if job.session_id.is_some() && self.has_begun(&mut job)? {
+                match job.state {
+                    JobState::Starting => job.state = JobState::Running,
+                    JobState::Resuming => self.go_on_resuming(&mut job)?,
+                    _ => {}
+                }
+            }
+            if job.state == JobState::Pausing {
+                self.go_on_pausing(&mut job)?;
+            }
+            if job.state == JobState::Paused && frozen(&job) && self.is_over(&job)? {
+                // Its terminal was closed. Woken, the rest of it can end too.
+                self.never_mind(&mut job);
+            }
+            if job.state == JobState::Running && job.spec.resume.is_some() {
+                // Kept for `pause_options`; the pages ask for them often.
+                let _ = self.saved(&job, SEARCH_MS);
             }
             if job.state == JobState::Running {
                 let session = self.session(&job)?;
@@ -139,27 +163,38 @@ impl Jobs {
         Ok(())
     }
 
-    /// Did the command of a `STARTING` Job begin?
-    fn begin(&self, job: &mut Job) -> Result<(), JobError> {
+    pub(super) fn is_over(&self, job: &Job) -> Result<bool, JobError> {
+        let session = self.session(job)?;
+        Ok(session.is_none_or(|session| session.state.is_finished()))
+    }
+
+    /// Did the command of a Job that starts or resumes begin? One that never
+    /// will is held for the owner.
+    fn has_begun(&self, job: &mut Job) -> Result<bool, JobError> {
+        if !matches!(job.state, JobState::Starting | JobState::Resuming) {
+            return Ok(false);
+        }
+        if job.state == JobState::Resuming && frozen(job) {
+            return Ok(true);
+        }
         let session = self.session(job)?;
         if session
             .as_ref()
             .is_none_or(|session| session.state.is_finished() || session.current_command.is_some())
         {
-            job.state = JobState::Running;
-            return Ok(());
+            return Ok(true);
         }
         let own = self.own.lock().is_ok_and(|own| own.contains(&job.id));
         let waited = (self.host.clock)().0 - self.since.0;
         if own || waited < REPORT_MS {
-            return Ok(());
+            return Ok(false);
         }
         // The daemon that would have typed the command is gone.
         if let Some(session) = job.session_id.take() {
             self.sessions.kill(session)?;
         }
         hold(job);
-        Ok(())
+        Ok(false)
     }
 
     /// The command exited with 0, or was stopped at its limit: is anything left, and is the proof there?
@@ -186,19 +221,13 @@ impl Jobs {
         job.state = JobState::Done;
         let Some(proof) = &job.spec.proof else { return };
         let cwd = checks::expand(&job.spec.cwd, &self.host.home);
-        let modified = checks::within(&cwd, proof, &self.host.home)
-            .metadata()
-            .and_then(|metadata| metadata.modified());
-        match modified {
-            Err(_) => {
+        match checks::modified(&checks::within(&cwd, proof, &self.host.home)) {
+            None => {
                 job.state = JobState::Failed;
                 job.reasons = vec![format!("It exited with 0, but {proof} is not there.")];
             }
-            Ok(at) => {
-                let at = at
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(0));
-                if job.started_at.is_some_and(|started| at < started.0) {
+            Some(at) => {
+                if job.started_at.is_some_and(|started| at < started) {
                     job.notes
                         .push(format!("{proof} is older than this Job's start."));
                 }
@@ -206,10 +235,12 @@ impl Jobs {
         }
     }
 
-    fn session(&self, job: &Job) -> Result<Option<Session>, JobError> {
-        let Some(id) = job.session_id else {
-            return Ok(None);
-        };
+    pub(super) fn session(&self, job: &Job) -> Result<Option<Session>, JobError> {
+        job.session_id
+            .map_or(Ok(None), |id| self.stored_session(id))
+    }
+
+    pub(super) fn stored_session(&self, id: SessionId) -> Result<Option<Session>, JobError> {
         // A Session that ended while the daemon was down is only in the store.
         match self.sessions.session(id) {
             Ok(session) => Ok(Some(session)),

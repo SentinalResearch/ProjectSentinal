@@ -1,11 +1,11 @@
 # Job queue, steps J3 to J5: run the list, step aside, one board
 
 Status: **approved by the owner 2026-12-26**, with all seven recommended
-decisions (at the end). **J3.1 and J3.2 are built;** J3.3, J4 and J5 are not. This fills in the steps that
+decisions (at the end). **J3.1, J3.2 and J4 are built;** J3.3 and J5 are not. This fills in the steps that
 `docs/JOB_QUEUE_DESIGN.md` (approved 2026-12-24) only outlines. Its principles and its six decisions stay as they are. Where the
 code asked for a different way than that document says, this one says so.
 
-J4 and J5 still need their own approval. The owner started J3 on 2026-12-26
+J5 still needs its own approval; the owner approved J4 on 2026-12-26. The owner started J3 on 2026-12-26
 without waiting for the weeks of use of J1, so the numbers marked *(measure)*
 are careful guesses until use corrects them.
 
@@ -329,6 +329,30 @@ program cannot read them, so the terminal program must be updated with the
 daemon.
 
 Methods C and D stay the separate experiment JX.
+
+As built (2026-12-26):
+
+- `PAUSED` by method A makes room for other Jobs; `PAUSED` by a freeze does
+  not. An open list stays open while one of its Jobs is paused, and starts
+  nothing in its place that waits for it. A paused Job is resumed by the owner,
+  or by **I'm done** when **I'm using this** paused it; never by the list.
+- When checkpoints keep changing for 2 minutes with no quiet 10 seconds,
+  Sentinal asks. Two short files can be one checkpoint, so it does not guess.
+- After a restart, a signal that was written down counts as sent. A second INT
+  can end a program that is saving.
+- A resume cut short by a restart is held as "may be running", as a start is.
+- "Soon" for clearing is 15 minutes. A longer or unknown wait is asked about.
+- **Keep it running** as the answer, or resuming the Job by hand while the GPU
+  is being cleared, ends "I'm using this".
+- If the memory is not free 10 seconds after the pause, the Machine is yours
+  and the page says why the model was not started. Nothing else is stopped.
+- The model may be left out, and its GPU memory too. Without its size, a Job
+  that cannot resume is never offered to be frozen, because nobody knows
+  whether both fit.
+- The 2-hour reminder is on the page only. A push message has no Event and no
+  Session to name; J3.3 adds that kind.
+- The Recipe and its values are chosen on the web, not in `sentinal job`.
+- The native iOS app has no Jobs screen yet; "the phone" is the web page.
 
 **Demo:** during a training run press **I'm using this** on the phone. After the
 next checkpoint the GPU is free and the model answers. Press **I'm done**: the

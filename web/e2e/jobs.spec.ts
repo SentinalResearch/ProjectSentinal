@@ -15,9 +15,9 @@ test("a Job is checked, runs in an approved list, and is stopped", async ({ page
   const add = async (name: string, folder: string) => {
     await jobs.getByRole("button", { name: "Add a job" }).click();
     const form = jobs.getByRole("form", { name: "Add a job" });
-    await form.getByLabel("Command").fill("ls -la | cat");
-    await form.getByLabel("Folder").fill(folder);
-    await form.getByLabel("Name").fill(name);
+    await form.getByLabel("Command", { exact: true }).fill("ls -la | cat");
+    await form.getByLabel("Folder", { exact: true }).fill(folder);
+    await form.getByLabel("Name", { exact: true }).fill(name);
     await form.getByRole("button", { name: "Add to the list" }).click();
     await expect(form).toHaveCount(0);
   };
@@ -45,4 +45,12 @@ test("a Job is checked, runs in an approved list, and is stopped", async ({ page
   await expect(finished).toContainText("Cancelled");
   await finished.getByRole("button", { name: /^Remove: e2e list/ }).click();
   await expect(finished).toHaveCount(0);
+
+  // The owner takes the Machine and gives it back (J4).
+  await jobs.getByRole("button", { name: /^I'm using/ }).first().click();
+  await expect(jobs.getByText("Yours. The queue starts nothing.")).toBeVisible();
+  await page.reload();
+  await jobs.getByRole("button", { name: /^I'm done/ }).click();
+  await expect(jobs.getByText("Yours. The queue starts nothing.")).toHaveCount(0);
+  await expect(jobs.getByRole("button", { name: /^I'm done/ })).toHaveCount(0, { timeout: 15_000 });
 });

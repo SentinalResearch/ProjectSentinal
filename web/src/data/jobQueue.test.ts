@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { JobQueue } from "../protocol/JobQueue";
 import { approval, listSentence, nextMorning, placeInList, together } from "./jobQueue";
-import type { JobView } from "./jobs";
+import type { JobView, QueueView } from "./jobs";
 
 const HOUR = 3_600_000;
 
@@ -11,14 +10,17 @@ function job(id: number, more: Partial<JobView> = {}): JobView {
     id,
     spec: { name: `job ${id}`, cwd: "~", command: "make", inputs: [], after: [], gpu_memory_bytes: null, proof: null },
     state: "QUEUED", reasons: [], notes: [], code: null, needs_accept: false, exit_code: null,
-    added_at: 1, started_at: null, ended_at: null, usual_ms: null, fingerprint: `print-${id}`, runs: [], list_id: null, retry_at: null, stopping_at: null, ...more,
+    added_at: 1, started_at: null, ended_at: null, usual_ms: null, fingerprint: `print-${id}`, runs: [], list_id: null, retry_at: null, stopping_at: null,
+    pause: null, pause_options: [], question: null, paused_ms: 0, resumed_at: null, resumes: false, ...more,
   };
 }
 
-const queue = (more: Partial<NonNullable<JobQueue["list"]>> = {}): JobQueue => ({
+const queue = (more: Partial<NonNullable<QueueView["list"]>> = {}): QueueView => ({
   list: { id: 1, jobs: [{ job_id: 1, fingerprint: "print-1" }, { job_id: 2, fingerprint: "old" }], approved_at: 1, ends_at: 9, ended: null, ...more },
   hands_off: false,
   notes: [],
+  in_use: null,
+  use_settings: null,
 });
 
 describe("the approved list", () => {

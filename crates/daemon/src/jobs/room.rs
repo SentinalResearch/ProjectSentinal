@@ -74,6 +74,25 @@ pub fn choose(needed: u64, memory: &Memory) -> Option<u32> {
         .map(|gpu| gpu.index)
 }
 
+/// Who else holds GPU memory worth mentioning; Sentinal leaves it alone.
+pub fn others(memory: &Memory) -> Option<String> {
+    let held: Vec<String> = memory
+        .gpus
+        .iter()
+        .flat_map(|gpu| &gpu.holders)
+        .filter_map(|holder| {
+            let bytes = holder.mem_bytes.filter(|bytes| *bytes >= 1 << 30)?;
+            let name = holder.name.as_deref().unwrap_or("a process");
+            Some(format!(
+                "{name} (PID {}) holds {}",
+                holder.pid,
+                gigabytes(bytes)
+            ))
+        })
+        .collect();
+    (!held.is_empty()).then(|| format!("Still on the GPU: {}.", held.join(", ")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

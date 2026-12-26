@@ -88,8 +88,6 @@ async fn the_proof_file_decides_whether_a_clean_exit_counts() {
     let s = setup("proof");
     let with_proof = |name: &str| JobSpec {
         proof: Some("model.bin".into()),
-        retries: None,
-        time_limit_ms: None,
         ..spec(name)
     };
     let missing = s.add(with_proof("missing")).await;
@@ -412,6 +410,7 @@ async fn a_running_job_whose_session_is_only_in_the_store_is_caught_up() {
                 daemon::insights::HostFacts::detect("127.0.0.1:1".into(), Timestamp(1)),
                 None,
             ),
+            daemon::recipes::RecipeCatalog::load(None).0,
             "/nowhere.sock".into(),
         ),
         LinkAudit::new(&s.dir, "job-audit.jsonl"),

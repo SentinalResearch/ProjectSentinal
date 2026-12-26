@@ -99,6 +99,15 @@ checkbox are complete. The live remediation status is in `AUDIT_TRACKER.md`.
   run that the owner started. At its time limit a Job's processes are sent
   signals: those in its shell's terminal session, and those whose environment
   names both its Session and this daemon's socket. No other process is.
+- Pausing, resuming, answering a question, "I'm using this" and "I'm done" (J4)
+  are owner requests too; the agent API has none of them. A freeze sends STOP
+  only to the Job's own processes, found as at the time limit, and writes each
+  one's PID and start time down first. Waking sends CONT only to processes that
+  still match both, so a reused PID is never signalled. A program is ended with
+  force only after the owner's answer, and an answer names its question, so a
+  late one does nothing. The owner's model is started from a Recipe the owner
+  chose; its values are quoted like any Recipe's. Deciding whether a checkpoint
+  is complete reads names, sizes, times and open files, never contents.
 - `sentinal job` uses that same API with this Machine's token, or the owner's
   sign-in for another Machine. It refuses changes without a terminal. This
   stops mistakes by scripts and agents, not a program that runs as the owner.

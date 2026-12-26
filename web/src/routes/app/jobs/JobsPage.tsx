@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { MockBadge } from "../../../components/MockBadge";
 import { approval, placeInList } from "../../../data/jobQueue";
-import { draftOf, isActive, isFinished, type JobDraft, type JobView } from "../../../data/jobs";
+import { draftOf, holdsMachine, isActive, isFinished, type JobDraft, type JobView } from "../../../data/jobs";
 import { useLiveData } from "../../../data/LiveDataContext";
 import { Page, PageHeading, PageSection } from "../page/Page";
 import page from "../page/Page.module.css";
@@ -11,6 +11,8 @@ import { JobForm } from "./JobForm";
 import { JobRow } from "./JobRow";
 import styles from "./Jobs.module.css";
 import { ListForm } from "./ListForm";
+import { MachineUseLine } from "./MachineUseLine";
+import { PauseChoices, Question } from "./PauseControls";
 import { QueueLine } from "./QueueLine";
 import { useJobs } from "./useJobs";
 
@@ -30,15 +32,17 @@ export function JobsPage() {
   const [form, setForm] = useState<{ key: number; machineId: string; draft?: JobDraft } | null>(null);
   const [list, setList] = useState<{ machineId: string; jobs: JobView[] } | null>(null);
   const [stopping, setStopping] = useState<Placed | null>(null);
+  const [pausing, setPausing] = useState<string | null>(null);
 
   const nameOf = (id: string) => machines.find((machine) => machine.id === id)?.name ?? id;
   if (!lists) return <Page><PageHeading heavy="Jobs" light="reading…" /></Page>;
 
   const now = Date.now();
   const usable = lists.filter((list) => !list.problem);
-  const targets = usable.map((list) => ({ id: list.machineId, name: nameOf(list.machineId), jobs: list.jobs, limits: Boolean(list.queue) }));
+  const targets = usable.map((list) => ({ id: list.machineId, name: nameOf(list.machineId), jobs: list.jobs, limits: Boolean(list.queue), pauses: Boolean(list.queue?.use_settings) }));
   const all: Placed[] = usable.flatMap((list) => list.jobs.map((job) => ({ job, machineId: list.machineId })));
-  const running = all.filter(({ job }) => isActive(job));
+  const running = all.filter(({ job }) => isActive(job) && job.state !== "PAUSED");
+  const paused = all.filter(({ job }) => job.state === "PAUSED");
   const ready = all.filter(({ job }) => job.state === "QUEUED");
   const attention = all.filter(({ job }) => job.state === "BLOCKED");
   const finished = all.filter(({ job }) => isFinished(job));
@@ -60,6 +64,39 @@ export function JobsPage() {
   const cancel = (placed: Placed) =>
     act("Cancel", placed, () => void change(placed.machineId, { type: "CANCEL_JOB", job_id: placed.job.id }));
 
+  const keyOf = ({ job, machineId }: Placed) => `${machineId}:${job.id}`;
+  const taken = (placed: Placed) =>
+    all.some((other) => other.machineId === placed.machineId && other.job.id !== placed.job.id && holdsMachine(other.job));
+  const resume = (label: string, placed: Placed, disabled = false) =>
+    act(label, placed, () => void change(placed.machineId, { type: "RESUME_JOB", job_id: placed.job.id }), disabled);
+
+  /** What is asked about a Job, or the ways to pause it. */
+  const more = (placed: Placed) => {
+    const { job, machineId } = placed;
+    const { question } = job;
+    return (
+      <>
+        {question && (
+          <Question
+            question={question}
+            about={job.spec.name}
+            busy={busy}
+            onAnswer={(answer) => void change(machineId, { type: "ANSWER_JOB", job_id: job.id, question_id: question.id, answer })}
+          />
+        )}
+        {pausing === keyOf(placed) && !question && job.pause_options.length > 0 && (
+          <PauseChoices
+            name={job.spec.name}
+            options={job.pause_options}
+            busy={busy}
+            onPause={(how) => void change(machineId, { type: "PAUSE_JOB", job_id: job.id, how }).then(() => setPausing(null))}
+            onClose={() => setPausing(null)}
+          />
+        )}
+      </>
+    );
+  };
+
   /** The waiting Jobs beside this one on its own Machine, in the order they are shown. */
   const move = (list: Placed[], placed: Placed) => {
     const own = list.filter((entry) => entry.machineId === placed.machineId);
@@ -79,11 +116,12 @@ export function JobsPage() {
     <ol className={styles.jobs}>
       {list.map((placed) => (
         <JobRow
-          key={`${placed.machineId}:${placed.job.id}`}
+          key={keyOf(placed)}
           job={placed.job}
           machine={targets.length > 1 ? nameOf(placed.machineId) : undefined}
           place={placeInList(placed.job, queueOf(placed.machineId))}
           now={now}
+          more={more(placed)}
         >
           {actions(placed)}
         </JobRow>
@@ -133,6 +171,15 @@ export function JobsPage() {
           </div>
         )}
         {!form && !list && usable.map((entry) => (
+          <MachineUseLine
+            key={entry.machineId}
+            list={entry}
+            machine={nameOf(entry.machineId)}
+            busy={busy}
+            onChange={(request) => change(entry.machineId, request)}
+          />
+        ))}
+        {!form && !list && usable.map((entry) => (
           <QueueLine
             key={entry.machineId}
             list={entry}
@@ -154,8 +201,26 @@ export function JobsPage() {
 
       {running.length > 0 && (
         <PageSection name="Running now">
-          {rows(running, (placed) =>
-            act("Stop", placed, () => setStopping(placed), !placed.job.sessionId))}
+          {rows(running, (placed) => (
+            <>
+              {placed.job.pause_options.length > 0 && !placed.job.question && pausing !== keyOf(placed) &&
+                act(placed.job.state === "PAUSING" ? "Pause now" : "Pause", placed, () => setPausing(keyOf(placed)))}
+              {placed.job.state === "PAUSING" && placed.job.pause?.signalled_at === null && resume("Do not pause", placed)}
+              {act("Stop", placed, () => setStopping(placed), !placed.job.sessionId)}
+            </>
+          ))}
+        </PageSection>
+      )}
+      {paused.length > 0 && (
+        <PageSection name="Paused">
+          {rows(paused, (placed) => (
+            <>
+              {placed.job.needs_accept
+                ? act("Use it as it is now", placed, () => void change(placed.machineId, { type: "ACCEPT_JOB", job_id: placed.job.id }))
+                : resume("Go on", placed, taken(placed))}
+              {act("Stop", placed, () => setStopping(placed))}
+            </>
+          ))}
         </PageSection>
       )}
       <PageSection name="Ready">
@@ -168,7 +233,7 @@ export function JobsPage() {
                 "Start",
                 placed,
                 () => void change(placed.machineId, { type: "START_JOB", job_id: placed.job.id }),
-                placed.job.reasons.length > 0 || running.some((other) => other.machineId === placed.machineId),
+                placed.job.reasons.length > 0 || taken(placed),
               )}
               {move(ready, placed)}
               {cancel(placed)}

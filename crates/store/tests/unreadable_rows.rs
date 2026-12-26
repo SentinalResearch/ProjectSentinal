@@ -327,29 +327,10 @@ fn a_job_from_a_newer_release_is_skipped_not_fatal() {
             name: name.into(),
             cwd: "/work".into(),
             command: "true".into(),
-            inputs: Vec::new(),
-            after: Vec::new(),
-            gpu_memory_bytes: None,
-            proof: None,
-            retries: None,
-            time_limit_ms: None,
+            ..JobSpec::default()
         },
         state: JobState::Queued,
-        reasons: Vec::new(),
-        notes: Vec::new(),
-        code: None,
-        needs_accept: false,
-        session_id: None,
-        exit_code: None,
-        added_at: Timestamp(1),
-        started_at: None,
-        ended_at: None,
-        usual_ms: None,
-        fingerprint: None,
-        runs: Vec::new(),
-        list_id: None,
-        retry_at: None,
-        stopping_at: None,
+        ..Job::new(JobSpec::default(), Timestamp(1))
     };
     for name in ["a", "b", "c"] {
         store.insert_job(&job(name)).unwrap();

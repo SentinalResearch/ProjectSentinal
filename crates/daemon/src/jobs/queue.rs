@@ -105,16 +105,23 @@ impl Jobs {
 
     /// The queue as the owner sees it.
     pub fn queue(&self) -> Result<JobQueue, JobError> {
+        let (use_settings, in_use) = self.store.machine_use()?;
         Ok(JobQueue {
             list: self.store.last_job_list()?,
             hands_off: self.store.jobs_hands_off()?,
             notes: self.awake.note().into_iter().collect(),
+            in_use,
+            use_settings: Some(use_settings),
         })
     }
 
     /// Take the approved list one step further, and try a Job again that the
     /// owner started. Cheap when there is neither.
     pub(super) async fn advance(&self) -> Result<(), JobError> {
+        if self.store.machine_use()?.1.is_some() {
+            // The owner has this Machine: the queue starts nothing.
+            return self.go_on_with_use().await;
+        }
         if self.open_list()?.is_none() && !self.store.has_job_retry()? {
             return Ok(());
         }

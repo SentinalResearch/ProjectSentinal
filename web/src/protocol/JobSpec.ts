@@ -44,4 +44,17 @@ export type JobSpec = {
    * Sentinal stops it after this many milliseconds; left out for no limit.
    */
   time_limit_ms?: number;
+  /**
+   * The command that goes on from its last checkpoint. Without it the Job
+   * can be frozen, but not stopped and resumed (J4).
+   */
+  resume?: string;
+  /**
+   * The folder it saves checkpoints to; left out to search `cwd`.
+   */
+  checkpoints?: string;
+  /**
+   * Stop it with TERM; INT, as Ctrl-C sends, when left out.
+   */
+  stop_with_term?: boolean;
 };

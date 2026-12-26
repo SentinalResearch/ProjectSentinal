@@ -4,10 +4,10 @@
 
 use crate::{
     client::{ClientError, DaemonClient},
-    job_args::{JobAction, JobArgs},
-    job_list, job_text, login,
+    job_args::{Asked, JobAction, JobArgs},
+    job_list, job_pause, job_text, login,
 };
-use protocol::{ClientRequest, DaemonMessage, Job, JobId, JobQueue, JobState, Timestamp};
+use protocol::{ClientRequest, DaemonMessage, Job, JobId, JobQueue, JobState, PauseHow, Timestamp};
 use std::{io::Write, path::Path, process::ExitCode, time::Duration};
 
 /// How often `wait` looks, and how many failed looks in a row end it.
@@ -118,6 +118,20 @@ async fn act(
             job_list::hands_off(&mut client, switch, out).await?;
             return Ok(ExitCode::SUCCESS);
         }
+        JobAction::Take | JobAction::GiveBack => {
+            let take = matches!(action, JobAction::Take);
+            job_pause::hand_over(&mut client, take, out).await?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        JobAction::Answer { about, answer } => {
+            job_pause::answer(&mut client, about, answer).await?;
+            if let Asked::Job(id) = about {
+                id
+            } else {
+                let _ = writeln!(out, "Answered.");
+                return Ok(ExitCode::SUCCESS);
+            }
+        }
         JobAction::Check => {
             let jobs = ask(&mut client, ClientRequest::CheckJobs).await?;
             print(out, json, &jobs, || job_text::list(&jobs, false, now));
@@ -145,8 +159,10 @@ async fn act(
                 Target::Here => place.here.as_deref(),
                 Target::Other { .. } => None,
             };
-            let spec = job_text::spec(new, here).map_err(JobCommandError::Usage)?;
-            let request = ClientRequest::AddJob { spec: spec.clone() };
+            let spec = job_text::spec(*new, here).map_err(JobCommandError::Usage)?;
+            let request = ClientRequest::AddJob {
+                spec: Box::new(spec.clone()),
+            };
             // IDs only grow, so the newest with this spec is the one just added.
             let added = ask(&mut client, request)
                 .await?
@@ -178,6 +194,8 @@ async fn act(
         JobAction::Start { id }
         | JobAction::Accept { id }
         | JobAction::Cancel { id }
+        | JobAction::Pause { id, .. }
+        | JobAction::Resume { id }
         | JobAction::Move { id, .. } => id,
     };
     let job_id = JobId(id);
@@ -185,6 +203,15 @@ async fn act(
         JobAction::Start { .. } => ClientRequest::StartJob { job_id },
         JobAction::Accept { .. } => ClientRequest::AcceptJob { job_id },
         JobAction::Cancel { .. } => ClientRequest::CancelJob { job_id },
+        JobAction::Resume { .. } => ClientRequest::ResumeJob { job_id },
+        JobAction::Pause { now, freeze, .. } => ClientRequest::PauseJob {
+            job_id,
+            how: match (now, freeze) {
+                (true, _) => PauseHow::Now,
+                (_, true) => PauseHow::Freeze,
+                _ => PauseHow::AfterCheckpoint,
+            },
+        },
         JobAction::Move { before, .. } => ClientRequest::MoveJob {
             job_id,
             before: before.map(JobId),
@@ -310,7 +337,8 @@ async fn wait(
                 failed = 0;
                 let job = pick(jobs, id)?;
                 // A start cut short is held for the owner; waiting on would never end.
-                let held = job.state.is_waiting() && job.started_at.is_some();
+                let held = (job.state.is_waiting() && job.started_at.is_some())
+                    || (job.state == JobState::Paused && job.needs_accept);
                 if job.state.is_finished() || held {
                     return Ok(job);
                 }
@@ -347,7 +375,7 @@ async fn wait(
     }
 }
 
-async fn ask(
+pub(crate) async fn ask(
     client: &mut DaemonClient,
     request: ClientRequest,
 ) -> Result<Vec<Job>, JobCommandError> {
@@ -373,7 +401,7 @@ pub(crate) async fn ask_all(
     }
 }
 
-fn pick(jobs: Vec<Job>, id: u64) -> Result<Job, JobCommandError> {
+pub(crate) fn pick(jobs: Vec<Job>, id: u64) -> Result<Job, JobCommandError> {
     jobs.into_iter()
         .find(|job| job.id.0 == id)
         .ok_or_else(|| JobCommandError::Refused(format!("there is no Job {id} on this Machine")))

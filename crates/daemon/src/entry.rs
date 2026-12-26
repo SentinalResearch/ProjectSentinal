@@ -365,12 +365,18 @@ pub async fn run() -> Result<(), DaemonError> {
     );
     spawn_pause_checks(sessions.clone(), insights.clone());
     spawn_external_monitor(sessions.clone());
+    let (recipes, recipe_diagnostics) =
+        RecipeCatalog::load(Some(config.config_dir.join("recipes")));
+    for diagnostic in recipe_diagnostics {
+        tracing::warn!(path = %diagnostic.path.display(), reason = %diagnostic.message, "Recipe file ignored or overridden");
+    }
     let jobs = crate::jobs::Jobs::new(
         store.clone(),
         sessions.clone(),
         crate::jobs::JobHost::system(
             Arc::new(now),
             insights.clone(),
+            recipes.clone(),
             config.local_socket.display().to_string(),
         ),
         crate::link_audit::LinkAudit::new(&config.data_dir, "job-audit.jsonl"),
@@ -379,11 +385,6 @@ pub async fn run() -> Result<(), DaemonError> {
         tracing::error!(%error, "could not look for a Job whose start was cut short");
     }
     spawn_jobs(jobs.clone());
-    let (recipes, recipe_diagnostics) =
-        RecipeCatalog::load(Some(config.config_dir.join("recipes")));
-    for diagnostic in recipe_diagnostics {
-        tracing::warn!(path = %diagnostic.path.display(), reason = %diagnostic.message, "Recipe file ignored or overridden");
-    }
     let completer = crate::complete::Completer::new(config.complete).with_projects(projects);
     let handler_completer = completer.clone();
     let handler_recipes = recipes.clone();
@@ -1009,6 +1010,7 @@ fn spawn_metric_sampler(
                 .iter()
                 .map(|gpu| gpu.util_percent)
                 .reduce(f32::max);
+            insights.record_gpu_load(gpu_percent);
             let vram_total = snapshot.machine.gpus.iter().fold(0_u64, |total, gpu| {
                 total.saturating_add(gpu.vram_total_bytes)
             });

@@ -179,7 +179,8 @@ sentinal job wait 4
 ```
 
 `wait` exits 0 when the Job is done and 1 when it failed, was cancelled, or
-is held for the owner. Without a terminal every change is refused, so do not
+is held for the owner. It keeps waiting while the owner has the Job paused
+(`PAUSING`, `PAUSED`, `RESUMING`): that is not a failure. Without a terminal every change is refused, so do not
 try to add or start one. Suggest the command to the owner instead.
 
 ## Session states

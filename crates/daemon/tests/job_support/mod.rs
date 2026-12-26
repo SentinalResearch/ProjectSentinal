@@ -4,12 +4,14 @@
 
 use daemon::{
     audit::{AuditLog, InputSource},
-    jobs::{room::Memory, JobHost, Jobs, StayAwake, Stop},
+    jobs::{room::Memory, JobHost, Jobs, Model, StayAwake, Stop, Tell},
     link_audit::LinkAudit,
     pty::FakePty,
     session_manager::{SessionManager, SessionManagerConfig},
 };
-use protocol::{GpuHolder, GpuUse, Job, JobId, JobSpec, JobState, MachineId, SessionId, Timestamp};
+use protocol::{
+    GpuHolder, GpuUse, Job, JobId, JobProcess, JobSpec, JobState, MachineId, SessionId, Timestamp,
+};
 use std::{
     path::PathBuf,
     sync::{
@@ -20,6 +22,9 @@ use std::{
 use store::Store;
 
 pub const GB: u64 = 1 << 30;
+
+/// Processes that were frozen or woken together, by PID.
+pub type Held = (Tell, Vec<u32>);
 
 pub struct Setup {
     pub host: JobHost,
@@ -35,6 +40,16 @@ pub struct Setup {
     pub awake: Arc<AtomicI64>,
     /// What Jobs were told, in order.
     pub told: Arc<Mutex<Vec<Stop>>>,
+    /// What the next looks at the running processes find, then the last again.
+    pub processes: Arc<Mutex<Vec<Vec<JobProcess>>>>,
+    /// What processes were frozen or woken, by PID, in order.
+    pub held: Arc<Mutex<Vec<Held>>>,
+    /// Whether a checkpoint is open for writing.
+    pub writes: Arc<Mutex<Option<bool>>>,
+    /// Whether the GPU does something.
+    pub busy: Arc<Mutex<Option<bool>>>,
+    /// The Session that holds the GPU memory in use.
+    pub holder: Arc<Mutex<Option<SessionId>>>,
     /// Memory in use on a second GPU, if this Machine has one.
     pub second: Arc<Mutex<Option<u64>>>,
 }
@@ -93,6 +108,16 @@ pub fn setup(name: &str) -> Setup {
     let host_told = told.clone();
     let second = Arc::new(Mutex::new(None));
     let host_second = second.clone();
+    let processes = Arc::new(Mutex::new(vec![vec![process(100), process(101)]]));
+    let host_processes = processes.clone();
+    let held = Arc::new(Mutex::new(Vec::new()));
+    let host_held = held.clone();
+    let writes = Arc::new(Mutex::new(Some(false)));
+    let host_writes = writes.clone();
+    let busy = Arc::new(Mutex::new(Some(false)));
+    let host_busy = busy.clone();
+    let holder = Arc::new(Mutex::new(None));
+    let host_holder = holder.clone();
     let host = JobHost {
         clock,
         shell: "/bin/zsh".into(),
@@ -109,7 +134,7 @@ pub fn setup(name: &str) -> Setup {
                     name: Some("llama-server".into()),
                     command: None,
                     mem_bytes: Some(used),
-                    session_id: None,
+                    session_id: *host_holder.lock().unwrap(),
                 }],
                 unexplained_bytes: Some(0),
             }];
@@ -128,6 +153,29 @@ pub fn setup(name: &str) -> Setup {
         free_disk: Arc::new(|_| Some(500 * GB)),
         leftovers: Arc::new(move |_, _| host_left.lock().unwrap().clone()),
         signal: Arc::new(move |_, _, _, stop| host_told.lock().unwrap().push(stop)),
+        processes: Arc::new(move |_, _, _| {
+            let mut looks = host_processes.lock().unwrap();
+            if looks.len() > 1 {
+                looks.remove(0)
+            } else {
+                looks[0].clone()
+            }
+        }),
+        tell: Arc::new(move |processes, tell| {
+            let pids = processes.iter().map(|process| process.pid).collect();
+            host_held.lock().unwrap().push((tell, pids));
+            true
+        }),
+        writes: Arc::new(move |_, _| *host_writes.lock().unwrap()),
+        gpu_busy: Arc::new(move || *host_busy.lock().unwrap()),
+        model: Arc::new(|settings| match settings.recipe_id.as_deref() {
+            Some("coder") => Ok(Model {
+                name: "Coder".into(),
+                command: "llama-server -m coder.gguf".into(),
+                cwd: Some("~/work".into()),
+            }),
+            _ => Err("no such Recipe".into()),
+        }),
         keep_awake: Arc::new(move || {
             host_awake.fetch_add(1, Ordering::SeqCst);
             Some(Box::new(AwakeFor(host_awake.clone())))
@@ -150,7 +198,20 @@ pub fn setup(name: &str) -> Setup {
         used,
         awake,
         told,
+        processes,
+        held,
+        writes,
+        busy,
+        holder,
         second,
+    }
+}
+
+pub fn process(pid: u32) -> JobProcess {
+    JobProcess {
+        pid,
+        started_at: Timestamp(1),
+        name: "python".into(),
     }
 }
 
@@ -163,12 +224,7 @@ pub fn spec(name: &str) -> JobSpec {
         name: name.into(),
         cwd: "~/work".into(),
         command: "ls --private-flag | cat".into(),
-        inputs: Vec::new(),
-        after: Vec::new(),
-        gpu_memory_bytes: None,
-        proof: None,
-        retries: None,
-        time_limit_ms: None,
+        ..JobSpec::default()
     }
 }
 

@@ -3,7 +3,8 @@
 #![allow(clippy::unwrap_used)]
 
 use protocol::{
-    Job, JobId, JobList, JobListEnd, JobListEndReason, JobSpec, JobState, ListedJob, Timestamp,
+    Event, EventId, EventKind, Job, JobId, JobList, JobListEnd, JobListEndReason, JobProgress,
+    JobSpec, JobState, ListedJob, MachineUse, MachineUseSettings, SessionId, Timestamp,
 };
 use store::Store;
 
@@ -14,29 +15,10 @@ fn job(name: &str) -> Job {
             name: name.into(),
             cwd: "/work".into(),
             command: "true".into(),
-            inputs: Vec::new(),
-            after: Vec::new(),
-            gpu_memory_bytes: None,
-            proof: None,
-            retries: None,
-            time_limit_ms: None,
+            ..JobSpec::default()
         },
         state: JobState::Queued,
-        reasons: Vec::new(),
-        notes: Vec::new(),
-        code: None,
-        needs_accept: false,
-        session_id: None,
-        exit_code: None,
-        added_at: Timestamp(1),
-        started_at: None,
-        ended_at: None,
-        usual_ms: None,
-        fingerprint: None,
-        runs: Vec::new(),
-        list_id: None,
-        retry_at: None,
-        stopping_at: None,
+        ..Job::new(JobSpec::default(), Timestamp(1))
     }
 }
 
@@ -116,4 +98,50 @@ fn the_newest_approved_list_counts_and_hands_off_is_kept() {
         store.set_jobs_hands_off(on).unwrap();
         assert_eq!(store.jobs_hands_off().unwrap(), on);
     }
+}
+
+#[test]
+fn a_machine_use_and_its_settings_are_kept_apart() {
+    let store = Store::open_in_memory().unwrap();
+    assert_eq!(store.machine_use().unwrap(), Default::default());
+    let in_use = MachineUse::new(Timestamp(5));
+    store.set_machine_use(Some(&in_use)).unwrap();
+    let settings = MachineUseSettings {
+        recipe_id: Some("coder".into()),
+        ..MachineUseSettings::default()
+    };
+    store.set_machine_use_settings(&settings).unwrap();
+    assert_eq!(
+        store.machine_use().unwrap(),
+        (settings.clone(), Some(in_use))
+    );
+    store.set_machine_use(None).unwrap();
+    assert_eq!(store.machine_use().unwrap(), (settings, None));
+}
+
+#[test]
+fn the_last_count_of_a_session_is_its_own_newest_one() {
+    let store = Store::open_in_memory().unwrap();
+    let count = |id, session, current| Event {
+        id: EventId(id),
+        session_id: SessionId(session),
+        command_id: None,
+        at: Timestamp(1),
+        kind: EventKind::ProgressUpdated {
+            current,
+            total: Some(100),
+            unit: "step".into(),
+        },
+    };
+    assert_eq!(store.last_progress(SessionId(1)).unwrap(), None);
+    for event in [count(1, 1, 10), count(2, 1, 20), count(3, 2, 99)] {
+        store.insert_event(&event).unwrap();
+    }
+    assert_eq!(
+        store.last_progress(SessionId(1)).unwrap(),
+        Some(JobProgress {
+            current: 20,
+            unit: "step".into()
+        })
+    );
 }

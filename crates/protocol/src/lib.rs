@@ -45,10 +45,12 @@ pub mod health_report;
 pub mod ids;
 pub mod job;
 pub mod job_list;
+pub mod job_pause;
 pub mod link;
 pub mod local;
 pub mod machine;
 pub mod machine_details;
+pub mod machine_use;
 pub mod message;
 pub mod metric;
 pub mod notification;
@@ -93,12 +95,17 @@ pub use health::{
 pub use ids::{CommandId, EventId, JobId, MachineId, ProjectId, SessionId};
 pub use job::{CodeVersion, Job, JobRun, JobSpec, JobState};
 pub use job_list::{JobList, JobListEnd, JobListEndReason, JobQueue, ListedJob};
+pub use job_pause::{
+    JobAnswer, JobPause, JobProcess, JobProgress, JobQuestion, JobQuestionKind, PauseHow,
+    PauseOption,
+};
 pub use link::{MachineCapability, MachineRole, Secret};
 pub use machine::{Gpu, Machine, MachineStatus, Os};
 pub use machine_details::{
     CheckpointSeen, GpuHolder, GpuUse, MachineDetails, MachineMetricPoint, MetricRange, PauseCheck,
     PauseVerdict, ProcessSummary, SessionProcesses,
 };
+pub use machine_use::{MachineUse, MachineUseSettings, MachineUseState};
 pub use message::{
     ClientRequest, DaemonMessage, Envelope, LocalErrorCode, LocalRequest, LocalResponse,
     RequestErrorCode, ViewerMode, MAX_ANSWER_TEXT_BYTES, MAX_COMMAND_TEXT_BYTES,

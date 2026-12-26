@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { dataAdapter } from "../../../data";
-import type { JobView, MachineJobs } from "../../../data/jobs";
+import type { JobView, MachineJobs, QueueView } from "../../../data/jobs";
 import { resetViewport, setViewport } from "../../../test-viewport";
 import { renderAt } from "../phone/harness";
 import { jobTime } from "./JobRow";
@@ -16,9 +16,13 @@ function job(id: number, name: string, more: Partial<JobView> = {}): JobView {
     id,
     spec: { name, cwd: "~/work", command: `run ${name}`, inputs: [], after: [], gpu_memory_bytes: null, proof: null },
     state: "QUEUED", reasons: [], notes: [], code: null, needs_accept: false, exit_code: null,
-    added_at: 1, started_at: null, ended_at: null, usual_ms: null, fingerprint: `print-${id}`, runs: [], list_id: null, retry_at: null, stopping_at: null, ...more,
+    added_at: 1, started_at: null, ended_at: null, usual_ms: null, fingerprint: `print-${id}`, runs: [], list_id: null, retry_at: null, stopping_at: null,
+    pause: null, pause_options: [], question: null, paused_ms: 0, resumed_at: null, resumes: false, ...more,
   };
 }
+
+/** An older Machine's queue: it cannot pause. */
+const queue = (more: Partial<QueueView> = {}): QueueView => ({ list: null, hands_off: false, notes: [], in_use: null, use_settings: null, ...more });
 
 function show(lists: MachineJobs[]) {
   vi.spyOn(dataAdapter, "getJobs").mockResolvedValue(lists);
@@ -82,7 +86,7 @@ describe.each([1440, 390])("the Jobs page at %d px", (width) => {
   });
 
   it("shows a list before it runs, and approves exactly what was shown", async () => {
-    const change = show([{ machineId: "rtx", queue: { list: null, hands_off: false, notes: [] }, jobs: [
+    const change = show([{ machineId: "rtx", queue: queue(), jobs: [
       job(1, "a", { usual_ms: HOUR }), job(2, "b"), job(3, "c"), job(4, "stuck", { state: "BLOCKED" }),
     ] }]);
     const user = userEvent.setup();
@@ -106,14 +110,14 @@ describe.each([1440, 390])("the Jobs page at %d px", (width) => {
   });
 
   it("has no line for a Machine whose queue has nothing to do", async () => {
-    show([{ machineId: "rtx", queue: { list: null, hands_off: false, notes: [] }, jobs: [] }]);
+    show([{ machineId: "rtx", queue: queue(), jobs: [] }]);
     await section("Ready");
     expect(screen.queryByRole("group", { name: /^Queue/ })).not.toBeInTheDocument();
   });
 
   it("tells what the queue does, and stops it", async () => {
     const list = { id: 1, jobs: [{ job_id: 1, fingerprint: "print-1" }, { job_id: 2, fingerprint: "old" }], approved_at: 1, ends_at: Date.now() + HOUR, ended: null };
-    const change = show([{ machineId: "rtx", queue: { list, hands_off: false, notes: ["This Machine may fall asleep."] }, jobs: [
+    const change = show([{ machineId: "rtx", queue: queue({ list, notes: ["This Machine may fall asleep."] }), jobs: [
       job(9, "now", { state: "RUNNING", started_at: 1, sessionId: "qwen" }), job(1, "a"), job(2, "b"), job(3, "c"),
     ] }]);
     const user = userEvent.setup();
@@ -178,7 +182,7 @@ describe.each([1440, 390])("the Jobs page at %d px", (width) => {
 
   it("offers retries and a limit only where the Machine keeps to them, and shows them before a list runs", async () => {
     const change = show([
-      { machineId: "rtx", queue: { list: null, hands_off: false, notes: [] }, jobs: [
+      { machineId: "rtx", queue: queue(), jobs: [
         job(1, "a", { spec: { ...job(1, "a").spec, retries: 2, time_limit_ms: 12 * HOUR } }),
       ] },
       { machineId: "mini", jobs: [] },

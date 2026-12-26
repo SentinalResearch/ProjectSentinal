@@ -56,6 +56,9 @@ impl HostFacts {
     }
 }
 
+/// A GPU that only shows a desktop stays below this.
+const GPU_BUSY_PERCENT: f32 = 10.0;
+
 /// Shared Machine page state, cheap to clone.
 #[derive(Clone)]
 pub struct MachineInsights {
@@ -69,6 +72,7 @@ pub struct MachineInsights {
 struct Sampled {
     processes: BTreeMap<SessionId, Vec<ProcessSummary>>,
     gpus: Vec<GpuUse>,
+    gpu_percent: Option<f32>,
     pause_checks: Vec<PauseCheck>,
 }
 
@@ -98,6 +102,19 @@ impl MachineInsights {
         if let Ok(mut sampled) = self.sampled.write() {
             sampled.gpus = gpus;
         }
+    }
+
+    /// Replace how busy the busiest GPU is, if there is one.
+    pub fn record_gpu_load(&self, percent: Option<f32>) {
+        if let Ok(mut sampled) = self.sampled.write() {
+            sampled.gpu_percent = percent;
+        }
+    }
+
+    /// Whether a GPU does something now; `None` when no GPU says so.
+    pub fn gpu_busy(&self) -> Option<bool> {
+        let percent = self.sampled.read().ok()?.gpu_percent?;
+        Some(percent >= GPU_BUSY_PERCENT)
     }
 
     /// Replace the pause checks.

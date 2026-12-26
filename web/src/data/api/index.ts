@@ -13,7 +13,8 @@ import type { HealthIncidents } from "../../protocol/HealthIncidents";
 import type { HealthSummary } from "../../protocol/HealthSummary";
 import type { MachinePing } from "../../protocol/MachinePing";
 import type { Job } from "../../protocol/Job";
-import type { JobView, MachineJobs } from "../jobs";
+import type { JobQueue } from "../../protocol/JobQueue";
+import type { JobView, MachineJobs, QueueView } from "../jobs";
 import type { Recipe as WireRecipe } from "../../protocol/Recipe";
 import type { RegistryMachine } from "../../protocol/RegistryMachine";
 import type { Session as WireSession } from "../../protocol/Session";
@@ -243,7 +244,18 @@ function mapRegistryMachine(row: RegistryMachine, now: number): Machine {
 
 function mapJobs(machineId: string, reply: DaemonMessage): MachineJobs {
   if (reply.type !== "JOBS") return { machineId, jobs: [] };
-  return { machineId, jobs: reply.jobs.map((job) => mapJob(machineId, job)), queue: reply.queue ?? null };
+  return { machineId, jobs: reply.jobs.map((job) => mapJob(machineId, job)), queue: mapQueue(machineId, reply.queue) };
+}
+
+function mapQueue(machineId: string, queue: JobQueue | null | undefined): QueueView | null {
+  if (!queue) return null;
+  const { model, ...use } = queue.in_use ?? { model: null };
+  return {
+    ...queue,
+    // A Machine without the hand-over sends neither.
+    use_settings: queue.use_settings ?? null,
+    in_use: "state" in use ? { ...use, modelSessionId: model === null ? undefined : compositeId(machineId, model) } : null,
+  };
 }
 
 function mapJob(machineId: string, { session_id, ...job }: Job): JobView {
@@ -256,6 +268,12 @@ function mapJob(machineId: string, { session_id, ...job }: Job): JobView {
     list_id: job.list_id ?? null,
     retry_at: job.retry_at ?? null,
     stopping_at: job.stopping_at ?? null,
+    pause: job.pause ?? null,
+    pause_options: job.pause_options ?? [],
+    question: job.question ?? null,
+    paused_ms: job.paused_ms ?? 0,
+    resumed_at: job.resumed_at ?? null,
+    resumes: job.resumes ?? false,
   };
 }
 

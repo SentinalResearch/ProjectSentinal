@@ -2,7 +2,7 @@
 //! the Jobs, the list and the time go in, one step comes out.
 
 use super::{
-    rules::{failed_before, unsure, waits_for},
+    rules::{failed_before, holds_machine, unsure, waits_for},
     runs::resting,
 };
 use protocol::{Job, JobId, JobList, JobListEndReason, Timestamp};
@@ -62,6 +62,8 @@ pub(super) fn next(list: &JobList, all: &[Job], now: Timestamp, hands_off: bool)
     }
     let ready: Vec<JobId> = left
         .iter()
+        // A paused one is resumed by the owner, not started again.
+        .filter(|job| job.state.is_waiting())
         .filter(|job| waits_for(job, all).is_empty() && !resting(job, now))
         .map(|job| job.id)
         .collect();
@@ -74,11 +76,15 @@ pub(super) fn next(list: &JobList, all: &[Job], now: Timestamp, hands_off: bool)
 
 /// Nothing runs, and what ran last had time to leave the GPU.
 pub(super) fn quiet(all: &[Job], now: Timestamp) -> bool {
+    !all.iter().any(holds_machine) && settled(all, now)
+}
+
+/// What ran last had time to leave the GPU.
+pub(super) fn settled(all: &[Job], now: Timestamp) -> bool {
     !all.iter().any(|job| {
-        // A Job that waits to be tried again has no end of its own.
+        // A Job that is paused or waits to be tried again has no end of its own.
         let ended = job.ended_at.or(job.runs.last().map(|run| run.ended_at));
-        job.state.is_active()
-            || ended.is_some_and(|ended| (0..SETTLE_MS).contains(&(now.0 - ended.0)))
+        ended.is_some_and(|ended| (0..SETTLE_MS).contains(&(now.0 - ended.0)))
     })
 }
 
@@ -101,29 +107,10 @@ pub(super) mod tests {
                 name: format!("job {id}"),
                 cwd: "~/work".into(),
                 command: "true".into(),
-                inputs: Vec::new(),
-                after: Vec::new(),
-                gpu_memory_bytes: None,
-                proof: None,
-                retries: None,
-                time_limit_ms: None,
+                ..JobSpec::default()
             },
             state,
-            reasons: Vec::new(),
-            notes: Vec::new(),
-            code: None,
-            needs_accept: false,
-            session_id: None,
-            exit_code: None,
-            added_at: Timestamp(1),
-            started_at: None,
-            ended_at: None,
-            usual_ms: None,
-            fingerprint: None,
-            runs: Vec::new(),
-            list_id: None,
-            retry_at: None,
-            stopping_at: None,
+            ..Job::new(JobSpec::default(), Timestamp(1))
         }
     }
 

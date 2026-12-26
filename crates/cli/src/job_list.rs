@@ -4,6 +4,7 @@ use crate::{
     client::DaemonClient,
     job_args::Switch,
     job_command::{ask_all, JobCommandError},
+    job_pause,
     job_text::{plain, span},
 };
 use protocol::{
@@ -169,6 +170,7 @@ pub fn text(queue: Option<&JobQueue>, jobs: &[Job], now: Timestamp) -> String {
             Some(_) => {}
         }
     }
+    text += &job_pause::in_use(queue, jobs);
     if queue.hands_off {
         text.push_str("Hands off is on: the queue starts nothing.\n");
     }

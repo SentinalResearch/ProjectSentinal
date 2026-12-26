@@ -162,6 +162,17 @@ a.name:hover {
   white-space: nowrap;
 }
 
+/* The ways to pause a Job, and a question only the owner can answer. */
+.choices,
+.question {
+  max-width: 60ch;
+  padding-top: 8px;
+}
+.choices {
+  display: grid;
+  gap: 8px;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

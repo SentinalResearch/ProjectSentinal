@@ -1,7 +1,9 @@
 //! A Machine's Jobs (J2). The list's order is the table's `position`.
 
 use crate::{to_sql_id, Store, StoreError};
-use protocol::{Job, JobId, JobList, JobState};
+use protocol::{
+    Job, JobId, JobList, JobProgress, JobState, MachineUse, MachineUseSettings, SessionId,
+};
 use rusqlite::{params, OptionalExtension};
 
 /// Approved lists kept; older ones are deleted.
@@ -76,10 +78,11 @@ impl Store {
             .collect())
     }
 
-    /// Whether a Job is starting, running or finishing.
+    /// Whether a Job has started and is not over.
     pub fn has_active_job(&self) -> Result<bool, StoreError> {
         Ok(self.lock()?.query_row(
-            "SELECT EXISTS(SELECT 1 FROM jobs WHERE state IN ('STARTING', 'RUNNING', 'FINISHING'))",
+            "SELECT EXISTS(SELECT 1 FROM jobs WHERE state IN
+                 ('STARTING', 'RUNNING', 'PAUSING', 'PAUSED', 'RESUMING', 'FINISHING'))",
             [],
             |row| row.get(0),
         )?)
@@ -185,6 +188,74 @@ impl Store {
             [on],
         )?;
         Ok(())
+    }
+
+    /// What "I'm using this" does, and the use that is going on. A use this
+    /// build cannot read counts as none, and the queue goes on.
+    pub fn machine_use(&self) -> Result<(MachineUseSettings, Option<MachineUse>), StoreError> {
+        let row: Option<(String, Option<String>)> = self
+            .lock()?
+            .query_row(
+                "SELECT settings, in_use FROM machine_use WHERE id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((settings, in_use)) = row else {
+            return Ok(Default::default());
+        };
+        let unreadable = |error: &serde_json::Error| {
+            tracing::warn!(%error, "ignored a Machine use this build cannot read");
+        };
+        Ok((
+            serde_json::from_str(&settings)
+                .inspect_err(unreadable)
+                .unwrap_or_default(),
+            in_use.and_then(|json| serde_json::from_str(&json).inspect_err(unreadable).ok()),
+        ))
+    }
+
+    /// Keep what the owner chose for "I'm using this".
+    pub fn set_machine_use_settings(
+        &self,
+        settings: &MachineUseSettings,
+    ) -> Result<(), StoreError> {
+        self.lock()?.execute(
+            "INSERT INTO machine_use(id, settings) VALUES (1, ?1)
+             ON CONFLICT(id) DO UPDATE SET settings = excluded.settings",
+            [serde_json::to_string(settings)?],
+        )?;
+        Ok(())
+    }
+
+    /// Keep where the hand-over of this Machine is; `None` when it is over.
+    pub fn set_machine_use(&self, in_use: Option<&MachineUse>) -> Result<(), StoreError> {
+        let json = in_use.map(serde_json::to_string).transpose()?;
+        self.lock()?.execute(
+            "INSERT INTO machine_use(id, settings, in_use) VALUES (1, '{}', ?1)
+             ON CONFLICT(id) DO UPDATE SET in_use = excluded.in_use",
+            [json],
+        )?;
+        Ok(())
+    }
+
+    /// The last count a Session's output showed, such as step 1200.
+    pub fn last_progress(&self, session: SessionId) -> Result<Option<JobProgress>, StoreError> {
+        let found = self
+            .lock()?
+            .query_row(
+                "SELECT json_extract(kind_json, '$.current'), json_extract(kind_json, '$.unit')
+                 FROM events
+                 WHERE session_id = ?1 AND json_extract(kind_json, '$.type') = 'PROGRESS_UPDATED'
+                 ORDER BY id DESC LIMIT 1",
+                [to_sql_id(session.0)?],
+                |row| Ok((row.get::<_, i64>(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        Ok(found.map(|(current, unit)| JobProgress {
+            current: u64::try_from(current).unwrap_or(0),
+            unit,
+        }))
     }
 
     /// Take a Job off the list.

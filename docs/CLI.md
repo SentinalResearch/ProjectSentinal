@@ -333,13 +333,17 @@ sentinal watch --detach [-t TITLE] -- COMMAND [ARG...]
 sentinal agent-guide
 
 sentinal job [ls] [--all]
-sentinal job add [-n NAME] [--cwd DIR] [--gpu GB] [--needs PATH]... [--after JOB]... [--proof PATH] [--retries N] [--time-limit TIME] -- COMMAND [ARG...]
+sentinal job add [-n NAME] [--cwd DIR] [--gpu GB] [--needs PATH]... [--after JOB]... [--proof PATH] [--retries N] [--time-limit TIME] [--resume COMMAND [--checkpoints DIR] [--stop-with-term]] -- COMMAND [ARG...]
 sentinal job status|wait|start|accept|cancel|rm JOB
 sentinal job move JOB (--before JOB | --last)
 sentinal job check
 sentinal job run [JOB...] [--hours N] [--yes]
 sentinal job end
 sentinal job hands-off on|off
+sentinal job pause JOB [--now | --freeze]
+sentinal job resume JOB
+sentinal job answer (JOB | model) (wait | stop-now | freeze | end | keep-running)
+sentinal job take|give-back
 
 sentinal hook zsh|bash|fish
 sentinal hook install [zsh|bash|fish] [--rc PATH]
@@ -554,6 +558,20 @@ $ sentinal job wait 4 && echo finished
   write `CUDA_VISIBLE_DEVICES=0,1` at the start of the command yourself.
 - `hands-off on` makes the queue start nothing until `hands-off off`. `start`
   still works.
+- `pause` stops a running Job after its next complete checkpoint; `resume` lets
+  it go on, in a new Session, with the command given by `add --resume`. The GPU
+  is free in between, and other Jobs may run. `--now` stops it at once and loses
+  the work since the last checkpoint. `--freeze` holds its processes still: it
+  works for every Job and loses nothing, but keeps the GPU memory, so nothing
+  else starts. `job status` shows what each way costs now.
+- A program that is paused gets what Ctrl-C sends, or TERM with
+  `--stop-with-term`. It must save checkpoints and be able to go on from them;
+  Sentinal does not check that it does.
+- `answer` answers a question that only you can decide, e.g. when a program does
+  not stop. `job status` shows it. Nothing is ended with force without it.
+- `take` ("I'm using this") makes the queue start nothing, pauses the Job on the
+  GPU, and starts your model from the Recipe you chose on the Jobs page.
+  `give-back` ("I'm done") ends the model and lets the Job and the queue go on.
 - `wait` returns when the Job is over, and outlives a restart of Sentinal.
 - `accept` takes a held Job as it is now, e.g. after its code changed.
 - `--machine NAME` uses another Machine's list through the control, after

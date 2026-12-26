@@ -5,29 +5,42 @@
 mod audit;
 mod awake;
 pub mod checks;
+mod clear;
+mod costs;
 mod error;
 mod follow;
 pub mod host;
+mod model;
+mod pause;
 mod plan;
+mod processes;
 mod queue;
+mod resume;
 pub mod room;
 mod rules;
 mod runs;
 mod start;
+mod yours;
 
 pub use awake::{KeepAwake, StayAwake};
 pub use error::JobError;
-pub use host::JobHost;
+pub use host::{JobHost, Model};
+pub use processes::Tell;
 pub use runs::Stop;
 
-use crate::{audit::InputSource, link_audit::LinkAudit, session_manager::SessionManager};
+use crate::{
+    audit::InputSource, checkpoints::Saved, link_audit::LinkAudit, session_manager::SessionManager,
+};
 use protocol::{ClientRequest, Job, JobId, JobQueue, JobSpec, JobState};
-use rules::{ended_badly, failed_before, hold, judge, usual_ms, waits_for};
+use rules::{ended_badly, failed_before, frozen, hold, judge, usual_ms, waits_for};
 use std::sync::Arc;
 use store::Store;
 
 /// Most Jobs kept, finished ones included.
 const MAX_JOBS: usize = 500;
+
+/// When a Job's folder was searched for checkpoints, and what was found.
+type Looked = (protocol::Timestamp, Result<Saved, &'static str>);
 
 /// This Machine's Jobs, cheap to clone.
 #[derive(Clone)]
@@ -46,6 +59,8 @@ pub struct Jobs {
     next_look: Arc<std::sync::Mutex<i64>>,
     /// How firmly each Job over its time limit was told to stop.
     told: Arc<std::sync::Mutex<std::collections::HashMap<JobId, Stop>>>,
+    /// The checkpoints of each Job, as last found.
+    looked: Arc<std::sync::Mutex<std::collections::HashMap<JobId, Looked>>>,
     awake: awake::Awake,
 }
 
@@ -67,6 +82,7 @@ impl Jobs {
             changing: Arc::default(),
             next_look: Arc::default(),
             told: Arc::default(),
+            looked: Arc::default(),
             awake: awake::Awake::default(),
         }
     }
@@ -76,7 +92,9 @@ impl Jobs {
     pub fn recover(&self) -> Result<(), JobError> {
         for mut job in self.store.jobs()? {
             // With a Session, `tick` finds out whether the command began.
-            if job.state == JobState::Starting && job.session_id.is_none() {
+            let starting = job.state == JobState::Starting
+                || (job.state == JobState::Resuming && !frozen(&job));
+            if starting && job.session_id.is_none() {
                 hold(&mut job);
                 self.store.update_job(&job)?;
             }
@@ -91,7 +109,7 @@ impl Jobs {
         by: &InputSource,
     ) -> Result<(Vec<Job>, JobQueue), JobError> {
         match request {
-            ClientRequest::AddJob { spec } => self.add(spec, by).await?,
+            ClientRequest::AddJob { spec } => self.add(*spec, by).await?,
             ClientRequest::CheckJobs => self.check_all().await?,
             ClientRequest::StartJob { job_id } => self.start(job_id, by).await?,
             ClientRequest::AcceptJob { job_id } => self.accept(job_id, by).await?,
@@ -103,6 +121,23 @@ impl Jobs {
             }
             ClientRequest::EndJobList => self.end_list(by).await?,
             ClientRequest::SetHandsOff { on } => self.set_hands_off(on, by).await?,
+            ClientRequest::PauseJob { job_id, how } => self.pause(job_id, how, by).await?,
+            ClientRequest::ResumeJob { job_id } => self.resume(job_id, by).await?,
+            ClientRequest::AnswerJob {
+                job_id,
+                question_id,
+                answer,
+            } => {
+                self.answer_question(job_id, question_id, answer, by)
+                    .await?;
+            }
+            ClientRequest::TakeMachine => self.take(by).await?,
+            ClientRequest::GiveBackMachine => self.give_back(by).await?,
+            ClientRequest::AnswerMachineUse {
+                question_id,
+                answer,
+            } => self.answer_use(question_id, answer, by).await?,
+            ClientRequest::SetMachineUse { settings } => self.set_use(settings, by).await?,
             _ => {}
         }
         Ok((self.list()?, self.queue()?))
@@ -113,7 +148,10 @@ impl Jobs {
         let all = self.store.jobs()?;
         let memory = all
             .iter()
-            .any(|job| job.state == JobState::Queued && job.spec.gpu_memory_bytes.is_some())
+            .any(|job| match job.state {
+                JobState::Queued | JobState::Paused => job.spec.gpu_memory_bytes.is_some(),
+                state => state == JobState::Running,
+            })
             .then(|| (self.host.memory)());
         let now = (self.host.clock)();
         let mut shown: Vec<Job> = all
@@ -142,6 +180,17 @@ impl Jobs {
                             .and_then(|(needed, memory)| room::lack(needed, memory)),
                     );
                 }
+                if job.state == JobState::Paused && !frozen(&job) && !job.needs_accept {
+                    // What it waits for, should the owner resume it now.
+                    let lack = job.spec.gpu_memory_bytes.zip(memory.as_ref());
+                    job.reasons
+                        .extend(lack.and_then(|(needed, memory)| room::lack(needed, memory)));
+                }
+                if let Some(memory) = &memory {
+                    let saved = self.last_saved(job.id).map(|(_, saved)| saved);
+                    let held = held(memory, job.session_id);
+                    job.pause_options = costs::options(&job, saved.as_ref(), held, now);
+                }
                 job.notes.extend(runs::long_text(&job, now));
                 job
             })
@@ -169,26 +218,8 @@ impl Jobs {
             return Err(JobError::Unknown(*gone));
         }
         let checked = self.look(vec![spec.clone()]).await?.pop();
-        let mut job = Job {
-            id: JobId(0),
-            spec,
-            state: JobState::Queued,
-            reasons: Vec::new(),
-            notes: Vec::new(),
-            code: checked.as_ref().and_then(|found| found.code.clone()),
-            needs_accept: false,
-            session_id: None,
-            exit_code: None,
-            added_at: (self.host.clock)(),
-            started_at: None,
-            ended_at: None,
-            usual_ms: None,
-            fingerprint: None,
-            runs: Vec::new(),
-            list_id: None,
-            retry_at: None,
-            stopping_at: None,
-        };
+        let mut job = Job::new(spec, (self.host.clock)());
+        job.code = checked.as_ref().and_then(|found| found.code.clone());
         if let Some(checked) = checked {
             judge(&mut job, checked);
         }
@@ -211,7 +242,15 @@ impl Jobs {
     /// waiting for a Job that failed. It does not start it.
     pub async fn accept(&self, id: JobId, by: &InputSource) -> Result<(), JobError> {
         let _one = self.changing.lock().await;
-        let mut job = self.waiting(id)?;
+        let mut job = self.get(id)?;
+        if job.state == JobState::Paused && job.needs_accept {
+            self.accept_paused(job).await?;
+            self.record("ACCEPTED", id, Some(by));
+            return Ok(());
+        }
+        if !job.state.is_waiting() {
+            return Err(JobError::Started(job.spec.name));
+        }
         let all = self.store.jobs()?;
         job.spec.after.retain(|before| {
             !all.iter()
@@ -255,31 +294,55 @@ impl Jobs {
         let _one = self.changing.lock().await;
         self.settle()?;
         let mut job = self.get(id)?;
+        self.end_for_good(&mut job, by)?;
+        self.store.update_job(&job)?;
+        Ok(())
+    }
+
+    /// Cancel this Job. The caller stores it.
+    fn end_for_good(&self, job: &mut Job, by: &InputSource) -> Result<(), JobError> {
         if job.state.is_finished() {
-            return Err(JobError::Over(job.spec.name));
+            return Err(JobError::Over(job.spec.name.clone()));
         }
-        if let (JobState::Starting | JobState::Running, Some(session)) = (job.state, job.session_id)
-        {
+        // One that was stopped to go on later has no terminal, and its last
+        // run is written down.
+        let stopped = job.state == JobState::Paused && !frozen(job);
+        // A Job that waits may still name the Session of an earlier run.
+        let terminal = match job.session_id {
+            Some(id) if job.state.is_active() && !self.is_over(job)? => Some(id),
+            _ => None,
+        };
+        if let Some(session) = terminal {
             self.sessions.kill(session)?;
         }
-        if job.state == JobState::Finishing {
+        let paused_at = job.pause.as_ref().and_then(|pause| pause.paused_at);
+        if let Some(pause) = job.pause.take() {
+            // A frozen program gets no signal but this one.
+            if !pause.processes.is_empty() {
+                (self.host.tell)(&pause.processes, Tell::Wake);
+            }
+        }
+        job.question = None;
+        if let Some(paused) = paused_at {
+            job.paused_ms += ((self.host.clock)().0 - paused.0).max(0);
+        }
+        if terminal.is_none() && matches!(job.state, JobState::Finishing | JobState::Pausing) {
             // Their terminal is gone, so nothing here can stop them.
             let left = std::mem::take(&mut job.reasons);
             job.notes.extend(left);
         }
         let now = (self.host.clock)();
-        let ran = job.state.is_active();
+        let ran = job.state.is_active() && !stopped;
         job.state = JobState::Cancelled;
         job.reasons = Vec::new();
         job.needs_accept = false;
         job.retry_at = None;
         if ran {
-            runs::over(&mut job, now);
+            runs::over(job, now);
         } else {
             job.ended_at = Some(now);
         }
-        self.store.update_job(&job)?;
-        self.record("CANCELLED", id, Some(by));
+        self.record("CANCELLED", job.id, Some(by));
         Ok(())
     }
 
@@ -318,4 +381,16 @@ impl Jobs {
             Err(JobError::Started(job.spec.name))
         }
     }
+}
+
+/// GPU memory the processes of a Session hold, if the driver reports it.
+fn held(memory: &room::Memory, session: Option<protocol::SessionId>) -> Option<u64> {
+    let held: Vec<u64> = memory
+        .gpus
+        .iter()
+        .flat_map(|gpu| &gpu.holders)
+        .filter(|holder| session.is_some() && holder.session_id == session)
+        .filter_map(|holder| holder.mem_bytes)
+        .collect();
+    (!held.is_empty()).then(|| held.iter().sum())
 }

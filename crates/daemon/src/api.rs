@@ -504,7 +504,14 @@ impl AppState {
             | ClientRequest::RemoveJob { .. }
             | ClientRequest::ApproveJobList { .. }
             | ClientRequest::EndJobList
-            | ClientRequest::SetHandsOff { .. }) => match &self.jobs {
+            | ClientRequest::SetHandsOff { .. }
+            | ClientRequest::PauseJob { .. }
+            | ClientRequest::ResumeJob { .. }
+            | ClientRequest::AnswerJob { .. }
+            | ClientRequest::TakeMachine
+            | ClientRequest::GiveBackMachine
+            | ClientRequest::AnswerMachineUse { .. }
+            | ClientRequest::SetMachineUse { .. }) => match &self.jobs {
                 Some(jobs) => match jobs.answer(request, &connection.source()).await {
                     Ok((jobs, queue)) => WsAction::Reply(DaemonMessage::Jobs {
                         jobs,

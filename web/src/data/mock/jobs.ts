@@ -1,6 +1,6 @@
 import type { JobSpec } from "../../protocol/JobSpec";
-import type { JobQueue } from "../../protocol/JobQueue";
-import { isActive, isFinished, isWaiting, type JobChange, type JobView, type MachineJobs } from "../jobs";
+import type { PauseHow } from "../../protocol/PauseHow";
+import { holdsMachine, isActive, isFinished, isWaiting, type JobChange, type JobView, type MachineJobs, type QueueView } from "../jobs";
 import { delay, store } from "./store";
 
 const HOUR = 3_600_000;
@@ -25,14 +25,25 @@ function job(id: number, spec: Partial<JobSpec> & { name: string; command: strin
     list_id: null,
     retry_at: null,
     stopping_at: null,
+    pause: null,
+    pause_options: [],
+    question: null,
+    paused_ms: 0,
+    resumed_at: null,
+    resumes: false,
     ...more,
   };
 }
 
 const lists: Record<string, JobView[]> = {
   rtx: [
-    job(3, { name: "qwen-base", command: "python train.py --config base.yaml" }, {
+    job(3, { name: "qwen-base", command: "python train.py --config base.yaml", resume: "python train.py --config base.yaml --resume latest", checkpoints: "out/base" }, {
       state: "RUNNING", sessionId: "qwen", started_at: Date.now() - 2 * HOUR, usual_ms: 6 * HOUR,
+      pause_options: [
+        { how: "AFTER_CHECKPOINT", loses_ms: 0, ready_in_ms: 0.1 * HOUR, keeps_bytes: null },
+        { how: "NOW", loses_ms: 0.4 * HOUR, ready_in_ms: null, keeps_bytes: null },
+        { how: "FREEZE", loses_ms: 0, ready_in_ms: null, keeps_bytes: 19 * GIB },
+      ],
     }),
     job(4, { name: "eval-base", command: "python eval.py --suite full", after: [3] }, {
       reasons: ['Waits for "qwen-base".'], usual_ms: 0.7 * HOUR,
@@ -57,10 +68,27 @@ const lists: Record<string, JobView[]> = {
   mini: [],
 };
 
-const queues: Record<string, JobQueue> = {};
-const queueOf = (machineId: string): JobQueue => (queues[machineId] ??= { list: null, hands_off: false, notes: [] });
+const queues: Record<string, QueueView> = {};
+const queueOf = (machineId: string): QueueView =>
+  (queues[machineId] ??= {
+    list: null, hands_off: false, notes: [], in_use: null,
+    use_settings: { recipe_id: null, values: {}, gpu_memory_bytes: null, all_jobs: false },
+  });
 
 let nextId = 7;
+
+function pause(job: JobView, how: PauseHow) {
+  const now = Date.now();
+  Object.assign(job, { state: "PAUSED", pause_options: [], pause: {
+    how, asked_at: now, signalled_at: now, paused_at: now, processes: [], progress: null, wait_until: null,
+    checkpoint: { path: "step-1200.pt", saved_at: now, size_bytes: 2 * GIB }, holds_bytes: how === "FREEZE" ? 19 * GIB : null,
+  } });
+}
+
+function goOn(job: JobView) {
+  job.paused_ms += Date.now() - (job.pause?.paused_at ?? Date.now());
+  Object.assign(job, { state: "RUNNING", pause: null });
+}
 
 export async function mockJobs(): Promise<MachineJobs[]> {
   return delay(
@@ -84,10 +112,28 @@ export async function mockChangeJobs(machineId: string, change: JobChange): Prom
     if (queue.list) queue.list.ended = { at: Date.now(), reason: "STOPPED" };
   } else if (change.type === "SET_HANDS_OFF") {
     queue.hands_off = change.on;
+  } else if (change.type === "SET_MACHINE_USE") {
+    queue.use_settings = change.settings;
+  } else if (change.type === "TAKE_MACHINE") {
+    const running = jobs.find((entry) => entry.state === "RUNNING");
+    if (running) pause(running, "AFTER_CHECKPOINT");
+    queue.in_use = {
+      state: "YOURS", since: Date.now(), job_id: running?.id ?? null, model_started_at: null, signalled_at: null, idle_since: null,
+      reminded_at: null, wait_until: null, notes: [], question: null,
+    };
+  } else if (change.type === "GIVE_BACK_MACHINE") {
+    const paused = jobs.find((entry) => entry.id === queue.in_use?.job_id && entry.state === "PAUSED");
+    if (paused) goOn(paused);
+    queue.in_use = null;
+  } else if (change.type === "PAUSE_JOB") {
+    pause(found, change.how);
+  } else if (change.type === "RESUME_JOB") {
+    if (jobs.some((entry) => entry !== found && holdsMachine(entry))) throw new Error("Another Job is still running. One Job runs at a time.");
+    goOn(found);
   } else if (change.type === "ADD_JOB") {
     jobs.push(job(nextId++, change.spec, { code: null, added_at: Date.now() }));
   } else if (change.type === "START_JOB") {
-    if (jobs.some(isActive)) throw new Error("Another Job is still running. One Job runs at a time.");
+    if (jobs.some(holdsMachine)) throw new Error("Another Job is still running. One Job runs at a time.");
     Object.assign(found, { state: "RUNNING", sessionId: "shell", reasons: [], started_at: Date.now() });
   } else if (change.type === "ACCEPT_JOB") {
     Object.assign(found, { state: "QUEUED", reasons: [], needs_accept: false });

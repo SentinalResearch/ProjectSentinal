@@ -3,7 +3,7 @@
 use super::{
     checks::{self, Checked, Place},
     room,
-    rules::{failed_before, judge, waits_for},
+    rules::{failed_before, holds_machine, judge, waits_for},
     JobError, Jobs,
 };
 use crate::{audit::InputSource, session_manager::CreateSession};
@@ -28,7 +28,7 @@ impl Jobs {
             stops.append(&mut job.reasons);
         }
         stops.extend(waits_for(&job, &all));
-        if let Some(running) = all.iter().find(|other| other.state.is_active()) {
+        if let Some(running) = all.iter().find(|other| holds_machine(other)) {
             stops.push(format!(
                 "\"{}\" is still running. One Job runs at a time.",
                 running.spec.name
@@ -57,10 +57,14 @@ impl Jobs {
         by: Option<&InputSource>,
     ) -> Result<(), JobError> {
         let id = job.id;
-        let command =
-            checks::argv(&job.spec.command, &self.host.shell, gpu).map_err(JobError::NotReady)?;
+        let line = match &job.spec.resume {
+            Some(resume) if job.resumes => resume,
+            _ => &job.spec.command,
+        };
+        let command = checks::argv(line, &self.host.shell, gpu).map_err(JobError::NotReady)?;
 
         let before = job.clone();
+        job.notes.retain(|note| !note.starts_with("Uses GPU "));
         if let Some(gpu) = gpu {
             job.notes.push(format!("Uses GPU {gpu}."));
         }
@@ -70,8 +74,17 @@ impl Jobs {
         job.retry_at = None;
         job.list_id = list;
         // Written first: a stop between here and the last line is seen at startup.
-        job.state = JobState::Starting;
-        job.started_at = Some((self.host.clock)());
+        let now = (self.host.clock)();
+        if job.state == JobState::Paused {
+            let since = job.pause.as_ref().and_then(|pause| pause.paused_at);
+            job.paused_ms += since.map_or(0, |at| (now.0 - at.0).max(0));
+            job.resumed_at = Some(now);
+            job.reasons = Vec::new();
+            job.state = JobState::Resuming;
+        } else {
+            job.started_at = Some(now);
+            job.state = JobState::Starting;
+        }
         self.store.update_job(&job)?;
         self.record_start(id, list, by);
         let started = self

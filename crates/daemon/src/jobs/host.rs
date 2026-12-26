@@ -1,8 +1,14 @@
 //! What a Machine's Jobs learn from the Machine. Tests give their own answers.
 
-use super::{room::Memory, Stop};
-use crate::{insights::MachineInsights, pty::PtyBackend, session_manager::Clock};
-use protocol::SessionId;
+use super::{
+    processes::{self, Tell},
+    room::Memory,
+    Stop,
+};
+use crate::{
+    insights::MachineInsights, pty::PtyBackend, recipes::RecipeCatalog, session_manager::Clock,
+};
+use protocol::{JobProcess, MachineUseSettings, SessionId};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -11,6 +17,11 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System,
 
 /// Free bytes on the disk holding a folder, if known.
 type FreeDisk = dyn Fn(&Path) -> Option<u64> + Send + Sync;
+
+/// Freezes or wakes processes; false when one could not be told.
+pub type TellProcesses = Arc<dyn Fn(&[JobProcess], Tell) -> bool + Send + Sync>;
+/// The command of the owner's model, or why there is none.
+pub type FindModel = Arc<dyn Fn(&MachineUseSettings) -> Result<Model, String> + Send + Sync>;
 
 /// This Machine, as Jobs see it.
 #[derive(Clone)]
@@ -33,17 +44,64 @@ pub struct JobHost {
     /// Tells what a Session started to stop, given its shell's PID and whether
     /// that shell still runs.
     pub signal: Arc<dyn Fn(SessionId, Option<u32>, bool, Stop) + Send + Sync>,
+    /// Everything a Session started that still runs, parents first, given its
+    /// shell's PID and whether that shell still runs.
+    pub processes: Arc<dyn Fn(SessionId, Option<u32>, bool) -> Vec<JobProcess> + Send + Sync>,
+    /// Freezes or wakes exactly these processes; false when one refused.
+    pub tell: TellProcesses,
+    /// Whether one of these processes writes at or below a path, if known.
+    pub writes: Arc<Writes>,
+    /// Whether a GPU does something now, if known.
+    pub gpu_busy: Arc<dyn Fn() -> Option<bool> + Send + Sync>,
+    /// The owner's model, as a command to run.
+    pub model: FindModel,
     /// Holds off idle sleep.
     pub keep_awake: super::KeepAwake,
+}
+
+type Writes = dyn Fn(&[JobProcess], &Path) -> Option<bool> + Send + Sync;
+
+/// What starts the owner's model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Model {
+    /// Its name.
+    pub name: String,
+    /// One line of shell.
+    pub command: String,
+    /// The folder it runs in; the home folder when left out.
+    pub cwd: Option<String>,
+}
+
+/// The Recipe the owner chose, filled in.
+fn model(recipes: &RecipeCatalog, settings: &MachineUseSettings) -> Result<Model, String> {
+    let id = settings.recipe_id.as_deref().unwrap_or_default();
+    let recipe = recipes.get(id).map_err(|error| error.to_string())?;
+    let command = recipe
+        .render(&settings.values)
+        .map_err(|error| format!("the Recipe \"{}\" is not complete: {error}", recipe.name))?;
+    Ok(Model {
+        name: recipe.name,
+        command,
+        // It may be only a label.
+        cwd: recipe
+            .project
+            .filter(|project| project.starts_with('/') || project.starts_with("~/")),
+    })
 }
 
 impl JobHost {
     /// The real Machine. `socket` is this daemon's own, which tells its
     /// Sessions from those of another daemon here.
-    pub fn system(clock: Clock, insights: MachineInsights, socket: String) -> Self {
+    pub fn system(
+        clock: Clock,
+        insights: MachineInsights,
+        recipes: RecipeCatalog,
+        socket: String,
+    ) -> Self {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
         let login_shell = shell.clone();
-        let own_socket = socket.clone();
+        let (own_socket, members_socket) = (socket.clone(), socket.clone());
+        let gpu = insights.clone();
         JobHost {
             clock,
             shell,
@@ -71,6 +129,16 @@ impl JobHost {
             signal: Arc::new(move |session, shell, shell_runs, stop| {
                 signal(session, shell, shell_runs, &own_socket, stop);
             }),
+            processes: Arc::new(move |session, shell, shell_runs| {
+                processes::members(session, shell, shell_runs, &members_socket)
+                    .into_iter()
+                    .map(|member| member.process)
+                    .collect()
+            }),
+            tell: Arc::new(processes::tell),
+            writes: Arc::new(processes::writes),
+            gpu_busy: Arc::new(move || gpu.gpu_busy()),
+            model: Arc::new(move |settings| model(&recipes, settings)),
             keep_awake: Arc::new(super::awake::system),
         }
     }
@@ -149,29 +217,9 @@ fn signal(session: SessionId, shell: Option<u32>, shell_runs: bool, socket: &str
         Stop::Insist => Signal::SIGTERM,
         Stop::Force => Signal::SIGKILL,
     };
-    let mut system = System::new();
-    system.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing().with_environ(UpdateKind::Always),
-    );
-    let leader = shell.map(Pid::from_u32);
-    // Its PID is the shell's while that runs, and nobody's once it is gone.
-    let leads = leader.filter(|leader| shell_runs || system.process(*leader).is_none());
-    let ours = format!("SENTINAL_SESSION_ID={}", session.0);
-    let daemon = format!("{}={socket}", protocol::local::SOCKET_ENV);
-    let mut members: Vec<UnixPid> = system
-        .processes()
-        .values()
-        .filter(|process| process.thread_kind().is_none())
-        .filter(|process| process.pid().as_u32() != std::process::id())
-        .filter(|process| {
-            let has = |wanted: &str| process.environ().iter().any(|entry| *entry == *wanted);
-            // Both must match: a wrong guess here would end somebody's work.
-            (leads.is_some() && process.session_id() == leads) || (has(&ours) && has(&daemon))
-        })
-        .filter_map(|process| i32::try_from(process.pid().as_u32()).ok())
-        .filter(|pid| *pid > 1)
+    let mut members: Vec<UnixPid> = processes::members(session, shell, shell_runs, socket)
+        .iter()
+        .filter_map(|member| i32::try_from(member.process.pid).ok())
         .map(UnixPid::from_raw)
         .collect();
     if stop == Stop::Ask && shell_runs {

@@ -1,6 +1,5 @@
 import type { JobListEndReason } from "../protocol/JobListEndReason";
-import type { JobQueue } from "../protocol/JobQueue";
-import { isActive, isFinished, type JobChange, type JobView } from "./jobs";
+import { isActive, isFinished, type JobChange, type JobView, type QueueView } from "./jobs";
 
 const HOUR = 3_600_000;
 const MORNING = 8;
@@ -28,7 +27,7 @@ export function together(jobs: JobView[]): { ms: number; unknown: number } {
 }
 
 /** Where a waiting Job stands in a list that runs. */
-export function placeInList(job: JobView, queue: JobQueue | null | undefined): string | null {
+export function placeInList(job: JobView, queue: QueueView | null | undefined): string | null {
   const list = queue?.list;
   if (!list || list.ended || isActive(job) || isFinished(job)) return null;
   const listed = list.jobs.find((entry) => entry.job_id === job.id);
@@ -44,7 +43,7 @@ const OVER: Record<JobListEndReason, string> = {
 };
 
 /** The approved list in one sentence, or null when there is nothing to say. */
-export function listSentence(queue: JobQueue, jobs: JobView[], now: number, clock: (at: number) => string): string | null {
+export function listSentence(queue: QueueView, jobs: JobView[], now: number, clock: (at: number) => string): string | null {
   const list = queue.list;
   if (!list) return null;
   // Its end is news for a day.

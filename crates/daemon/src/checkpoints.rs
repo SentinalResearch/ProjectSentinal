@@ -57,27 +57,12 @@ pub fn check(command: &RunningCommand, now: Timestamp) -> PauseCheck {
     {
         return result(PauseVerdict::Server, None, None);
     }
-    let root = Path::new(&command.cwd);
-    if !root.is_absolute() {
-        return result(PauseVerdict::Unknown, None, Some("its folder is not known"));
-    }
-    if root.parent().is_none() || std::env::var_os("HOME").is_some_and(|home| root == home) {
-        // The whole home folder or disk: other programs' files would match.
-        return result(
-            PauseVerdict::Unknown,
-            None,
-            Some("it was started in a folder too broad to search"),
-        );
-    }
-    let Some(scan) = scan(root, command.started_at) else {
-        return result(
-            PauseVerdict::Unknown,
-            None,
-            Some("its folder cannot be read"),
-        );
-    };
-    match scan.newest {
-        Some(checkpoint) => {
+    match below(Path::new(&command.cwd), command.started_at) {
+        Err(reason) => result(PauseVerdict::Unknown, None, Some(reason)),
+        Ok(Saved {
+            newest: Some(checkpoint),
+            ..
+        }) => {
             let settled = now.0.saturating_sub(checkpoint.saved_at.0) >= SETTLED_MS;
             let verdict = if settled && checkpoint.size_bytes > 0 {
                 PauseVerdict::CheckpointSaved
@@ -86,17 +71,38 @@ pub fn check(command: &RunningCommand, now: Timestamp) -> PauseCheck {
             };
             result(verdict, Some(checkpoint), None)
         }
-        None if scan.stopped_early => result(
-            PauseVerdict::Unknown,
-            None,
-            Some("its folder has too many files to search"),
-        ),
-        None => result(PauseVerdict::NoCheckpoint, None, None),
+        Ok(_) => result(PauseVerdict::NoCheckpoint, None, None),
     }
 }
 
+/// Checkpoints saved below a folder.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Saved {
+    /// The newest one.
+    pub newest: Option<CheckpointSeen>,
+    /// When the one before it was saved: their distance is the usual wait.
+    pub before: Option<Timestamp>,
+}
+
+/// The checkpoints below `root` that changed at or after `since`, or why they
+/// cannot be known.
+pub fn below(root: &Path, since: Timestamp) -> Result<Saved, &'static str> {
+    if !root.is_absolute() {
+        return Err("its folder is not known");
+    }
+    if root.parent().is_none() || std::env::var_os("HOME").is_some_and(|home| root == home) {
+        // The whole home folder or disk: other programs' files would match.
+        return Err("it was started in a folder too broad to search");
+    }
+    let scan = scan(root, since).ok_or("its folder cannot be read")?;
+    if scan.stopped_early && scan.saved.newest.is_none() {
+        return Err("its folder has too many files to search");
+    }
+    Ok(scan.saved)
+}
+
 struct Scan {
-    newest: Option<CheckpointSeen>,
+    saved: Saved,
     stopped_early: bool,
 }
 
@@ -155,9 +161,12 @@ fn scan(root: &Path, since: Timestamp) -> Option<Scan> {
             *size = size.saturating_add(metadata.len());
         }
     }
+    let mut found: Vec<_> = found.into_iter().collect();
+    found.sort_by(|(path, (at, _)), (other, (other_at, _))| other_at.cmp(at).then(other.cmp(path)));
+    let before = found.get(1).map(|(_, (at, _))| Timestamp(*at));
     let newest = found
         .into_iter()
-        .max_by(|(path, (at, _)), (other, (other_at, _))| at.cmp(other_at).then(path.cmp(other)))
+        .next()
         .map(|(path, (at, size))| CheckpointSeen {
             path: path
                 .strip_prefix(root)
@@ -168,7 +177,7 @@ fn scan(root: &Path, since: Timestamp) -> Option<Scan> {
             size_bytes: size,
         });
     Some(Scan {
-        newest,
+        saved: Saved { newest, before },
         stopped_early,
     })
 }

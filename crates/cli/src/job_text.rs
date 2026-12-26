@@ -1,6 +1,6 @@
 //! What `sentinal job` sends and prints. Pure: no I/O, no clock.
 
-use crate::job_args::NewJob;
+use crate::{job_args::NewJob, job_pause};
 use protocol::Timestamp;
 use protocol::{job::MAX_JOB_NAME_CHARS, recipe::shell_quote, Job, JobId, JobSpec, JobState};
 use std::fmt::Write as _;
@@ -58,6 +58,9 @@ pub fn spec(new: NewJob, here: Option<&str>) -> Result<JobSpec, String> {
         proof: new.proof,
         retries: new.retries,
         time_limit_ms: new.time_limit,
+        resume: new.resume,
+        checkpoints: new.checkpoints,
+        stop_with_term: new.stop_with_term,
     };
     spec.validate().map_err(|error| error.to_string())?;
     Ok(spec)
@@ -87,6 +90,9 @@ pub fn word(state: JobState) -> &'static str {
         JobState::Starting => "Starting",
         JobState::Running => "Running",
         JobState::Finishing => "Finishing",
+        JobState::Pausing => "Pausing",
+        JobState::Paused => "Paused",
+        JobState::Resuming => "Resuming",
         JobState::Done => "Done",
         JobState::Failed => "Failed",
         JobState::Cancelled => "Cancelled",
@@ -147,10 +153,7 @@ pub fn status(job: &Job, terminal: Option<&str>, now: Timestamp) -> String {
     line("Command", &job.spec.command);
     line("Folder", &job.spec.cwd);
     if let Some(bytes) = job.spec.gpu_memory_bytes {
-        // GPU sizes are far below 2^52 bytes.
-        #[allow(clippy::cast_precision_loss)]
-        let gb = bytes as f64 / GIB;
-        line("GPU", &format!("{} GB", (gb * 10.0).round() / 10.0));
+        line("GPU", &gigabytes(bytes));
     }
     for input in &job.spec.inputs {
         line("Needs", input);
@@ -194,6 +197,9 @@ pub fn status(job: &Job, terminal: Option<&str>, now: Timestamp) -> String {
     for note in &job.notes {
         line("Note", note);
     }
+    for (label, value) in job_pause::details(job, now) {
+        line(label, &value);
+    }
     if job.needs_accept {
         line("Held", &format!("sentinal job accept {}", job.id.0));
     }
@@ -215,21 +221,36 @@ pub fn summary(job: &Job, now: Timestamp) -> String {
     for detail in job.reasons.iter().chain(&job.notes) {
         let _ = writeln!(text, "  {}", plain(detail));
     }
+    if job.question.is_some() {
+        let _ = writeln!(text, "  It asks: sentinal job status {}", job.id.0);
+    }
     text
+}
+
+/// Bytes as `20 GB`.
+pub(crate) fn gigabytes(bytes: u64) -> String {
+    // GPU sizes are far below 2^52 bytes.
+    #[allow(clippy::cast_precision_loss)]
+    let gb = bytes as f64 / GIB;
+    format!("{} GB", (gb * 10.0).round() / 10.0)
 }
 
 fn time(job: &Job, now: Timestamp) -> String {
     let usual = job.usual_ms.map(span);
+    let paused = job.pause.as_ref().and_then(|pause| pause.paused_at);
+    if let (JobState::Paused, Some(paused)) = (job.state, paused) {
+        return format!("for {}", span(now.0 - paused.0));
+    }
     match (job.started_at, job.ended_at) {
         (Some(start), Some(end)) => format!(
             "took {}, {} ago",
-            span(end.0 - start.0),
+            span(end.0 - start.0 - job.paused_ms),
             span(now.0 - end.0)
         ),
         (None, Some(end)) => format!("{} ago", span(now.0 - end.0)),
         (Some(start), None) if job.state.is_active() => format!(
             "for {}, {}",
-            span(now.0 - start.0),
+            span(now.0 - start.0 - job.paused_ms),
             usual.map_or("usual time not known".into(), |usual| format!(
                 "usually {usual}"
             ))

@@ -40,7 +40,7 @@ fn parse(words: &[&str]) -> Result<JobArgs, clap::Error> {
 
 fn spec_of(words: &[&str], here: Option<&str>) -> Result<JobSpec, String> {
     match parse(words).unwrap().action {
-        Some(JobAction::Add(new)) => job_text::spec(new, here),
+        Some(JobAction::Add(new)) => job_text::spec(*new, here),
         other => panic!("{other:?}"),
     }
 }
@@ -52,29 +52,10 @@ fn job(id: u64, name: &str, state: JobState) -> Job {
             name: name.into(),
             cwd: "/work".into(),
             command: "make".into(),
-            inputs: vec![],
-            after: vec![],
-            gpu_memory_bytes: None,
-            proof: None,
-            retries: None,
-            time_limit_ms: None,
+            ..JobSpec::default()
         },
         state,
-        reasons: vec![],
-        notes: vec![],
-        code: None,
-        needs_accept: false,
-        session_id: None,
-        exit_code: None,
-        added_at: Timestamp(1),
-        started_at: None,
-        ended_at: None,
-        usual_ms: None,
-        fingerprint: None,
-        runs: Vec::new(),
-        list_id: None,
-        retry_at: None,
-        stopping_at: None,
+        ..Job::new(JobSpec::default(), Timestamp(1))
     }
 }
 
@@ -124,6 +105,11 @@ fn every_option_reaches_the_job() {
             "2",
             "--time-limit",
             "12h",
+            "--resume",
+            "make resume",
+            "--checkpoints",
+            "out",
+            "--stop-with-term",
             "--",
             "make",
         ],
@@ -142,6 +128,9 @@ fn every_option_reaches_the_job() {
             proof: Some("out.pt".into()),
             retries: Some(2),
             time_limit_ms: Some(12 * 3_600_000),
+            resume: Some("make resume".into()),
+            checkpoints: Some("out".into()),
+            stop_with_term: true,
         }
     );
 }
@@ -200,6 +189,7 @@ fn a_job_that_ran_more_than_once_shows_each_run() {
         ended_at: Timestamp(3_600_000),
         exit_code: Some(exit_code),
         reason: reason.map(Into::into),
+        paused: false,
     };
     twice.runs = vec![run(4, 3, Some("It exited with code 3."))];
     assert!(!job_text::status(&twice, None, Timestamp(0)).contains("Run 1"));
@@ -385,6 +375,11 @@ async fn without_a_terminal_it_only_reads() {
         &["run", "1", "--yes"],
         &["end"],
         &["hands-off", "on"],
+        &["pause", "1"],
+        &["resume", "1"],
+        &["answer", "1", "wait"],
+        &["take"],
+        &["give-back"],
     ] {
         let (code, _, err) = fake.run(words, false).await;
         assert_eq!(code, ExitCode::from(2), "{words:?}");
@@ -422,6 +417,67 @@ async fn another_machine_is_reached_through_the_control() {
         assert_eq!(code, ExitCode::from(2));
         assert!(err.contains(says), "{err}");
     }
+}
+
+#[test]
+fn a_pause_has_one_way_and_an_answer_is_one_of_five() {
+    assert!(parse(&["pause", "3"]).is_ok());
+    assert!(parse(&["pause", "3", "--now", "--freeze"]).is_err());
+    assert!(parse(&["answer", "3", "stop-now"]).is_ok());
+    assert!(parse(&["answer", "model", "end"]).is_ok());
+    assert!(parse(&["answer", "it", "end"]).is_err());
+    assert!(parse(&["answer", "3", "yes"]).is_err());
+    assert!(parse(&["add", "--checkpoints", "out", "--", "make"]).is_err());
+}
+
+#[tokio::test]
+async fn an_answer_names_the_question_that_is_open_now() {
+    let mut asks = job(4, "train", JobState::Pausing);
+    asks.question = Some(protocol::JobQuestion {
+        id: 77,
+        kind: protocol::JobQuestionKind::DoesNotStop,
+        text: vec!["It still runs.".into()],
+        answers: vec![protocol::JobAnswer::Wait, protocol::JobAnswer::End],
+    });
+    let answered = job(4, "train", JobState::Pausing);
+    let fake = fake(
+        "answer",
+        vec![
+            Ok(vec![asks.clone()]),
+            Ok(vec![asks.clone()]),
+            Ok(vec![answered.clone()]),
+            Ok(vec![answered]),
+        ],
+    )
+    .await;
+    let (code, _, err) = fake.run(&["answer", "4", "freeze"], true).await;
+    assert_eq!(code, ExitCode::from(2));
+    assert!(err.contains("wait | end"), "{err}");
+    let (code, _, err) = fake.run(&["answer", "4", "wait"], true).await;
+    assert_eq!(code, ExitCode::SUCCESS, "{err}");
+    let sent = ClientRequest::AnswerJob {
+        job_id: JobId(4),
+        question_id: 77,
+        answer: protocol::JobAnswer::Wait,
+    };
+    assert_eq!(fake.asked.lock().unwrap()[2].1, sent);
+}
+
+#[tokio::test]
+async fn a_pause_is_sent_as_it_was_asked_for() {
+    let mut paused = job(4, "train", JobState::Paused);
+    paused.started_at = Some(Timestamp(0));
+    let mut pause = protocol::JobPause::new(protocol::PauseHow::Freeze, Timestamp(0));
+    pause.paused_at = Some(Timestamp(NOW.0 - 120_000));
+    paused.pause = Some(pause);
+    let fake = fake("pause", vec![Ok(vec![paused])]).await;
+    let (_, out, _) = fake.run(&["pause", "4", "--freeze"], true).await;
+    assert!(out.contains("train · Paused · for 2m"), "{out}");
+    let sent = ClientRequest::PauseJob {
+        job_id: JobId(4),
+        how: protocol::PauseHow::Freeze,
+    };
+    assert_eq!(fake.asked.lock().unwrap()[0].1, sent);
 }
 
 #[tokio::test]
@@ -528,6 +584,7 @@ fn the_queue_is_told_in_a_line_or_two() {
         list: Some(list(ended)),
         hands_off,
         notes: vec!["A note.".into()],
+        ..JobQueue::default()
     };
     let text = job_list::text(Some(&queue(None, true)), &jobs, NOW);
     assert!(text.contains("1 of 2 left; it ends in 1h 0m"), "{text}");

@@ -1,6 +1,7 @@
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useSessionRemoval } from "./useSessionRemoval";
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 
 import { dataAdapter } from "../../data";
 import { useIsPhone } from "../../hooks/useViewport";
@@ -9,6 +10,8 @@ import type { SessionOrigin } from "../../protocol/SessionOrigin";
 import { GpuUseCard, PauseChecksCard } from "./GpuUseCards";
 import styles from "./MachinePanel.module.css";
 import { gigabytes, since } from "./machineText";
+import { MachineUseLine } from "./jobs/MachineUseLine";
+import { useJobs } from "./jobs/useJobs";
 import { MetricsChart } from "./MetricsChart";
 import { useNewSession } from "./NewSession";
 
@@ -89,6 +92,9 @@ export function MachinePanel({ machine, sessions }: { machine: Machine; sessions
       clearInterval(timer);
     };
   }, [machine.id, range]);
+
+  const { lists, error: jobsError, busy, change } = useJobs();
+  const jobs = lists?.find((list) => list.machineId === machine.id && list.queue?.use_settings);
 
   const live = sessions.filter((session) => !FINISHED.has(session.state));
   const finished = sessions.filter((session) => FINISHED.has(session.state) && !session.dismissed);
@@ -204,6 +210,15 @@ export function MachinePanel({ machine, sessions }: { machine: Machine; sessions
           <div className={styles.chartEmpty}>Loading history…</div>
         )}
       </section>
+
+      {jobs && (
+        <section className={styles.card} aria-label="Use this Machine">
+          <h2 className={styles.cardTitle}>Use this Machine</h2>
+          <MachineUseLine list={jobs} machine={machine.name} busy={busy} onChange={(request) => change(machine.id, request)} />
+          {jobs.jobs.some((job) => job.question) && <p><Link to="/app/jobs">A job waits for your answer</Link></p>}
+          {jobsError && <p className={styles.notice} role="alert">{jobsError}</p>}
+        </section>
+      )}
 
       <GpuUseCard gpus={insight?.gpus ?? []} sessions={sessions} />
       <PauseChecksCard checks={insight?.pauseChecks ?? []} sessions={sessions} now={now} />

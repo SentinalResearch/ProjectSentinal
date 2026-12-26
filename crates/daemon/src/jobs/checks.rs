@@ -1,7 +1,7 @@
 //! What must hold before a Job may start: its folder, program, inputs, disk
 //! space and code. Looking changes nothing and runs only `git`.
 
-use protocol::{render_command_line, CodeVersion, JobSpec, ShellDialect};
+use protocol::{render_command_line, CodeVersion, JobSpec, ShellDialect, Timestamp};
 use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
@@ -66,6 +66,12 @@ pub fn check(spec: &JobSpec, place: &Place<'_>) -> Checked {
     }
     if let Err(problem) = argv(&spec.command, place.shell, spec.gpu_memory_bytes.map(|_| 0)) {
         found.problems.push(problem);
+    }
+    if let Some(resume) = &spec.resume {
+        if let Err(problem) = argv(resume, place.shell, spec.gpu_memory_bytes.map(|_| 0)) {
+            found.problems.push(format!("Resume command: {problem}"));
+        }
+        check_program(resume, &cwd, place, &mut found);
     }
     for input in &spec.inputs {
         if !within(&cwd, input, place.home).exists() {
@@ -142,6 +148,13 @@ pub fn within(cwd: &Path, path: &str, home: &Path) -> PathBuf {
     cwd.join(expand(path, home))
 }
 
+/// When a file last changed, in the wall clock's milliseconds.
+pub fn modified(path: &Path) -> Option<Timestamp> {
+    let at = path.metadata().ok()?.modified().ok()?;
+    let since = at.duration_since(std::time::UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_millis()).ok().map(Timestamp)
+}
+
 /// Bytes as the owner reads them.
 pub fn gigabytes(bytes: u64) -> String {
     let value = bytes as f64 / (1_u64 << 30) as f64;
@@ -175,9 +188,13 @@ fn check_program(command: &str, cwd: &Path, place: &Place<'_>, found: &mut Check
         .any(|path| path.is_file() && executable(&path));
     if !listed {
         // An interactive shell may still know it: an alias, or conda's PATH.
-        found.notes.push(format!(
+        let text = format!(
             "{program} is not on your login PATH. It may still be set up in your shell's own file."
-        ));
+        );
+        // The command to resume with usually starts the same program.
+        if !found.notes.contains(&text) {
+            found.notes.push(text);
+        }
     }
 }
 
@@ -283,12 +300,7 @@ mod tests {
             name: "job".into(),
             cwd: cwd.display().to_string(),
             command: command.into(),
-            inputs: Vec::new(),
-            after: Vec::new(),
-            gpu_memory_bytes: None,
-            proof: None,
-            retries: None,
-            time_limit_ms: None,
+            ..JobSpec::default()
         }
     }
 

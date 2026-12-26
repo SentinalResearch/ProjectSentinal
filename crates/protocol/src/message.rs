@@ -318,7 +318,7 @@ pub enum ClientRequest {
     /// Check a Job and put it at the end of the list. It starts nothing.
     AddJob {
         /// What to run.
-        spec: crate::JobSpec,
+        spec: Box<crate::JobSpec>,
     },
     /// Check every waiting Job again.
     CheckJobs,
@@ -364,6 +364,46 @@ pub enum ClientRequest {
     SetHandsOff {
         /// On or off.
         on: bool,
+    },
+    /// Pause a running Job (J4).
+    PauseJob {
+        /// Which Job.
+        job_id: crate::JobId,
+        /// How.
+        how: crate::PauseHow,
+    },
+    /// Let a paused Job go on, or drop a pause that has not begun to stop it.
+    ResumeJob {
+        /// Which Job.
+        job_id: crate::JobId,
+    },
+    /// Answer the question a Job has open.
+    AnswerJob {
+        /// Which Job.
+        job_id: crate::JobId,
+        /// Its [`crate::JobQuestion::id`]; an answer to an older one is refused.
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        question_id: u64,
+        /// The answer.
+        answer: crate::JobAnswer,
+    },
+    /// "I'm using this": the queue starts nothing, the GPU is cleared, and the
+    /// owner's model is started.
+    TakeMachine,
+    /// "I'm done": the model is ended, and the queue goes on.
+    GiveBackMachine,
+    /// Answer the question about the owner's model.
+    AnswerMachineUse {
+        /// Its [`crate::JobQuestion::id`].
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        question_id: u64,
+        /// The answer.
+        answer: crate::JobAnswer,
+    },
+    /// Choose what `TAKE_MACHINE` does.
+    SetMachineUse {
+        /// The choice.
+        settings: crate::MachineUseSettings,
     },
     /// Read default and per-Session notification rules.
     GetNotificationRules,
@@ -484,7 +524,11 @@ impl ClientRequest {
             ClientRequest::StartJob { job_id }
             | ClientRequest::AcceptJob { job_id }
             | ClientRequest::CancelJob { job_id }
-            | ClientRequest::RemoveJob { job_id } => crate::job::validate_id(*job_id),
+            | ClientRequest::RemoveJob { job_id }
+            | ClientRequest::PauseJob { job_id, .. }
+            | ClientRequest::ResumeJob { job_id }
+            | ClientRequest::AnswerJob { job_id, .. } => crate::job::validate_id(*job_id),
+            ClientRequest::SetMachineUse { settings } => settings.validate(),
             ClientRequest::MoveJob { job_id, before } => {
                 crate::job::validate_id(*job_id)?;
                 before.map_or(Ok(()), crate::job::validate_id)

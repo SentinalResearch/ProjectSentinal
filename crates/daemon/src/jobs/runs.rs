@@ -38,8 +38,13 @@ pub(super) fn stop(job: &Job, now: Timestamp) -> Option<Stop> {
             _ => Stop::Ask,
         });
     }
-    let (limit, started) = (job.spec.time_limit_ms?, job.started_at?);
-    (now.0 - started.0 >= limit).then_some(Stop::Ask)
+    let limit = job.spec.time_limit_ms?;
+    (elapsed(job, now)? >= limit).then_some(Stop::Ask)
+}
+
+/// How long the Job has worked, without the time it was paused.
+pub(super) fn elapsed(job: &Job, now: Timestamp) -> Option<i64> {
+    Some(now.0 - job.started_at?.0 - job.paused_ms)
 }
 
 /// Why a Job that Sentinal stopped has failed.
@@ -54,7 +59,7 @@ pub(super) fn at_limit(job: &Job) -> String {
 pub(super) fn over(job: &mut Job, now: Timestamp) {
     job.ended_at = Some(now);
     job.stopping_at = None;
-    let Some(started_at) = job.started_at else {
+    let Some(started_at) = job.resumed_at.or(job.started_at) else {
         return;
     };
     let reason = match job.state {
@@ -68,6 +73,7 @@ pub(super) fn over(job: &mut Job, now: Timestamp) {
         ended_at: now,
         exit_code: job.exit_code,
         reason,
+        paused: false,
     });
 }
 
@@ -82,7 +88,7 @@ pub(super) fn may_retry(job: &Job, open: Option<&JobList>) -> bool {
         .list_id
         .is_none_or(|id| open.is_some_and(|list| list.id == id));
     job.state == JobState::Failed
-        && job.runs.len() <= allowed
+        && job.runs.iter().filter(|run| !run.paused).count() <= allowed
         && run.ended_at.0 - run.started_at.0 >= TOO_SOON_MS
         && approved
 }
@@ -95,6 +101,7 @@ pub(super) fn retry(job: &mut Job, now: Timestamp) {
     job.started_at = None;
     job.ended_at = None;
     job.exit_code = None;
+    (job.resumed_at, job.paused_ms) = (None, 0);
 }
 
 /// The Job is not tried again after all: it is what its last run made of it.
@@ -144,18 +151,19 @@ pub(super) fn retry_text(job: &Job) -> Option<String> {
     Some(format!(
         "{} It is tried again ({} of {}) after a minute, when nothing else runs.",
         run.reason.as_deref().unwrap_or_default(),
-        job.runs.len(),
+        job.runs.iter().filter(|run| !run.paused).count(),
         job.spec.retries.unwrap_or(0)
     ))
 }
 
 /// A run without a limit that takes unusually long.
 pub(super) fn long_text(job: &Job, now: Timestamp) -> Option<String> {
-    let (usual, started) = (job.usual_ms?, job.started_at?);
+    let usual = job.usual_ms?;
     (job.state.is_active()
+        && job.state != JobState::Paused
         && job.spec.time_limit_ms.is_none()
         && usual > 0
-        && now.0 - started.0 > usual.saturating_mul(3))
+        && elapsed(job, now)? > usual.saturating_mul(3))
     .then(|| "It takes more than three times its usual time.".into())
 }
 
