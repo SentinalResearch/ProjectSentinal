@@ -551,6 +551,7 @@ impl ControlService {
                 || link.worker_credential_sha256 != link_crypto::sha256_hex(bearer),
             // Web Push is selected, or the owner's iPhone is registered.
             notification_ingress: Some(self.store.push_ingress_open().unwrap_or(false)),
+            job_messages: Some(true),
             projection_sync,
         })
     }

@@ -61,6 +61,7 @@ pub fn spec(new: NewJob, here: Option<&str>) -> Result<JobSpec, String> {
         resume: new.resume,
         checkpoints: new.checkpoints,
         stop_with_term: new.stop_with_term,
+        ask_first: new.ask_first,
     };
     spec.validate().map_err(|error| error.to_string())?;
     Ok(spec)

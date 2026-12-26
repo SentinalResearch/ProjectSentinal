@@ -3,7 +3,7 @@
 
 use crate::{
     job::{text, validate_id},
-    JobId, MachineUse, MachineUseSettings, ProtocolError, Timestamp,
+    JobId, JobMessages, MachineUse, MachineUseSettings, ProtocolError, Timestamp,
 };
 use serde::{Deserialize, Serialize};
 
@@ -89,6 +89,12 @@ pub struct JobQueue {
     /// pause a Job.
     #[serde(default)]
     pub use_settings: Option<MachineUseSettings>,
+    /// When it writes to the owner; absent from a daemon that never does (J3.3).
+    #[serde(default)]
+    pub messages: Option<JobMessages>,
+    /// Whether a message can leave this Machine now.
+    #[serde(default)]
+    pub messages_reach: bool,
 }
 
 /// Check an approval: some Jobs, each named once, each with what the owner saw.

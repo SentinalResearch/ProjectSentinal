@@ -5,7 +5,7 @@
 use crate::{
     client::{ClientError, DaemonClient},
     job_args::{Asked, JobAction, JobArgs},
-    job_list, job_pause, job_text, login,
+    job_list, job_messages, job_pause, job_text, login,
 };
 use protocol::{ClientRequest, DaemonMessage, Job, JobId, JobQueue, JobState, PauseHow, Timestamp};
 use std::{io::Write, path::Path, process::ExitCode, time::Duration};
@@ -116,6 +116,10 @@ async fn act(
         }
         JobAction::HandsOff { switch } => {
             job_list::hands_off(&mut client, switch, out).await?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        JobAction::Messages(times) => {
+            job_messages::run(&mut client, &times, json, out).await?;
             return Ok(ExitCode::SUCCESS);
         }
         JobAction::Take | JobAction::GiveBack => {

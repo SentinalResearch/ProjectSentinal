@@ -43,6 +43,7 @@ export function pausedText({ state, pause }: JobView): string | null {
 
 /** The answer as a button. */
 export function answerWord(answer: JobAnswer, kind: JobQuestionKind): string {
+  if (kind === "TIME_LIMIT" && answer === "KEEP_RUNNING") return "Let it run on";
   switch (answer) {
     case "WAIT": return kind === "MAKE_ROOM" ? "Wait for its checkpoint" : "Wait";
     case "STOP_NOW": return "Stop it now";

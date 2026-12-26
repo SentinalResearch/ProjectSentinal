@@ -12,4 +12,5 @@ export type NotificationCategory =
   | "RESOURCE_HIGH"
   | "CHECKPOINT"
   | "PROGRESS"
-  | "RELEASE";
+  | "RELEASE"
+  | "JOBS";

@@ -28,6 +28,7 @@ fn round_trip<T: DeserializeOwned + Serialize>(value: &Value) {
 fn native_push_http_contract_round_trips() {
     let value = fixture();
     round_trip::<NotificationIntentBatch>(&value["intent_batch"]);
+    round_trip::<NotificationIntentBatch>(&value["jobs_batch"]);
     round_trip::<NotificationIntentAcknowledgement>(&value["intent_acknowledgement"]);
     round_trip::<PushPublicKey>(&value["public_key"]);
     round_trip::<PushProviderModeRequest>(&value["provider_mode_request"]);
@@ -95,6 +96,31 @@ fn legacy_heartbeat_defaults_to_no_notification_ingress() {
         .unwrap()
         .get("notification_ingress")
         .is_none());
+}
+
+#[test]
+fn a_message_about_jobs_names_no_session_and_few_jobs() {
+    let intent: NotificationIntent =
+        serde_json::from_value(fixture()["jobs_batch"]["intents"][1].clone()).unwrap();
+    assert!(intent.validate().is_ok());
+    let mut with_session = intent.clone();
+    with_session.session_id = SessionId(3);
+    assert!(with_session.validate().is_err());
+    let mut with_event = intent.clone();
+    with_event.event_id = protocol::EventId(3);
+    assert!(with_event.validate().is_err());
+    for names in [
+        vec!["x".into(); 4],
+        vec!["a\nb".into()],
+        vec!["x".repeat(49)],
+    ] {
+        let mut wrong = intent.clone();
+        let NotificationFacts::JobsReport { waiting, .. } = &mut wrong.facts else {
+            panic!("the fixture has no summary");
+        };
+        *waiting = names;
+        assert!(wrong.validate().is_err());
+    }
 }
 
 #[test]

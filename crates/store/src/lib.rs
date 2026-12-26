@@ -36,6 +36,7 @@ use std::{
 pub use complete::CompletionQuery;
 pub use error::StoreError;
 pub use history_retention::HistoryPruneReport;
+pub use jobs::JobsSaid;
 pub use log_cursors::StoredLogCursor;
 pub use machine_instances::MachineInstance;
 pub use metrics::{MinuteMetric, RawMetricSample};
@@ -79,6 +80,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (21, include_str!("../migrations/021_command_failure.sql")),
     (22, include_str!("../migrations/022_job_lists.sql")),
     (23, include_str!("../migrations/023_machine_use.sql")),
+    (24, include_str!("../migrations/024_job_messages.sql")),
 ];
 
 /// The first Event ID never used, even by a deleted Session's Events.

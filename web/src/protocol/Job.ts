@@ -94,6 +94,10 @@ export type Job = {
    */
   stopping_at: Timestamp | null;
   /**
+   * The owner let this run go on past its time limit.
+   */
+  past_limit?: boolean;
+  /**
    * The pause it is in, or going into (J4).
    */
   pause: JobPause | null;

@@ -62,7 +62,8 @@ entries="$(tar -tzf "$first_artifact")"
 # Release tools ship in every archive so a control needs no git checkout.
 for tool in tools/scripts/receive-release.sh tools/scripts/publish-worker-release.sh tools/scripts/apply-release.sh \
   tools/scripts/lib/package-common.sh tools/scripts/lib/release-signature.sh tools/packaging/release-keys/allowed_signers; do
-  printf '%s\n' "$entries" | grep -qx "sentinal-worker/$tool" || fail "archive is missing $tool"
+  # A here-string: with pipefail, `printf | grep -q` can fail on a match.
+  grep -qx "sentinal-worker/$tool" <<<"$entries" || fail "archive is missing $tool"
 done
 # The release tools are run directly on the control, so they must stay executable.
 for tool in receive-release.sh publish-worker-release.sh apply-release.sh; do

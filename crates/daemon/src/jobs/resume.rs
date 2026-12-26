@@ -209,6 +209,14 @@ impl Jobs {
         by: &InputSource,
     ) -> Result<(), JobError> {
         let room = kind == JobQuestionKind::MakeRoom;
+        if kind == JobQuestionKind::TimeLimit {
+            if answer == JobAnswer::StopNow {
+                self.stop_at_limit(job, (self.host.clock)())?;
+                return self.signal(job, Stop::Ask);
+            }
+            job.past_limit = true;
+            return Ok(());
+        }
         match answer {
             JobAnswer::KeepRunning => self.never_mind(job),
             JobAnswer::Wait if room => self.begin_pause(job, PauseHow::AfterCheckpoint)?,

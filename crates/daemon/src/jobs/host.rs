@@ -6,9 +6,13 @@ use super::{
     Stop,
 };
 use crate::{
-    insights::MachineInsights, pty::PtyBackend, recipes::RecipeCatalog, session_manager::Clock,
+    insights::MachineInsights,
+    notifications::{JobMessage, NotificationService},
+    pty::PtyBackend,
+    recipes::RecipeCatalog,
+    session_manager::Clock,
 };
-use protocol::{JobProcess, MachineUseSettings, SessionId};
+use protocol::{JobProcess, MachineUseSettings, SessionId, Timestamp};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -57,7 +61,15 @@ pub struct JobHost {
     pub model: FindModel,
     /// Holds off idle sleep.
     pub keep_awake: super::KeepAwake,
+    /// When this Machine's clock last showed a time, in minutes after midnight.
+    pub last_local: Arc<LastLocal>,
+    /// Hands a message to the owner's phone or browser.
+    pub tell_owner: Arc<dyn Fn(JobMessage) -> Result<(), String> + Send + Sync>,
+    /// Whether such a message can leave this Machine.
+    pub reaches: Arc<dyn Fn() -> bool + Send + Sync>,
 }
+
+type LastLocal = dyn Fn(Timestamp, u16) -> Option<Timestamp> + Send + Sync;
 
 type Writes = dyn Fn(&[JobProcess], &Path) -> Option<bool> + Send + Sync;
 
@@ -97,11 +109,13 @@ impl JobHost {
         insights: MachineInsights,
         recipes: RecipeCatalog,
         socket: String,
+        notifications: NotificationService,
     ) -> Self {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
         let login_shell = shell.clone();
         let (own_socket, members_socket) = (socket.clone(), socket.clone());
         let gpu = insights.clone();
+        let teller = notifications.clone();
         JobHost {
             clock,
             shell,
@@ -140,6 +154,9 @@ impl JobHost {
             gpu_busy: Arc::new(move || gpu.gpu_busy()),
             model: Arc::new(move |settings| model(&recipes, settings)),
             keep_awake: Arc::new(super::awake::system),
+            last_local: Arc::new(super::messages::last_local),
+            tell_owner: Arc::new(move |message| teller.tell(message)),
+            reaches: Arc::new(move || notifications.reaches()),
         }
     }
 }

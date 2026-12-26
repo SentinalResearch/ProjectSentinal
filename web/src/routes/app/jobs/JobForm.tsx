@@ -15,6 +15,8 @@ export interface JobTarget {
   limits: boolean;
   /** It can pause a Job and let it go on (J4). */
   pauses: boolean;
+  /** It can ask the owner first (J3.3). */
+  asks: boolean;
 }
 
 /** Describe a Job. Adding it checks it and starts nothing. */
@@ -39,7 +41,7 @@ export function JobForm({
   const target = targets.find((entry) => entry.id === chosen) ?? targets[0];
   const before = (target?.jobs ?? []).filter((job) => isWaiting(job) || isActive(job));
 
-  function field(key: Exclude<keyof JobDraft, "after" | "term">) {
+  function field(key: Exclude<keyof JobDraft, "after" | "term" | "ask">) {
     return { value: draft[key], onChange: (event: { target: { value: string } }) => setDraft({ ...draft, [key]: event.target.value }) };
   }
 
@@ -49,6 +51,7 @@ export function JobForm({
       ...draft,
       ...(target?.limits ? {} : { retries: "", limit: "" }),
       ...(target?.pauses ? {} : { resume: "", checkpoints: "" }),
+      ...(target?.asks ? {} : { ask: false }),
     });
     if ("problem" in made) setProblem(made.problem);
     else if (target) {
@@ -98,6 +101,14 @@ export function JobForm({
           <label>
             <input type="checkbox" checked={draft.term} onChange={() => setDraft({ ...draft, term: !draft.term })} />
             Stop it with TERM, not with Ctrl-C
+          </label>
+        </div>
+      )}
+      {target?.asks && (
+        <div className={styles.after}>
+          <label>
+            <input type="checkbox" checked={draft.ask} onChange={() => setDraft({ ...draft, ask: !draft.ask })} />
+            Ask me first before it is stopped or paused, and tell me at once how it ended
           </label>
         </div>
       )}

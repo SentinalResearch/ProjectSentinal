@@ -112,6 +112,8 @@ impl Jobs {
             notes: self.awake.note().into_iter().collect(),
             in_use,
             use_settings: Some(use_settings),
+            messages: Some(self.store.job_messages()?.0),
+            messages_reach: (self.host.reaches)(),
         })
     }
 

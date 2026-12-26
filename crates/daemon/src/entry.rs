@@ -370,21 +370,6 @@ pub async fn run() -> Result<(), DaemonError> {
     for diagnostic in recipe_diagnostics {
         tracing::warn!(path = %diagnostic.path.display(), reason = %diagnostic.message, "Recipe file ignored or overridden");
     }
-    let jobs = crate::jobs::Jobs::new(
-        store.clone(),
-        sessions.clone(),
-        crate::jobs::JobHost::system(
-            Arc::new(now),
-            insights.clone(),
-            recipes.clone(),
-            config.local_socket.display().to_string(),
-        ),
-        crate::link_audit::LinkAudit::new(&config.data_dir, "job-audit.jsonl"),
-    );
-    if let Err(error) = jobs.recover() {
-        tracing::error!(%error, "could not look for a Job whose start was cut short");
-    }
-    spawn_jobs(jobs.clone());
     let completer = crate::complete::Completer::new(config.complete).with_projects(projects);
     let handler_completer = completer.clone();
     let handler_recipes = recipes.clone();
@@ -535,7 +520,12 @@ pub async fn run() -> Result<(), DaemonError> {
         {
             return Ok(Some(NativeNotificationState::Disabled));
         }
-        if native_link.notification_ingress() {
+        let carried = if intent.facts.is_about_jobs() {
+            native_link.takes_job_messages()
+        } else {
+            native_link.notification_ingress()
+        };
+        if carried {
             native_store
                 .record_notification_intent_outbox(&NewNotificationIntentOutbox {
                     machine_id: native_machine_id.clone(),
@@ -549,6 +539,35 @@ pub async fn run() -> Result<(), DaemonError> {
         }
         Ok(None)
     }));
+    let reach_link = link.clone();
+    let reach_push = push.clone();
+    let notifications = notifications.with_reach(Arc::new(move || {
+        if let Some(gateway) = &reach_push {
+            if gateway.notification_ingress() {
+                return Some(true);
+            }
+            if gateway.provider_mode() == protocol::PushProviderMode::Disabled {
+                return Some(false);
+            }
+        }
+        reach_link.takes_job_messages().then_some(true)
+    }));
+    let jobs = crate::jobs::Jobs::new(
+        store.clone(),
+        sessions.clone(),
+        crate::jobs::JobHost::system(
+            Arc::new(now),
+            insights.clone(),
+            recipes.clone(),
+            config.local_socket.display().to_string(),
+            notifications.clone(),
+        ),
+        crate::link_audit::LinkAudit::new(&config.data_dir, "job-audit.jsonl"),
+    );
+    if let Err(error) = jobs.recover() {
+        tracing::error!(%error, "could not look for a Job whose start was cut short");
+    }
+    spawn_jobs(jobs.clone());
     for diagnostic in notification_diagnostics {
         tracing::warn!(reason = %diagnostic, "notification configuration ignored");
     }

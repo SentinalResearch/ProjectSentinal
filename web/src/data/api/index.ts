@@ -254,6 +254,8 @@ function mapQueue(machineId: string, queue: JobQueue | null | undefined): QueueV
     ...queue,
     // A Machine without the hand-over sends neither.
     use_settings: queue.use_settings ?? null,
+    messages: queue.messages ?? null,
+    messages_reach: queue.messages_reach ?? false,
     in_use: "state" in use ? { ...use, modelSessionId: model === null ? undefined : compositeId(machineId, model) } : null,
   };
 }

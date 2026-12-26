@@ -256,11 +256,14 @@ fn validate_text(field: &'static str, value: &str, maximum: usize) -> Result<(),
     Ok(())
 }
 
-/// The only non-Session route a notification may open (control release notices).
+/// Where a control release notice leads.
 pub const RELEASE_NOTICE_ROUTE: &str = "/app/settings/machines";
 
+/// Where a message about a Machine's Jobs leads (J3.3).
+pub const JOBS_ROUTE: &str = "/app/jobs";
+
 fn validate_route(route: &str) -> Result<(), PushBuildError> {
-    if route == RELEASE_NOTICE_ROUTE {
+    if route == RELEASE_NOTICE_ROUTE || route == JOBS_ROUTE {
         return Ok(());
     }
     if route.len() > MAX_ROUTE_BYTES
@@ -270,7 +273,7 @@ fn validate_route(route: &str) -> Result<(), PushBuildError> {
         || route.chars().any(char::is_control)
     {
         return Err(PushBuildError::Invalid(
-            "route must be one bounded internal Session path or the Machines settings page",
+            "route must be one bounded internal Session path, the Jobs page, or the Machines settings page",
         ));
     }
     Ok(())

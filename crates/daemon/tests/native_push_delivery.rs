@@ -87,12 +87,24 @@ async fn accepted_intent_is_encrypted_and_delivered_once_to_each_device() {
         session_label: Some("Training".into()),
         facts: NotificationFacts::Waiting,
     };
+    // One about the Machine's Jobs names no Session, and goes out the same way.
+    let about_jobs = NotificationIntent {
+        intent_id: format!("ni_{}", "b".repeat(64)),
+        event_id: EventId(0),
+        session_id: SessionId(0),
+        session_label: None,
+        facts: NotificationFacts::JobsWaiting {
+            ready: 3,
+            attention: 1,
+        },
+        ..intent.clone()
+    };
     store
         .accept_notification_intents(
             &NotificationIntentBatch {
                 machine_id,
                 sent_at: Timestamp(1_000),
-                intents: vec![intent],
+                intents: vec![intent, about_jobs],
             },
             Timestamp(1_000),
             10_000,
@@ -115,8 +127,10 @@ async fn accepted_intent_is_encrypted_and_delivered_once_to_each_device() {
         Arc::new(AcceptedTransport(attempts.clone())),
     );
 
-    assert_eq!(gateway.deliver_due_once().await.unwrap(), 1);
-    assert_eq!(attempts.load(Ordering::SeqCst), 1);
+    let mut sent = gateway.deliver_due_once().await.unwrap();
+    sent += gateway.deliver_due_once().await.unwrap();
+    assert_eq!(sent, 2);
+    assert_eq!(attempts.load(Ordering::SeqCst), 2);
     assert!(store
         .due_push_deliveries(Timestamp(10_000), 10)
         .unwrap()
@@ -125,7 +139,7 @@ async fn accepted_intent_is_encrypted_and_delivered_once_to_each_device() {
         .last_success_at
         .is_some());
     let history = store.push_delivery_history(10).unwrap();
-    assert_eq!(history.len(), 1);
+    assert_eq!(history.len(), 2);
     assert_eq!(
         history[0].state,
         protocol::NotificationDeliveryState::Delivered
@@ -133,9 +147,11 @@ async fn accepted_intent_is_encrypted_and_delivered_once_to_each_device() {
     assert_eq!(history[0].attempts, 1);
     assert!(history[0].request_bytes.is_some_and(|bytes| bytes > 0));
     let visible = gateway.delivery_history().unwrap();
-    assert_eq!(visible.len(), 1);
-    assert!(visible[0].delivered);
-    assert!(visible[0].text.contains("waiting for input"));
+    assert_eq!(visible.len(), 2);
+    assert!(visible.iter().all(|entry| entry.delivered));
+    let said = |text| visible.iter().any(|entry| entry.text.contains(text));
+    assert!(said("waiting for input"));
+    assert!(said("3 jobs ready, 1 needs attention"));
     let encoded = serde_json::to_string(&visible).unwrap();
     assert!(!encoded.contains("push.example.invalid"));
     assert!(!encoded.contains(&request.keys.auth));

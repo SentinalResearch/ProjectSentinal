@@ -21,6 +21,8 @@ const queue = (more: Partial<NonNullable<QueueView["list"]>> = {}): QueueView =>
   notes: [],
   in_use: null,
   use_settings: null,
+  messages: null,
+  messages_reach: false,
 });
 
 describe("the approved list", () => {

@@ -13,8 +13,9 @@ use daemon::{
 };
 use protocol::{
     link::{LinkEndpoint, LinkExchangeRequest, LinkMachineInfo, LocalLinkState, RegistryStatus},
-    CaptureLevel, LocalErrorCode, LocalRequest, LocalResponse, MachineId, Os, ProjectedSession,
-    ProjectionBatch, ProjectionChange, Secret, Session, SessionId, Timestamp,
+    CaptureLevel, EventId, LocalErrorCode, LocalRequest, LocalResponse, MachineId,
+    NotificationFacts, NotificationIntent, NotificationIntentBatch, Os, ProjectedSession,
+    ProjectionBatch, ProjectionChange, PushProviderMode, Secret, Session, SessionId, Timestamp,
     MAX_PROJECTION_BATCH_BYTES, PROJECTION_SCHEMA_VERSION,
 };
 use std::{
@@ -26,7 +27,7 @@ use std::{
         Arc,
     },
 };
-use store::Store;
+use store::{NewNotificationIntentOutbox, Store};
 
 const CONTROL: &str = "01J9Y0CTRL0000000000000000";
 const START: i64 = 1_790_900_000_000;
@@ -35,6 +36,7 @@ const DAY: i64 = 24 * 60 * 60 * 1_000;
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
 struct Harness {
+    store: Arc<Store>,
     control: ControlService,
     url: String,
     clock: Arc<AtomicI64>,
@@ -78,8 +80,9 @@ async fn harness() -> Harness {
     let dir = temp_dir("control");
     let clock = Arc::new(AtomicI64::new(START));
     let tick = clock.clone();
+    let store = Arc::new(Store::open_in_memory().unwrap());
     let control = ControlService::open(
-        Arc::new(Store::open_in_memory().unwrap()),
+        store.clone(),
         ControlSettings {
             public_url: "http://127.0.0.1:7421".into(),
             heartbeat_interval_ms: 30_000,
@@ -101,6 +104,7 @@ async fn harness() -> Harness {
     let routes = ControlRoutes::new(Some(control.clone()), auth, false, false);
     let (url, server) = serve(routes.router()).await;
     Harness {
+        store,
         control,
         url,
         clock,
@@ -755,4 +759,81 @@ async fn an_isolated_daemon_cannot_link_even_with_a_real_link_file() {
     );
     // The control never heard from it.
     assert_eq!(h.control.registry().unwrap().machines[0].last_seen, seen);
+}
+
+fn about_jobs(id: char) -> NewNotificationIntentOutbox {
+    NewNotificationIntentOutbox {
+        intent: NotificationIntent {
+            intent_id: format!("ni_{}", id.to_string().repeat(64)),
+            event_id: EventId(0),
+            session_id: SessionId(0),
+            occurred_at: Timestamp(START),
+            session_label: None,
+            facts: NotificationFacts::MachineStillTaken { minutes: 120 },
+        },
+        at: Timestamp(START),
+        machine_id: MachineId("worker".into()),
+        pending_limit: 100,
+        pending_bytes_limit: 1_000_000,
+    }
+}
+
+#[tokio::test]
+async fn messages_about_jobs_go_only_to_a_control_that_understands_them() {
+    let h = harness().await;
+    let w = worker(&h);
+    let code = h.control.create_code().unwrap();
+    w.connect(&h.url, code.code.expose(), None).await;
+    w.manager.heartbeat_once().await.unwrap();
+    assert!(!w.manager.takes_job_messages(), "native Push is off");
+    h.store
+        .set_push_provider_mode(PushProviderMode::WebPush, Timestamp(START))
+        .unwrap();
+    w.manager.heartbeat_once().await.unwrap();
+    assert!(w.manager.takes_job_messages());
+
+    let outbox = Arc::new(Store::open_in_memory().unwrap());
+    let (_stop, stopped) = tokio::sync::watch::channel(false);
+    daemon::link::spawn_notification_intent_uploader(w.manager.clone(), outbox.clone(), stopped);
+    let sent = |id| {
+        outbox
+            .record_notification_intent_outbox(&about_jobs(id))
+            .unwrap();
+        let outbox = outbox.clone();
+        async move {
+            for _ in 0..200 {
+                let due = outbox.due_notification_intents(Timestamp(START + DAY), 10);
+                if due.unwrap().is_empty() {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+            panic!("it stays in the outbox");
+        }
+    };
+    sent('a').await;
+    // Known to the control: the same message again is a duplicate.
+    let known = |id| {
+        let batch = NotificationIntentBatch {
+            machine_id: w.machine_id(),
+            sent_at: Timestamp(START),
+            intents: vec![about_jobs(id).intent],
+        };
+        let answer = h
+            .store
+            .accept_notification_intents(&batch, Timestamp(START), DAY, DAY)
+            .unwrap();
+        answer.accepted.is_empty()
+    };
+    assert!(known('a'));
+
+    // The control went back to a release that does not say so.
+    let older = w
+        .link_file()
+        .replace("\"job_messages\": true", "\"job_messages\": false")
+        .replace("\"job_messages\":true", "\"job_messages\":false");
+    fs::write(w.dir.join("link.json"), older).unwrap();
+    assert!(!w.manager.takes_job_messages() && w.manager.notification_ingress());
+    sent('b').await;
+    assert!(!known('b'), "it was dropped, not sent");
 }

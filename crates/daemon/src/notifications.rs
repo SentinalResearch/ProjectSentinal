@@ -4,6 +4,7 @@ mod config;
 mod delivery;
 pub(crate) mod presentation;
 mod runtime;
+mod tell;
 
 use config::ConfigSnapshot;
 use presentation::Presentation;
@@ -97,6 +98,7 @@ pub struct NotificationService {
     control_origin: ControlOrigin,
     sender: NotificationSender,
     native_sink: Option<NativeNotificationSink>,
+    can_reach: Option<CanReach>,
     delivery_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
@@ -150,6 +152,7 @@ impl NotificationService {
                 control_origin,
                 sender,
                 native_sink: None,
+                can_reach: None,
                 delivery_lock: Arc::new(tokio::sync::Mutex::new(())),
             },
             diagnostics,
@@ -296,11 +299,10 @@ impl NotificationService {
                     .unwrap_or(rules.default);
                 category_enabled(rules, &event.kind)
             })?;
-        let ntfy_configured = self
-            .config
-            .read()
-            .map(|value| value.state == NotificationConfigurationState::Configured)
-            .unwrap_or(false);
+        if self.said_in_the_morning(event)? {
+            return Ok(false);
+        }
+        let ntfy_configured = self.ntfy_configured();
         let session_label = session_row
             .and_then(|session| session.title)
             .and_then(safe_session_label);
@@ -508,6 +510,7 @@ fn category_enabled(rules: NotificationRuleSet, kind: &EventKind) -> bool {
 }
 
 pub use runtime::{spawn_notification_workers, spawn_notifier};
+pub use tell::{CanReach, JobMessage};
 
 /// A finished Command is notification-worthy for a `sentinal watch` Session
 /// (its one defining Command is the job) or, in any other Session (a shell,

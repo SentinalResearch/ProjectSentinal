@@ -99,6 +99,10 @@ checkbox are complete. The live remediation status is in `AUDIT_TRACKER.md`.
   run that the owner started. At its time limit a Job's processes are sent
   signals: those in its shell's terminal session, and those whose environment
   names both its Session and this daemon's socket. No other process is.
+- Messages about Jobs (J3.3) carry counts and Job names, never a command, a path
+  or output. A name that was made from the command or looks like a path is sent
+  as "Job 7". A message approves and answers nothing: a tap only opens the Jobs
+  page. When they are sent is an owner request; the agent API has none.
 - Pausing, resuming, answering a question, "I'm using this" and "I'm done" (J4)
   are owner requests too; the agent API has none of them. A freeze sends STOP
   only to the Job's own processes, found as at the time limit, and writes each
@@ -461,7 +465,8 @@ must not be interpolated into a shell command or treated as a policy source.
   documentation, multicast, and Tailnet addresses are rejected. Redirects are
   disabled and requests use pinned approved addresses.
 - The encrypted payload contains only bounded safe presentation fields and a
-  validated internal Machine/Session route. The provider can still observe
+  validated internal Machine/Session route, or the fixed address of the Jobs
+  or the Machines page. The provider can still observe
   delivery time, ciphertext length, endpoint, and the control egress address.
 - Web Push requires outbound Internet. It adds no public Sentinal listener and
   cannot reliably wake a phone using only a private Tailnet connection.

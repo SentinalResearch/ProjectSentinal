@@ -86,13 +86,26 @@ pub fn spawn_notification_intent_uploader(
                         continue;
                     }
                     let now = (link.inner.clock)();
-                    let due = match store.due_notification_intents(now, 32) {
+                    let mut due = match store.due_notification_intents(now, 32) {
                         Ok(due) => due,
                         Err(error) => {
                             tracing::warn!(%error, "native notification outbox scan failed");
                             continue;
                         }
                     };
+                    if !link.takes_job_messages() {
+                        // The control went back to an older release. It would
+                        // refuse the batch, and with it every other message.
+                        let unknown: Vec<String> = due
+                            .iter()
+                            .filter(|row| row.intent.facts.is_about_jobs())
+                            .map(|row| row.intent.intent_id.clone())
+                            .collect();
+                        due.retain(|row| !row.intent.facts.is_about_jobs());
+                        if let Err(error) = store.acknowledge_notification_intents(&unknown) {
+                            tracing::warn!(%error, "messages about Jobs were not dropped");
+                        }
+                    }
                     if due.is_empty() {
                         continue;
                     }
@@ -116,7 +129,7 @@ pub fn spawn_notification_intent_uploader(
                                 .iter()
                                 .chain(acknowledgement.duplicates.iter())
                             {
-                                if let Some(row) = due.iter().find(|row| row.intent.intent_id == *intent_id) {
+                                if let Some(row) = due.iter().find(|row| row.intent.intent_id == *intent_id && !row.intent.facts.is_about_jobs()) {
                                     if let Err(error) = store.update_notification_delivery_for_event(
                                         row.intent.event_id,
                                         NotificationDeliveryState::ControlAccepted,
@@ -129,7 +142,7 @@ pub fn spawn_notification_intent_uploader(
                                 resolved.push(intent_id.clone());
                             }
                             for rejection in acknowledgement.rejected {
-                                if let Some(row) = due.iter().find(|row| row.intent.intent_id == rejection.intent_id) {
+                                if let Some(row) = due.iter().find(|row| row.intent.intent_id == rejection.intent_id && !row.intent.facts.is_about_jobs()) {
                                     if let Err(error) = store.update_notification_delivery_for_event(
                                         row.intent.event_id,
                                         NotificationDeliveryState::PermanentlyFailed,
@@ -489,6 +502,16 @@ impl LinkManager {
                 .ok()
                 .flatten()
                 .is_some_and(|link| link.state == StoredState::Active && link.notification_ingress)
+    }
+
+    /// Whether the control also takes messages about Jobs (J3.3).
+    pub fn takes_job_messages(&self) -> bool {
+        self.notification_ingress()
+            && self
+                .read_link()
+                .ok()
+                .flatten()
+                .is_some_and(|link| link.job_messages)
     }
 
     /// Upload one bounded intent batch using the existing Machine credential.
@@ -883,6 +906,7 @@ impl LinkManager {
                 link.last_heartbeat_at = Some(now);
                 link.heartbeat_interval_ms = response.next_heartbeat_ms;
                 link.notification_ingress = response.notification_ingress.unwrap_or(false);
+                link.job_messages = response.job_messages.unwrap_or(false);
                 *self
                     .inner
                     .projection_directive

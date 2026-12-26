@@ -1,6 +1,9 @@
 //! Privacy-safe ntfy presentation derived only from structured Events.
 
-use protocol::{EventKind, MachineId, NotificationCategory, Resource, SessionId};
+use protocol::{
+    EventKind, JobQuestionKind, MachineId, NotificationCategory, NotificationFacts, Resource,
+    SessionId,
+};
 
 const MAX_LABEL_CHARS: usize = 48;
 const MAX_TITLE_BYTES: usize = 100;
@@ -118,6 +121,114 @@ pub(super) fn details(
         }
         _ => ("needs attention".into(), "warning", "default"),
     }
+}
+
+/// A message about Jobs as ntfy shows it. A tap opens the Jobs page.
+pub(super) fn render_jobs(
+    facts: &NotificationFacts,
+    label: Option<&str>,
+    machine: &str,
+    control_origin: Option<&str>,
+) -> Option<Presentation> {
+    let asks = matches!(facts, NotificationFacts::JobAsks { .. });
+    Some(Presentation {
+        category: NotificationCategory::Jobs,
+        title: truncate_utf8(
+            &format!("Sentinal · {}", safe_label(machine, "Machine")),
+            MAX_TITLE_BYTES,
+        ),
+        body: jobs_text(facts, label)?,
+        tag: if asks { "question" } else { "clipboard" },
+        priority: if asks { "high" } else { "default" },
+        click: control_origin.map(|origin| {
+            format!(
+                "{}{}",
+                origin.trim_end_matches('/'),
+                crate::push::provider::JOBS_ROUTE
+            )
+        }),
+    })
+}
+
+/// What a message about Jobs says, shared with native Push: counts and names,
+/// never a command or a path. `None` for facts about a Session.
+pub(crate) fn jobs_text(facts: &NotificationFacts, label: Option<&str>) -> Option<String> {
+    let jobs = |count: u32| match count {
+        1 => "1 job".to_string(),
+        count => format!("{count} jobs"),
+    };
+    let text = match facts {
+        NotificationFacts::JobsWaiting { ready, attention } => {
+            let needs = match attention {
+                0 => None,
+                1 => Some("1 needs attention".to_string()),
+                count => Some(format!("{count} need attention")),
+            };
+            match (ready, needs) {
+                (0, needs) => format!("{}.", needs.unwrap_or_else(|| "No job is ready".into())),
+                (ready, None) => {
+                    format!("{} ready. Nothing starts until you say so.", jobs(*ready))
+                }
+                (ready, Some(needs)) => format!(
+                    "{} ready, {needs}. Nothing starts until you say so.",
+                    jobs(*ready)
+                ),
+            }
+        }
+        NotificationFacts::JobsReport {
+            done,
+            failed,
+            running,
+            unfinished,
+            waiting,
+            more_waiting,
+        } => {
+            let counts: Vec<String> = [
+                (done, "done"),
+                (failed, "failed"),
+                (running, "still running"),
+                (unfinished, "not finished"),
+            ]
+            .into_iter()
+            .filter(|(count, _)| **count > 0)
+            .map(|(count, word)| format!("{count} {word}"))
+            .collect();
+            let mut text = if counts.is_empty() {
+                String::new()
+            } else {
+                format!("{}.", counts.join(", "))
+            };
+            if !waiting.is_empty() {
+                let names: Vec<_> = waiting.iter().map(|name| safe_label(name, "Job")).collect();
+                let more = match more_waiting {
+                    0 => String::new(),
+                    more => format!(" and {more} more"),
+                };
+                text = format!("{text} Waiting for you: {}{more}.", names.join(", "));
+            }
+            text.trim_start().to_string()
+        }
+        NotificationFacts::JobAsks { question } => format!(
+            "{} — {}",
+            safe_label(label.unwrap_or("A job"), "A job"),
+            match question {
+                JobQuestionKind::CheckpointUnknown => "is it safe to stop it now?",
+                JobQuestionKind::DoesNotStop => "it was told to stop and still runs",
+                JobQuestionKind::MakeRoom => "stop it, so that you can use this Machine?",
+                JobQuestionKind::TimeLimit => "it reached its time limit. Stop it?",
+            }
+        ),
+        NotificationFacts::MachineStillTaken { minutes } => format!(
+            "Yours, and unused for {}. The queue waits until you press I'm done.",
+            match (minutes / 60, minutes % 60) {
+                (0, minutes) => format!("{minutes} min"),
+                (hours, 0) => format!("{hours} h"),
+                (hours, minutes) => format!("{hours} h {minutes} min"),
+            }
+        ),
+        _ => return None,
+    };
+    Some(truncate_utf8(&text, MAX_BODY_BYTES))
 }
 
 /// "agent finished (4 tool calls)", shared with native Push.

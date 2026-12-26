@@ -8,6 +8,8 @@ use std::fmt;
 pub const MAX_NOTIFICATION_INTENT_ID_BYTES: usize = 67;
 /// Maximum safe Session label copied into a notification intent.
 pub const MAX_NOTIFICATION_LABEL_BYTES: usize = 192;
+/// Most Jobs one summary names.
+pub const MAX_NAMED_JOBS: usize = 3;
 /// Maximum browser Push endpoint length.
 pub const MAX_PUSH_ENDPOINT_BYTES: usize = 2_048;
 /// Maximum owner-visible device label length.
@@ -53,6 +55,8 @@ pub enum NotificationCategory {
     Progress,
     /// The control's own release (available, updated, or rolled back).
     Release,
+    /// The Jobs of a Machine (J3.3); names no Session.
+    Jobs,
 }
 
 impl NotificationCategory {
@@ -64,7 +68,8 @@ impl NotificationCategory {
     /// later is folded; a question two minutes after the last one notifies.
     pub const fn dedup_window_ms(self) -> Option<i64> {
         match self {
-            Self::Completed | Self::Failed => None,
+            // Each message about Jobs is sent once by its own identity.
+            Self::Completed | Self::Failed | Self::Jobs => None,
             Self::Waiting => Some(30_000),
             _ => Some(5 * 60 * 1_000),
         }
@@ -289,9 +294,46 @@ pub enum NotificationFacts {
         /// Bounded safe unit such as `epoch`.
         unit: String,
     },
+    /// In the evening: Jobs wait, and no list is approved (J3.3).
+    JobsWaiting {
+        /// Jobs that could start.
+        ready: u32,
+        /// Jobs that need the owner first.
+        attention: u32,
+    },
+    /// In the morning: what the approved list did.
+    JobsReport {
+        /// Jobs that are done.
+        done: u32,
+        /// Jobs that failed.
+        failed: u32,
+        /// Jobs that still run.
+        running: u32,
+        /// Jobs that wait or are paused.
+        unfinished: u32,
+        /// Names of Jobs that wait for the owner, at most [`MAX_NAMED_JOBS`].
+        waiting: Vec<String>,
+        /// How many more wait for the owner.
+        more_waiting: u32,
+    },
+    /// A Job, named by the label, or the owner's model has a question open.
+    JobAsks {
+        /// What it is about.
+        question: crate::JobQuestionKind,
+    },
+    /// The Machine is still the owner's, and the queue waits.
+    MachineStillTaken {
+        /// For how many minutes.
+        minutes: u32,
+    },
 }
 
 impl NotificationFacts {
+    /// About a Machine's Jobs: such an intent names no Event and no Session.
+    pub const fn is_about_jobs(&self) -> bool {
+        matches!(self.category(), NotificationCategory::Jobs)
+    }
+
     /// Derive the stable delivery category; callers cannot claim a mismatch.
     pub const fn category(&self) -> NotificationCategory {
         match self {
@@ -306,6 +348,10 @@ impl NotificationFacts {
             NotificationFacts::ResourceHigh { .. } => NotificationCategory::ResourceHigh,
             NotificationFacts::Checkpoint => NotificationCategory::Checkpoint,
             NotificationFacts::Progress { .. } => NotificationCategory::Progress,
+            NotificationFacts::JobsWaiting { .. }
+            | NotificationFacts::JobsReport { .. }
+            | NotificationFacts::JobAsks { .. }
+            | NotificationFacts::MachineStillTaken { .. } => NotificationCategory::Jobs,
         }
     }
 
@@ -331,6 +377,14 @@ impl NotificationFacts {
             NotificationFacts::Progress { unit, .. } => {
                 validate_safe_text("facts.unit", unit, 32, false)
             }
+            NotificationFacts::JobsReport { waiting, .. } => {
+                if waiting.len() > MAX_NAMED_JOBS {
+                    return invalid("facts.waiting", "names at most 3 Jobs");
+                }
+                waiting
+                    .iter()
+                    .try_for_each(|name| validate_label("facts.waiting", name))
+            }
             _ => Ok(()),
         }
     }
@@ -343,13 +397,13 @@ impl NotificationFacts {
 pub struct NotificationIntent {
     /// Deterministic idempotency identifier.
     pub intent_id: String,
-    /// Worker-local stored Event identifier.
+    /// Worker-local stored Event identifier; 0 about Jobs.
     pub event_id: EventId,
-    /// Worker-local Session identifier.
+    /// Worker-local Session identifier; 0 about Jobs.
     pub session_id: SessionId,
     /// Event timestamp in Unix milliseconds.
     pub occurred_at: Timestamp,
-    /// Optional bounded Session label; never a Command fallback.
+    /// Optional bounded label of the Session or the Job; never a Command fallback.
     pub session_label: Option<String>,
     /// Closed safe facts used for control-side presentation.
     pub facts: NotificationFacts,
@@ -358,10 +412,11 @@ pub struct NotificationIntent {
 impl NotificationIntent {
     /// Validate identity, bounds, labels, and structured facts.
     pub fn validate(&self) -> Result<(), ProtocolError> {
-        if self.event_id.0 == 0 {
+        let about_jobs = self.facts.is_about_jobs();
+        if (self.event_id.0 == 0) != about_jobs {
             return Err(ProtocolError::InvalidIdentifier { field: "event_id" });
         }
-        if self.session_id.0 == 0 {
+        if (self.session_id.0 == 0) != about_jobs {
             return Err(ProtocolError::InvalidIdentifier {
                 field: "session_id",
             });
@@ -373,10 +428,7 @@ impl NotificationIntent {
             );
         }
         if let Some(label) = self.session_label.as_deref() {
-            validate_safe_text("session_label", label, MAX_NOTIFICATION_LABEL_BYTES, false)?;
-            if label.chars().count() > 48 {
-                return invalid("session_label", "must contain at most 48 characters");
-            }
+            validate_label("session_label", label)?;
         }
         self.facts.validate()
     }
@@ -713,6 +765,14 @@ fn base64url_shape(value: &str, expected_len: usize) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+fn validate_label(field: &'static str, label: &str) -> Result<(), ProtocolError> {
+    validate_safe_text(field, label, MAX_NOTIFICATION_LABEL_BYTES, false)?;
+    if label.chars().count() > 48 {
+        return invalid(field, "must contain at most 48 characters");
+    }
+    Ok(())
 }
 
 fn validate_safe_text(

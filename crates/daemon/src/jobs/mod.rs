@@ -10,6 +10,7 @@ mod costs;
 mod error;
 mod follow;
 pub mod host;
+mod messages;
 mod model;
 mod pause;
 mod plan;
@@ -138,6 +139,7 @@ impl Jobs {
                 answer,
             } => self.answer_use(question_id, answer, by).await?,
             ClientRequest::SetMachineUse { settings } => self.set_use(settings, by).await?,
+            ClientRequest::SetJobMessages { messages } => self.set_messages(messages, by).await?,
             _ => {}
         }
         Ok((self.list()?, self.queue()?))

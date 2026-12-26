@@ -197,7 +197,8 @@ pub fn build_request(
     bearer: &str,
     device_token: &str,
     payload: &SafePushPayload,
-    route: &ApnsRoute,
+    machine_id: &MachineId,
+    route: Option<&ApnsRoute>,
     now: Timestamp,
 ) -> Result<BuiltPushRequest, &'static str> {
     if device_token.is_empty() || !device_token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -205,7 +206,7 @@ pub fn build_request(
     }
     let mut aps = serde_json::json!({
         "alert": { "title": payload.title, "body": payload.body },
-        "thread-id": route.machine_id.0,
+        "thread-id": machine_id.0,
         "interruption-level": match payload.priority {
             PushPriority::High => "time-sensitive",
             PushPriority::Default => "active",
@@ -220,15 +221,15 @@ pub fn build_request(
         // Lets the phone fetch the question itself over Tailscale.
         aps["mutable-content"] = 1.into();
     }
-    let body = serde_json::to_vec(&serde_json::json!({
-        "aps": aps,
-        "route": {
+    let mut content = serde_json::json!({ "aps": aps });
+    if let Some(route) = route {
+        content["route"] = serde_json::json!({
             "machine_id": route.machine_id.0,
             "session_id": route.session_id.0,
             "event_id": route.event_id.0,
-        },
-    }))
-    .map_err(|_| "payload could not be encoded")?;
+        });
+    }
+    let body = serde_json::to_vec(&content).map_err(|_| "payload could not be encoded")?;
     if body.len() > MAX_PAYLOAD_BYTES {
         return Err("payload exceeds 4096 bytes");
     }

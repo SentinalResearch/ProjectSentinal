@@ -73,6 +73,8 @@ const queueOf = (machineId: string): QueueView =>
   (queues[machineId] ??= {
     list: null, hands_off: false, notes: [], in_use: null,
     use_settings: { recipe_id: null, values: {}, gpu_memory_bytes: null, all_jobs: false },
+    messages: { evening: 21 * 60, morning: 8 * 60, remind_after: 120 },
+    messages_reach: true,
   });
 
 let nextId = 7;
@@ -114,6 +116,8 @@ export async function mockChangeJobs(machineId: string, change: JobChange): Prom
     queue.hands_off = change.on;
   } else if (change.type === "SET_MACHINE_USE") {
     queue.use_settings = change.settings;
+  } else if (change.type === "SET_JOB_MESSAGES") {
+    queue.messages = change.messages;
   } else if (change.type === "TAKE_MACHINE") {
     const running = jobs.find((entry) => entry.state === "RUNNING");
     if (running) pause(running, "AFTER_CHECKPOINT");

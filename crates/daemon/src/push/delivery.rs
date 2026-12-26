@@ -270,17 +270,19 @@ impl PushGateway {
         let Ok(bearer) = signer.bearer(now) else {
             return self.finish_delivery(delivery, PushSendResult::ClientError, None);
         };
-        let route = super::apns::ApnsRoute {
+        // The app has no page for Jobs: without a route a tap only opens it.
+        let route = (!delivery.intent.facts.is_about_jobs()).then(|| super::apns::ApnsRoute {
             machine_id: delivery.machine_id.clone(),
             session_id: delivery.session_id,
             event_id: delivery.intent.event_id,
-        };
+        });
         let request = match super::apns::build_request(
             &settings,
             &bearer,
             &delivery.subscription.endpoint,
             &payload,
-            &route,
+            &delivery.machine_id,
+            route.as_ref(),
             now,
         ) {
             Ok(request) => request,
@@ -396,6 +398,25 @@ fn classify(
 }
 
 fn payload_for(delivery: &PushDelivery, machine: &str) -> Result<SafePushPayload, &'static str> {
+    if let Some(body) = crate::notifications::presentation::jobs_text(
+        &delivery.intent.facts,
+        delivery.intent.session_label.as_deref(),
+    ) {
+        let asks = matches!(delivery.intent.facts, NotificationFacts::JobAsks { .. });
+        return SafePushPayload::new(
+            &format!("Sentinal · {}", safe_label(machine, "Machine")),
+            &body,
+            delivery.category,
+            if asks {
+                PushPriority::High
+            } else {
+                PushPriority::Default
+            },
+            delivery.intent.occurred_at,
+            super::provider::JOBS_ROUTE,
+        )
+        .map_err(|_| "safe Push payload could not be built");
+    }
     let label = delivery
         .intent
         .session_label
@@ -454,6 +475,13 @@ fn facts_text(facts: &NotificationFacts) -> (String, PushPriority) {
             ),
             PushPriority::Low,
         ),
+        // Said by `jobs_text`, which `payload_for` asks first.
+        NotificationFacts::JobsWaiting { .. }
+        | NotificationFacts::JobsReport { .. }
+        | NotificationFacts::JobAsks { .. }
+        | NotificationFacts::MachineStillTaken { .. } => {
+            ("about your jobs".into(), PushPriority::Default)
+        }
     }
 }
 

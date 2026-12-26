@@ -2,13 +2,13 @@ import type { JobListEndReason } from "../protocol/JobListEndReason";
 import { isActive, isFinished, type JobChange, type JobView, type QueueView } from "./jobs";
 
 const HOUR = 3_600_000;
-const MORNING = 8;
+const MORNING = 8 * 60;
 
-/** The next 8:00 here that leaves at least two hours to work in. */
-export function nextMorning(now: number): number {
+/** The next morning (minutes after midnight) here that leaves at least two hours to work in. */
+export function nextMorning(now: number, morning = MORNING): number {
   const at = new Date(now + 2 * HOUR);
-  if (at.getHours() >= MORNING) at.setDate(at.getDate() + 1);
-  return at.setHours(MORNING, 0, 0, 0);
+  if (at.getHours() * 60 + at.getMinutes() >= morning) at.setDate(at.getDate() + 1);
+  return at.setHours(Math.floor(morning / 60), morning % 60, 0, 0);
 }
 
 /** Approve these Jobs exactly as they are shown. */

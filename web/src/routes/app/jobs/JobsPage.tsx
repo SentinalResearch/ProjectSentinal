@@ -13,6 +13,7 @@ import styles from "./Jobs.module.css";
 import { ListForm } from "./ListForm";
 import { MachineUseLine } from "./MachineUseLine";
 import { PauseChoices, Question } from "./PauseControls";
+import { MessagesLine } from "./MessagesLine";
 import { QueueLine } from "./QueueLine";
 import { useJobs } from "./useJobs";
 
@@ -39,7 +40,7 @@ export function JobsPage() {
 
   const now = Date.now();
   const usable = lists.filter((list) => !list.problem);
-  const targets = usable.map((list) => ({ id: list.machineId, name: nameOf(list.machineId), jobs: list.jobs, limits: Boolean(list.queue), pauses: Boolean(list.queue?.use_settings) }));
+  const targets = usable.map((list) => ({ id: list.machineId, name: nameOf(list.machineId), jobs: list.jobs, limits: Boolean(list.queue), pauses: Boolean(list.queue?.use_settings), asks: Boolean(list.queue?.messages) }));
   const all: Placed[] = usable.flatMap((list) => list.jobs.map((job) => ({ job, machineId: list.machineId })));
   const running = all.filter(({ job }) => isActive(job) && job.state !== "PAUSED");
   const paused = all.filter(({ job }) => job.state === "PAUSED");
@@ -155,6 +156,7 @@ export function JobsPage() {
           <ListForm
             jobs={list.jobs}
             machine={nameOf(list.machineId)}
+            morning={usable.find((entry) => entry.machineId === list.machineId)?.queue?.messages?.morning ?? undefined}
             busy={busy}
             onApprove={(jobs, endsAt) =>
               void change(list.machineId, approval(jobs, endsAt)).then((approved) => approved && setList(null))
@@ -192,6 +194,15 @@ export function JobsPage() {
               setList({ machineId: entry.machineId, jobs });
               window.scrollTo({ top: 0 });
             }}
+          />
+        ))}
+        {!form && !list && usable.map((entry) => (
+          <MessagesLine
+            key={entry.machineId}
+            list={entry}
+            machine={nameOf(entry.machineId)}
+            busy={busy}
+            onChange={(request) => change(entry.machineId, request)}
           />
         ))}
         {error && <p className={styles.problem} role="alert">{error}</p>}

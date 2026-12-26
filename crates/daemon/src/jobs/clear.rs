@@ -84,7 +84,8 @@ impl Jobs {
         Ok(true)
     }
 
-    /// Pause the Job at its next checkpoint if that is soon; ask otherwise.
+    /// Pause the Job at its next checkpoint if that is soon and it may be paused
+    /// without asking; ask otherwise.
     fn make_room(
         &self,
         in_use: &mut MachineUse,
@@ -98,7 +99,9 @@ impl Jobs {
         let costs = options(job, saved.as_ref(), holds, now);
         let cost = |how| costs.iter().find(|cost| cost.how == how);
         let wait = cost(PauseHow::AfterCheckpoint);
-        if wait.is_some_and(|cost| cost.ready_in_ms.is_some_and(|ms| ms <= SOON_MS)) {
+        if !job.spec.ask_first
+            && wait.is_some_and(|cost| cost.ready_in_ms.is_some_and(|ms| ms <= SOON_MS))
+        {
             in_use.job_id = Some(job.id);
             // Written first, or nobody would resume it after a restart.
             self.store.set_machine_use(Some(in_use))?;
@@ -166,7 +169,7 @@ fn fits_beside(settings: &MachineUseSettings, memory: &Memory) -> bool {
 }
 
 /// How long until something, for a question or a note.
-fn about(ms: i64) -> String {
+pub(super) fn about(ms: i64) -> String {
     match minutes(ms) {
         short if ms < 30_000 => short,
         long => format!("about {long}"),

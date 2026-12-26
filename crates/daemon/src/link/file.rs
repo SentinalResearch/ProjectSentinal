@@ -35,6 +35,8 @@ pub(super) struct LinkFile {
     pub(super) last_heartbeat_at: Option<Timestamp>,
     #[serde(default)]
     pub(super) notification_ingress: bool,
+    #[serde(default)]
+    pub(super) job_messages: bool,
 }
 
 impl LinkFile {
@@ -66,6 +68,7 @@ impl LinkFile {
             sequence: 0,
             last_heartbeat_at: None,
             notification_ingress: false,
+            job_messages: false,
         }
     }
 
@@ -79,6 +82,7 @@ impl LinkFile {
         self.control_machine_id = None;
         self.paired_at = None;
         self.notification_ingress = false;
+        self.job_messages = false;
     }
 }
 

@@ -29,6 +29,11 @@ export type LinkHeartbeatResponse = {
    */
   notification_ingress?: boolean | null;
   /**
+   * Whether the control understands messages about Jobs, which name no
+   * Session (J3.3). An older one would refuse the whole batch.
+   */
+  job_messages?: boolean | null;
+  /**
    * Optional control projection synchronization directive.
    */
   projection_sync?: ProjectionSyncDirective | null;

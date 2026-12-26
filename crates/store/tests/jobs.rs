@@ -145,3 +145,38 @@ fn the_last_count_of_a_session_is_its_own_newest_one() {
         })
     );
 }
+
+#[test]
+fn the_times_of_messages_and_what_was_said_are_kept_apart() {
+    let store = Store::open_in_memory().unwrap();
+    assert_eq!(store.job_messages().unwrap(), Default::default());
+    let said = store::JobsSaid {
+        evening: Some(Timestamp(5)),
+        asked: vec![(0, 9)],
+        ..Default::default()
+    };
+    store.set_jobs_said(&said).unwrap();
+    let times = protocol::JobMessages {
+        morning: None,
+        ..Default::default()
+    };
+    store.set_job_messages(&times).unwrap();
+    assert_eq!(store.job_messages().unwrap(), (times, said.clone()));
+    store.set_jobs_said(&Default::default()).unwrap();
+    assert_eq!(store.job_messages().unwrap().0, times);
+}
+
+#[test]
+fn only_a_session_of_an_approved_list_is_a_listed_job() {
+    let store = Store::open_in_memory().unwrap();
+    let mut job = store
+        .insert_job(&Job::new(Default::default(), Timestamp(1)))
+        .unwrap();
+    job.session_id = Some(SessionId(4));
+    store.update_job(&job).unwrap();
+    assert_eq!(store.listed_job_of(SessionId(4)).unwrap(), None);
+    job.list_id = Some(1);
+    store.update_job(&job).unwrap();
+    assert_eq!(store.listed_job_of(SessionId(4)).unwrap(), Some(job));
+    assert_eq!(store.listed_job_of(SessionId(5)).unwrap(), None);
+}

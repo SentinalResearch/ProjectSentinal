@@ -351,6 +351,10 @@ pub struct LinkHeartbeatResponse {
     /// Absent when talking to a pre-4.D control and therefore treated as false.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notification_ingress: Option<bool>,
+    /// Whether the control understands messages about Jobs, which name no
+    /// Session (J3.3). An older one would refuse the whole batch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job_messages: Option<bool>,
     /// Optional control projection synchronization directive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projection_sync: Option<ProjectionSyncDirective>,

@@ -11,6 +11,7 @@ import { dayClock } from "./JobRow";
 export function ListForm({
   jobs,
   machine,
+  morning,
   busy,
   onApprove,
   onClose,
@@ -18,12 +19,14 @@ export function ListForm({
   /** The ready Jobs as they were when this was opened. */
   jobs: JobView[];
   machine: string;
+  /** When its summary comes, in minutes after midnight. */
+  morning?: number;
   busy: boolean;
   onApprove: (jobs: JobView[], endsAt: number) => void;
   onClose: () => void;
 }) {
   const [out, setOut] = useState<number[]>([]);
-  const [endsAt] = useState(() => nextMorning(Date.now()));
+  const [endsAt] = useState(() => nextMorning(Date.now(), morning));
   const chosen = jobs.filter((job) => !out.includes(job.id));
   const { ms, unknown } = together(chosen);
   const time = [

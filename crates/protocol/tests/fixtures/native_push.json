@@ -21,6 +21,44 @@
       }
     ]
   },
+  "jobs_batch": {
+    "machine_id": "01J9Z3K8V6Q2T7M4X5C0RNB8DA",
+    "sent_at": 1790900400000,
+    "intents": [
+      {
+        "intent_id": "ni_1111111111111111111111111111111111111111111111111111111111111111",
+        "event_id": 0,
+        "session_id": 0,
+        "occurred_at": 1790900400000,
+        "session_label": null,
+        "facts": { "kind": "JOBS_WAITING", "ready": 3, "attention": 1 }
+      },
+      {
+        "intent_id": "ni_2222222222222222222222222222222222222222222222222222222222222222",
+        "event_id": 0,
+        "session_id": 0,
+        "occurred_at": 1790900400000,
+        "session_label": null,
+        "facts": { "kind": "JOBS_REPORT", "done": 3, "failed": 1, "running": 0, "unfinished": 0, "waiting": ["train-vision"], "more_waiting": 0 }
+      },
+      {
+        "intent_id": "ni_3333333333333333333333333333333333333333333333333333333333333333",
+        "event_id": 0,
+        "session_id": 0,
+        "occurred_at": 1790900400000,
+        "session_label": "train-qwen",
+        "facts": { "kind": "JOB_ASKS", "question": "TIME_LIMIT" }
+      },
+      {
+        "intent_id": "ni_4444444444444444444444444444444444444444444444444444444444444444",
+        "event_id": 0,
+        "session_id": 0,
+        "occurred_at": 1790900400000,
+        "session_label": null,
+        "facts": { "kind": "MACHINE_STILL_TAKEN", "minutes": 120 }
+      }
+    ]
+  },
   "intent_acknowledgement": {
     "accepted": ["ni_6b73df5d0f6e6cd52c6d9bdfc5be0b9db961e2c829e88f0f9d61444e84ebbe23"],
     "duplicates": ["ni_658b9b0267bd935864a00cf29fc9a18c06de202d5caa52a61dcacc3b26fd884b"],

@@ -142,6 +142,8 @@ pub enum JobQuestionKind {
     DoesNotStop,
     /// The owner wants the Machine, and this Job uses the GPU.
     MakeRoom,
+    /// It reached its time limit, and the owner wanted to be asked (J3.3).
+    TimeLimit,
 }
 
 /// An answer to a [`JobQuestion`].

@@ -38,7 +38,7 @@ pub(super) fn stop(job: &Job, now: Timestamp) -> Option<Stop> {
             _ => Stop::Ask,
         });
     }
-    let limit = job.spec.time_limit_ms?;
+    let limit = job.spec.time_limit_ms.filter(|_| !job.past_limit)?;
     (elapsed(job, now)? >= limit).then_some(Stop::Ask)
 }
 
@@ -102,6 +102,7 @@ pub(super) fn retry(job: &mut Job, now: Timestamp) {
     job.ended_at = None;
     job.exit_code = None;
     (job.resumed_at, job.paused_ms) = (None, 0);
+    job.past_limit = false;
 }
 
 /// The Job is not tried again after all: it is what its last run made of it.
@@ -176,7 +177,7 @@ fn names(list: &JobList, job: &Job) -> bool {
 }
 
 /// A limit as the owner set it.
-fn span(ms: i64) -> String {
+pub(super) fn span(ms: i64) -> String {
     let minutes = ms / 60_000;
     match (minutes / 60, minutes % 60) {
         (0, minutes) => format!("{minutes} min"),

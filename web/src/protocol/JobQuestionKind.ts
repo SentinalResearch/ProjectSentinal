@@ -6,4 +6,5 @@
 export type JobQuestionKind =
   | "CHECKPOINT_UNKNOWN"
   | "DOES_NOT_STOP"
-  | "MAKE_ROOM";
+  | "MAKE_ROOM"
+  | "TIME_LIMIT";

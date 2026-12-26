@@ -3,11 +3,15 @@
 
 use super::{
     checks,
+    clear::about,
+    pause::ask,
     rules::{frozen, hold},
     runs::{self, Stop},
     JobError, Jobs,
 };
-use protocol::{Job, JobState, Session, SessionId, SessionState};
+use protocol::{
+    Job, JobAnswer, JobQuestionKind, JobState, Session, SessionId, SessionState, Timestamp,
+};
 
 /// How long after a restart a Job's shell has to report the command it began.
 const REPORT_MS: i64 = 10_000;
@@ -25,6 +29,7 @@ impl Jobs {
             || ((self.open_list()?.is_some() || self.store.has_job_retry()?)
                 && !self.store.jobs_hands_off()?);
         self.awake.keep(busy, &self.host.keep_awake);
+        self.say_what_is_due()?;
         advanced
     }
 
@@ -109,6 +114,8 @@ impl Jobs {
                 )
             });
         runs::over(job, now);
+        // Nobody needs an answer about a run that is over.
+        job.question = None;
         if let Ok(mut told) = self.told.lock() {
             told.remove(&job.id);
         }
@@ -136,13 +143,11 @@ impl Jobs {
             if self.store.jobs_hands_off()? {
                 return Ok(());
             }
-            job.stopping_at = Some(now);
-            if job.state == JobState::Running {
-                job.reasons = vec!["It reached its time limit and is being stopped.".into()];
+            if job.spec.ask_first {
+                self.ask_about_limit(job, now);
+                return Ok(());
             }
-            // Written first, so that a restart goes on from here.
-            self.store.update_job(job)?;
-            self.record("TIME_LIMIT", job.id, None);
+            self.stop_at_limit(job, now)?;
         } else {
             // After a restart the first signal counts as sent.
             let Ok(told) = self.told.lock() else {
@@ -161,6 +166,44 @@ impl Jobs {
             told.insert(job.id, stop);
         }
         Ok(())
+    }
+
+    /// Write down that the Job is being stopped at its limit, before it is.
+    pub(super) fn stop_at_limit(&self, job: &mut Job, now: Timestamp) -> Result<(), JobError> {
+        job.stopping_at = Some(now);
+        if job.state == JobState::Running {
+            job.reasons = vec!["It reached its time limit and is being stopped.".into()];
+        }
+        self.store.update_job(job)?;
+        self.record("TIME_LIMIT", job.id, None);
+        Ok(())
+    }
+
+    /// The owner wanted to be asked. Until they answer, it runs on.
+    fn ask_about_limit(&self, job: &mut Job, now: Timestamp) {
+        if job.question.is_some() {
+            return;
+        }
+        let limit = job.spec.time_limit_ms.unwrap_or(0);
+        let mut text = vec![format!("It reached its limit of {}.", runs::span(limit))];
+        let saved = self.saved(job, SEARCH_MS).ok();
+        text.push(match saved.map(|saved| saved.newest) {
+            Some(Some(newest)) => format!(
+                "Its newest checkpoint is from {} ago. Work since then is lost if it stops.",
+                about((now.0 - newest.saved_at.0).max(0))
+            ),
+            Some(None) => "No checkpoint was found: if it stops, all its work is lost.".into(),
+            None => "Whether it saved its work is not known.".into(),
+        });
+        text.push("Without an answer it runs on.".into());
+        ask(
+            job,
+            JobQuestionKind::TimeLimit,
+            now,
+            text,
+            &[JobAnswer::KeepRunning, JobAnswer::StopNow],
+        );
+        self.record("LIMIT_ASKED", job.id, None);
     }
 
     pub(super) fn is_over(&self, job: &Job) -> Result<bool, JobError> {

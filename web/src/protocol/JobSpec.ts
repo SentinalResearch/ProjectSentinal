@@ -57,4 +57,8 @@ export type JobSpec = {
    * Stop it with TERM; INT, as Ctrl-C sends, when left out.
    */
   stop_with_term?: boolean;
+  /**
+   * Ask before stopping or pausing it, and say at once how it ended (J3.3).
+   */
+  ask_first?: boolean;
 };

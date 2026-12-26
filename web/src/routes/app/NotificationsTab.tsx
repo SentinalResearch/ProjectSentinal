@@ -48,7 +48,8 @@ function NotificationRules() {
             id: `push-${entry.id}`,
             text: entry.text,
             machineId: entry.machine_id,
-            sessionId: `${entry.machine_id}:${entry.session_id}`,
+            // A message about Jobs names no Session.
+            sessionId: entry.session_id === 0 ? undefined : `${entry.machine_id}:${entry.session_id}`,
             category: entry.category ?? undefined,
             state: entry.state ?? undefined,
             attempts: entry.attempts ?? undefined,

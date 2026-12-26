@@ -62,6 +62,10 @@ pub struct JobSpec {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
     pub stop_with_term: bool,
+    /// Ask before stopping or pausing it, and say at once how it ended (J3.3).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+    pub ask_first: bool,
 }
 
 /// One time a Job ran, once it is over (J3).
@@ -232,6 +236,10 @@ pub struct Job {
     /// It reached its time limit, and Sentinal is stopping it since then.
     #[serde(default)]
     pub stopping_at: Option<Timestamp>,
+    /// The owner let this run go on past its time limit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+    pub past_limit: bool,
     /// The pause it is in, or going into (J4).
     #[serde(default)]
     pub pause: Option<JobPause>,
@@ -276,6 +284,7 @@ impl Job {
             list_id: None,
             retry_at: None,
             stopping_at: None,
+            past_limit: false,
             pause: None,
             pause_options: Vec::new(),
             question: None,
@@ -322,6 +331,11 @@ impl JobSpec {
         }
         if let Some(folder) = &self.checkpoints {
             text("job checkpoint folder", folder, MAX_JOB_PATH_BYTES)?;
+        }
+        if self.ask_first && self.retries.is_some_and(|retries| retries > 0) {
+            return Err(ProtocolError::InvalidJob(
+                "a Job that asks first is not tried again by itself: leave out one of the two",
+            ));
         }
         if self.gpu_memory_bytes == Some(0) {
             return Err(ProtocolError::InvalidJob(
@@ -394,6 +408,7 @@ mod tests {
             resume: Some("python train.py --resume".into()),
             checkpoints: Some("out".into()),
             stop_with_term: true,
+            ask_first: false,
         }
     }
 

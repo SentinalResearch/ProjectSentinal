@@ -45,6 +45,7 @@ pub mod health_report;
 pub mod ids;
 pub mod job;
 pub mod job_list;
+pub mod job_messages;
 pub mod job_pause;
 pub mod link;
 pub mod local;
@@ -95,6 +96,7 @@ pub use health::{
 pub use ids::{CommandId, EventId, JobId, MachineId, ProjectId, SessionId};
 pub use job::{CodeVersion, Job, JobRun, JobSpec, JobState};
 pub use job_list::{JobList, JobListEnd, JobListEndReason, JobQueue, ListedJob};
+pub use job_messages::JobMessages;
 pub use job_pause::{
     JobAnswer, JobPause, JobProcess, JobProgress, JobQuestion, JobQuestionKind, PauseHow,
     PauseOption,

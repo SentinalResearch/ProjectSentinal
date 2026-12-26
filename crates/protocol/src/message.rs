@@ -405,6 +405,11 @@ pub enum ClientRequest {
         /// The choice.
         settings: crate::MachineUseSettings,
     },
+    /// Choose when this Machine writes to the owner about its Jobs (J3.3).
+    SetJobMessages {
+        /// The times.
+        messages: crate::JobMessages,
+    },
     /// Read default and per-Session notification rules.
     GetNotificationRules,
     /// Replace the default rule or one Session override.
@@ -529,6 +534,7 @@ impl ClientRequest {
             | ClientRequest::ResumeJob { job_id }
             | ClientRequest::AnswerJob { job_id, .. } => crate::job::validate_id(*job_id),
             ClientRequest::SetMachineUse { settings } => settings.validate(),
+            ClientRequest::SetJobMessages { messages } => messages.validate(),
             ClientRequest::MoveJob { job_id, before } => {
                 crate::job::validate_id(*job_id)?;
                 before.map_or(Ok(()), crate::job::validate_id)

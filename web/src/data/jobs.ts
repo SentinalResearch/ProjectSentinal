@@ -31,7 +31,8 @@ export type JobChange = Extract<
     type: "ADD_JOB" | "CHECK_JOBS" | "START_JOB" | "ACCEPT_JOB" | "MOVE_JOB" | "CANCEL_JOB" | "REMOVE_JOB"
       | "APPROVE_JOB_LIST" | "END_JOB_LIST" | "SET_HANDS_OFF"
       | "PAUSE_JOB" | "RESUME_JOB" | "ANSWER_JOB"
-      | "TAKE_MACHINE" | "GIVE_BACK_MACHINE" | "ANSWER_MACHINE_USE" | "SET_MACHINE_USE";
+      | "TAKE_MACHINE" | "GIVE_BACK_MACHINE" | "ANSWER_MACHINE_USE" | "SET_MACHINE_USE"
+      | "SET_JOB_MESSAGES";
   }
 >;
 
@@ -63,10 +64,11 @@ export interface JobDraft {
   resume: string;
   checkpoints: string;
   term: boolean;
+  ask: boolean;
   after: number[];
 }
 
-export const EMPTY_DRAFT: JobDraft = { name: "", cwd: "", command: "", gpu: "", inputs: "", proof: "", retries: "", limit: "", resume: "", checkpoints: "", term: false, after: [] };
+export const EMPTY_DRAFT: JobDraft = { name: "", cwd: "", command: "", gpu: "", inputs: "", proof: "", retries: "", limit: "", resume: "", checkpoints: "", term: false, ask: false, after: [] };
 
 /** The form filled in from a Job that ran before. */
 export function draftOf(spec: JobSpec): JobDraft {
@@ -82,6 +84,7 @@ export function draftOf(spec: JobSpec): JobDraft {
     resume: spec.resume ?? "",
     checkpoints: spec.checkpoints ?? "",
     term: spec.stop_with_term ?? false,
+    ask: spec.ask_first ?? false,
     after: [],
   };
 }
@@ -102,10 +105,10 @@ function parseSpan(text: string): number {
 }
 
 /** What Sentinal may do to this Job by itself, or null for nothing. */
-export function limitsText({ retries, time_limit_ms: limit, resume }: JobSpec): string | null {
+export function limitsText({ retries, time_limit_ms: limit, resume, ask_first: asks }: JobSpec): string | null {
   const said = [
     retries ? `Tried again ${retries === 1 ? "once" : `up to ${retries} times`} if it fails.` : null,
-    limit ? `Stopped after ${span(limit)}.` : null,
+    limit ? `${asks ? "Asks you" : "Stopped"} after ${span(limit)}.` : asks ? "Asks you before it is paused." : null,
     resume ? "Can stop and go on from a checkpoint." : null,
   ].filter(Boolean);
   return said.length > 0 ? said.join(" ") : null;
@@ -127,6 +130,7 @@ export function specOf(draft: JobDraft): { spec: JobSpec } | { problem: string }
   if (retries !== null && !(Number.isInteger(retries) && retries >= 0 && retries <= MOST_RETRIES)) {
     return { problem: `Try it again 1 to ${MOST_RETRIES} times, or leave it empty.` };
   }
+  if (draft.ask && retries) return { problem: "A job that asks you first is not tried again by itself. Leave out one of the two." };
   const limit = draft.limit.trim() === "" ? null : parseSpan(draft.limit.trim());
   if (limit !== null && !(limit >= MINUTE && limit <= LONGEST_LIMIT)) {
     return { problem: "Write the time limit as 90m, 12h or 2d, up to 30d, or leave it empty." };
@@ -149,6 +153,7 @@ export function specOf(draft: JobDraft): { spec: JobSpec } | { problem: string }
       ...(resume ? { resume } : {}),
       ...(checkpoints ? { checkpoints } : {}),
       ...(resume && draft.term ? { stop_with_term: true } : {}),
+      ...(draft.ask ? { ask_first: true } : {}),
     },
   };
 }

@@ -528,3 +528,173 @@ fn each_new_question_and_each_finished_turn_notifies() {
     assert!(enqueue(turn(5), 160_000));
     let _ = fs::remove_dir_all(root);
 }
+
+fn about_jobs(key: &str, facts: NotificationFacts) -> JobMessage {
+    JobMessage {
+        key: key.into(),
+        label: None,
+        facts,
+        at: Timestamp(1_000),
+    }
+}
+
+/// Keeps every request and answers with the next result, then accepts.
+fn sender(results: Vec<SendResult>) -> (NotificationSender, Arc<Mutex<Vec<OutboundRequest>>>) {
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let kept = sent.clone();
+    let results = Mutex::new(results.into_iter());
+    let sender: NotificationSender = Arc::new(move |request| {
+        kept.lock().unwrap().push(request);
+        let result = results.lock().unwrap().next();
+        Box::pin(async move { result.unwrap_or(SendResult::Accepted) })
+    });
+    (sender, sent)
+}
+
+#[tokio::test]
+async fn a_message_about_jobs_goes_to_ntfy_when_there_is_no_native_push() {
+    let root = private_root("jobs-ntfy");
+    write_config(&root, "https://ntfy.example", None);
+    let (service, _) = service(&root, store_with_session(), Arc::new(|| Timestamp(1_000)));
+    let (sender, sent) = sender(vec![]);
+    let service = service.with_sender(sender);
+    assert!(service.reaches());
+    let facts = NotificationFacts::JobsWaiting {
+        ready: 3,
+        attention: 1,
+    };
+    service.tell(about_jobs("evening:1", facts)).unwrap();
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+    let sent = format!("{:?}", sent.lock().unwrap());
+    assert!(
+        sent.contains("3 jobs ready, 1 needs attention. Nothing starts until you say so."),
+        "{sent}"
+    );
+    assert!(sent.contains("/app/jobs"), "{sent}");
+}
+
+#[test]
+fn a_message_about_jobs_reaches_native_push_once_by_its_key() {
+    let root = private_root("jobs-native");
+    let (service, _) = service(&root, store_with_session(), Arc::new(|| Timestamp(1_000)));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    let service = service.with_native_sink(Arc::new(move |intent, _| {
+        kept.lock().unwrap().push(intent.clone());
+        Ok(Some(NativeNotificationState::ControlAccepted))
+    }));
+    assert!(!service.reaches(), "nothing says that it can");
+    let service = service.with_reach(Arc::new(|| Some(true)));
+    assert!(service.reaches());
+    let still = || NotificationFacts::MachineStillTaken { minutes: 120 };
+    for key in ["still:1", "still:1", "still:2"] {
+        service.tell(about_jobs(key, still())).unwrap();
+    }
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen[0].intent_id, seen[1].intent_id);
+    assert_ne!(seen[0].intent_id, seen[2].intent_id);
+    assert_eq!(
+        (seen[0].event_id, seen[0].session_id),
+        (EventId(0), SessionId(0))
+    );
+}
+
+#[test]
+fn how_a_listed_job_ended_waits_for_the_morning_unless_it_asks_first() {
+    let root = private_root("jobs-morning");
+    let store = store_with_session();
+    let mut job = protocol::Job::new(protocol::JobSpec::default(), Timestamp(1));
+    (job.spec.name, job.spec.command, job.spec.cwd) = ("a".into(), "make".into(), "/".into());
+    (job.session_id, job.list_id) = (Some(SessionId(7)), Some(1));
+    job = store.insert_job(&job).unwrap();
+    let (service, _) = service(&root, store.clone(), Arc::new(|| Timestamp(1_000)));
+    let service = service.with_reach(Arc::new(|| Some(true)));
+    let done = event(
+        1,
+        EventKind::CommandFinished {
+            exit_code: 1,
+            duration_ms: DurationMs(90_000),
+            reason: None,
+        },
+    );
+    let later = |service: &NotificationService| service.said_in_the_morning(&done).unwrap();
+    assert!(later(&service));
+    let asks = event(
+        2,
+        EventKind::WaitingForInput {
+            prompt: None,
+            marked: None,
+            options: Vec::new(),
+        },
+    );
+    assert!(!service.said_in_the_morning(&asks).unwrap());
+
+    let messages = protocol::JobMessages {
+        morning: None,
+        ..protocol::JobMessages::default()
+    };
+    store.set_job_messages(&messages).unwrap();
+    assert!(!later(&service), "without a summary it is said now");
+    store
+        .set_job_messages(&protocol::JobMessages::default())
+        .unwrap();
+    job.spec.ask_first = true;
+    store.update_job(&job).unwrap();
+    assert!(!later(&service));
+    (job.spec.ask_first, job.list_id) = (false, None);
+    store.update_job(&job).unwrap();
+    assert!(!later(&service), "the owner started it");
+}
+
+#[test]
+fn messages_about_jobs_are_short_and_plain() {
+    use protocol::JobQuestionKind;
+    let say = |facts: &NotificationFacts, label| presentation::jobs_text(facts, label).unwrap();
+    let report = |done, failed, running, unfinished, waiting: &[&str], more_waiting| {
+        NotificationFacts::JobsReport {
+            done,
+            failed,
+            running,
+            unfinished,
+            waiting: waiting.iter().map(|name| (*name).to_owned()).collect(),
+            more_waiting,
+        }
+    };
+    assert_eq!(
+        say(&report(3, 1, 0, 0, &["train-vision"], 0), None),
+        "3 done, 1 failed. Waiting for you: train-vision."
+    );
+    assert_eq!(
+        say(&report(0, 0, 1, 2, &["a", "b", "c"], 4), None),
+        "1 still running, 2 not finished. Waiting for you: a, b, c and 4 more."
+    );
+    assert_eq!(
+        say(&report(0, 0, 0, 0, &["a"], 0), None),
+        "Waiting for you: a."
+    );
+    let asks = NotificationFacts::JobAsks {
+        question: JobQuestionKind::TimeLimit,
+    };
+    assert_eq!(
+        say(&asks, Some("train")),
+        "train — it reached its time limit. Stop it?"
+    );
+    let still = NotificationFacts::MachineStillTaken { minutes: 120 };
+    assert_eq!(
+        say(&still, None),
+        "Yours, and unused for 2 h. The queue waits until you press I'm done."
+    );
+    assert_eq!(
+        say(
+            &NotificationFacts::JobsWaiting {
+                ready: 0,
+                attention: 2
+            },
+            None
+        ),
+        "2 need attention."
+    );
+    assert!(presentation::jobs_text(&NotificationFacts::Waiting, None).is_none());
+}

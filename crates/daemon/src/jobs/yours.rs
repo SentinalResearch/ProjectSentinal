@@ -11,8 +11,6 @@ use protocol::{
 
 /// A model that started this long ago holds GPU memory, if it uses any.
 const LOADED_MS: i64 = 60_000;
-/// One reminder after this long without GPU use.
-const REMIND_MS: i64 = 2 * 60 * 60_000;
 
 impl Jobs {
     /// Choose what [`Jobs::take`] does.
@@ -202,15 +200,11 @@ impl Jobs {
             in_use.idle_since = None;
         } else {
             let since = *in_use.idle_since.get_or_insert(now);
-            if now.0 - since.0 >= REMIND_MS && in_use.reminded_at.is_none() {
+            let after = self.store.job_messages()?.0.remind_after;
+            let due = after.filter(|minutes| now.0 - since.0 >= i64::from(*minutes) * 60_000);
+            if let Some(minutes) = due.filter(|_| in_use.reminded_at.is_none()) {
                 in_use.reminded_at = Some(now);
-                in_use.notes.push(if busy.is_some() {
-                    "The GPU has done nothing for 2 hours, and the queue still waits for you."
-                        .into()
-                } else {
-                    "This Machine has been yours for 2 hours, and the queue still waits.".into()
-                });
-                self.record_list("REMINDED", None, None);
+                self.remind(in_use, minutes, busy.is_some());
             }
         }
         Ok(true)

@@ -6,6 +6,7 @@ use daemon::{
     audit::{AuditLog, InputSource},
     jobs::{room::Memory, JobHost, Jobs, Model, StayAwake, Stop, Tell},
     link_audit::LinkAudit,
+    notifications::JobMessage,
     pty::FakePty,
     session_manager::{SessionManager, SessionManagerConfig},
 };
@@ -52,6 +53,8 @@ pub struct Setup {
     pub holder: Arc<Mutex<Option<SessionId>>>,
     /// Memory in use on a second GPU, if this Machine has one.
     pub second: Arc<Mutex<Option<u64>>>,
+    /// What the owner was told, in order.
+    pub messages: Arc<Mutex<Vec<JobMessage>>>,
 }
 
 struct AwakeFor(Arc<AtomicI64>);
@@ -118,6 +121,8 @@ pub fn setup(name: &str) -> Setup {
     let host_busy = busy.clone();
     let holder = Arc::new(Mutex::new(None));
     let host_holder = holder.clone();
+    let messages = Arc::new(Mutex::new(Vec::new()));
+    let host_messages = messages.clone();
     let host = JobHost {
         clock,
         shell: "/bin/zsh".into(),
@@ -180,6 +185,17 @@ pub fn setup(name: &str) -> Setup {
             host_awake.fetch_add(1, Ordering::SeqCst);
             Some(Box::new(AwakeFor(host_awake.clone())))
         }),
+        // This Machine's day began at 0.
+        last_local: Arc::new(|now, minutes| {
+            const DAY: i64 = 24 * 60 * 60_000;
+            let today = now.0 / DAY * DAY + i64::from(minutes) * 60_000;
+            Some(Timestamp(if today > now.0 { today - DAY } else { today }))
+        }),
+        tell_owner: Arc::new(move |message| {
+            host_messages.lock().unwrap().push(message);
+            Ok(())
+        }),
+        reaches: Arc::new(|| true),
     };
     Setup {
         host: host.clone(),
@@ -204,6 +220,7 @@ pub fn setup(name: &str) -> Setup {
         busy,
         holder,
         second,
+        messages,
     }
 }
 

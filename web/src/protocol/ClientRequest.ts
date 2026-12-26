@@ -3,6 +3,7 @@ import type { CommandId } from "./CommandId";
 import type { EventId } from "./EventId";
 import type { JobAnswer } from "./JobAnswer";
 import type { JobId } from "./JobId";
+import type { JobMessages } from "./JobMessages";
 import type { JobSpec } from "./JobSpec";
 import type { ListedJob } from "./ListedJob";
 import type { MachineUseSettings } from "./MachineUseSettings";
@@ -458,6 +459,13 @@ export type ClientRequest =
      * The choice.
      */
     settings: MachineUseSettings;
+  }
+  | {
+    "type": "SET_JOB_MESSAGES";
+    /**
+     * The times.
+     */
+    messages: JobMessages;
   }
   | { "type": "GET_NOTIFICATION_RULES" }
   | {

@@ -22,7 +22,7 @@ function job(id: number, name: string, more: Partial<JobView> = {}): JobView {
 }
 
 /** An older Machine's queue: it cannot pause. */
-const queue = (more: Partial<QueueView> = {}): QueueView => ({ list: null, hands_off: false, notes: [], in_use: null, use_settings: null, ...more });
+const queue = (more: Partial<QueueView> = {}): QueueView => ({ list: null, hands_off: false, notes: [], in_use: null, use_settings: null, messages: null, messages_reach: false, ...more });
 
 function show(lists: MachineJobs[]) {
   vi.spyOn(dataAdapter, "getJobs").mockResolvedValue(lists);

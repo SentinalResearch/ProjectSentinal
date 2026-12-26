@@ -511,7 +511,8 @@ impl AppState {
             | ClientRequest::TakeMachine
             | ClientRequest::GiveBackMachine
             | ClientRequest::AnswerMachineUse { .. }
-            | ClientRequest::SetMachineUse { .. }) => match &self.jobs {
+            | ClientRequest::SetMachineUse { .. }
+            | ClientRequest::SetJobMessages { .. }) => match &self.jobs {
                 Some(jobs) => match jobs.answer(request, &connection.source()).await {
                     Ok((jobs, queue)) => WsAction::Reply(DaemonMessage::Jobs {
                         jobs,

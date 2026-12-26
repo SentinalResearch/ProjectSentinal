@@ -28,7 +28,7 @@ const paused = (how: "NOW" | "FREEZE") => job({ state: "PAUSED", started_at: Dat
 } });
 
 function show(jobs: JobView[], more: Partial<QueueView> = {}) {
-  const queue: QueueView = { list: null, hands_off: false, notes: [], in_use: null, use_settings: SETTINGS, ...more };
+  const queue: QueueView = { list: null, hands_off: false, notes: [], in_use: null, use_settings: SETTINGS, messages: null, messages_reach: false, ...more };
   const lists: MachineJobs[] = [{ machineId: "rtx", jobs, queue }];
   vi.spyOn(dataAdapter, "getJobs").mockResolvedValue(lists);
   vi.spyOn(dataAdapter, "getRecipes").mockResolvedValue([

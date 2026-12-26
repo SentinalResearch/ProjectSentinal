@@ -114,7 +114,7 @@ impl NotificationService {
     }
 }
 
-fn outbound(config: NotifyConfig, presentation: super::Presentation) -> OutboundRequest {
+pub(super) fn outbound(config: NotifyConfig, presentation: super::Presentation) -> OutboundRequest {
     OutboundRequest {
         url: format!("{}/{}", config.server.trim_end_matches('/'), config.topic),
         token: config.token,

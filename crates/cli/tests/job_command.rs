@@ -127,6 +127,7 @@ fn every_option_reaches_the_job() {
             gpu_memory_bytes: Some(1_610_612_736),
             proof: Some("out.pt".into()),
             retries: Some(2),
+            ask_first: false,
             time_limit_ms: Some(12 * 3_600_000),
             resume: Some("make resume".into()),
             checkpoints: Some("out".into()),

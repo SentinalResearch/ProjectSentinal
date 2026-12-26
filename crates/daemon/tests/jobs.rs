@@ -401,6 +401,17 @@ async fn a_running_job_whose_session_is_only_in_the_store_is_caught_up() {
     s.store
         .interrupt_orphaned_sessions(Timestamp(9_000))
         .unwrap();
+    let (notifications, _) = daemon::notifications::NotificationService::load(
+        &s.dir.join("notify.toml"),
+        s.dir.join("rules.json"),
+        MachineId("m".into()),
+        "PC".into(),
+        0,
+        true,
+        s.store.clone(),
+        Arc::new(|| None),
+        Arc::new(|| Timestamp(9_000)),
+    );
     let jobs = Jobs::new(
         s.store.clone(),
         after_restart,
@@ -412,6 +423,7 @@ async fn a_running_job_whose_session_is_only_in_the_store_is_caught_up() {
             ),
             daemon::recipes::RecipeCatalog::load(None).0,
             "/nowhere.sock".into(),
+            notifications,
         ),
         LinkAudit::new(&s.dir, "job-audit.jsonl"),
     );

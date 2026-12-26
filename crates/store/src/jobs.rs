@@ -2,12 +2,30 @@
 
 use crate::{to_sql_id, Store, StoreError};
 use protocol::{
-    Job, JobId, JobList, JobProgress, JobState, MachineUse, MachineUseSettings, SessionId,
+    Job, JobId, JobList, JobMessages, JobProgress, JobState, MachineUse, MachineUseSettings,
+    SessionId, Timestamp,
 };
 use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
 
 /// Approved lists kept; older ones are deleted.
 const KEPT_JOB_LISTS: i64 = 100;
+
+/// What this Machine has written to the owner about its Jobs, so that nothing
+/// is said twice.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct JobsSaid {
+    /// The evening that was dealt with.
+    pub evening: Option<Timestamp>,
+    /// The morning that was dealt with.
+    pub morning: Option<Timestamp>,
+    /// Jobs that ended up to here were in a summary.
+    pub reported_to: Option<Timestamp>,
+    /// Open questions that were sent: the Job (0 for the owner's model) and
+    /// the question.
+    pub asked: Vec<(u64, u64)>,
+}
 
 impl Store {
     /// Add a Job at the end of the list; `job.id` is ignored and the stored one returned.
@@ -237,6 +255,59 @@ impl Store {
             [json],
         )?;
         Ok(())
+    }
+
+    /// When to write to the owner, and what was said. What this build cannot
+    /// read counts as the usual times and nothing said.
+    pub fn job_messages(&self) -> Result<(JobMessages, JobsSaid), StoreError> {
+        let row: Option<(String, String)> = self
+            .lock()?
+            .query_row(
+                "SELECT settings, said FROM job_messages WHERE id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let (settings, said) = row.unwrap_or_default();
+        Ok((
+            serde_json::from_str(&settings).unwrap_or_default(),
+            serde_json::from_str(&said).unwrap_or_default(),
+        ))
+    }
+
+    /// Keep when to write to the owner.
+    pub fn set_job_messages(&self, settings: &JobMessages) -> Result<(), StoreError> {
+        self.lock()?.execute(
+            "INSERT INTO job_messages(id, settings, said) VALUES (1, ?1, '{}')
+             ON CONFLICT(id) DO UPDATE SET settings = excluded.settings",
+            [serde_json::to_string(settings)?],
+        )?;
+        Ok(())
+    }
+
+    /// Keep what was said.
+    pub fn set_jobs_said(&self, said: &JobsSaid) -> Result<(), StoreError> {
+        let usual = serde_json::to_string(&JobMessages::default())?;
+        self.lock()?.execute(
+            "INSERT INTO job_messages(id, settings, said) VALUES (1, ?1, ?2)
+             ON CONFLICT(id) DO UPDATE SET said = excluded.said",
+            [usual, serde_json::to_string(said)?],
+        )?;
+        Ok(())
+    }
+
+    /// The Job a Session is a run of, if an approved list started it.
+    pub fn listed_job_of(&self, session: SessionId) -> Result<Option<Job>, StoreError> {
+        let json: Option<String> = self
+            .lock()?
+            .query_row(
+                "SELECT json FROM jobs WHERE json_extract(json, '$.session_id') = ?1
+                 AND json_extract(json, '$.list_id') IS NOT NULL",
+                [to_sql_id(session.0)?],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(json.and_then(|json| serde_json::from_str(&json).ok()))
     }
 
     /// The last count a Session's output showed, such as step 1200.

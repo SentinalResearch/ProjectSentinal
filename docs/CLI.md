@@ -333,7 +333,7 @@ sentinal watch --detach [-t TITLE] -- COMMAND [ARG...]
 sentinal agent-guide
 
 sentinal job [ls] [--all]
-sentinal job add [-n NAME] [--cwd DIR] [--gpu GB] [--needs PATH]... [--after JOB]... [--proof PATH] [--retries N] [--time-limit TIME] [--resume COMMAND [--checkpoints DIR] [--stop-with-term]] -- COMMAND [ARG...]
+sentinal job add [-n NAME] [--cwd DIR] [--gpu GB] [--needs PATH]... [--after JOB]... [--proof PATH] [--retries N] [--time-limit TIME] [--ask-first] [--resume COMMAND [--checkpoints DIR] [--stop-with-term]] -- COMMAND [ARG...]
 sentinal job status|wait|start|accept|cancel|rm JOB
 sentinal job move JOB (--before JOB | --last)
 sentinal job check
@@ -344,6 +344,7 @@ sentinal job pause JOB [--now | --freeze]
 sentinal job resume JOB
 sentinal job answer (JOB | model) (wait | stop-now | freeze | end | keep-running)
 sentinal job take|give-back
+sentinal job messages [--evening TIME|off] [--morning TIME|off] [--remind TIME|off]
 
 sentinal hook zsh|bash|fish
 sentinal hook install [zsh|bash|fish] [--rc PATH]
@@ -553,6 +554,9 @@ $ sentinal job wait 4 && echo finished
 - `--time-limit 12h` (`90m`, `2d`; 1 minute to 30 days) stops a Job at that
   time: first as Ctrl-C does, after 30 seconds with TERM, and 10 seconds later
   with KILL. It is then `Failed`, and is not tried again.
+- `--ask-first` asks you at the time limit, and before the Job is paused for
+  you, instead of doing it. Without an answer it runs on. How it ended is told
+  at once, also at night. It cannot be used with `--retries`.
 - With several NVIDIA GPUs, a Job with `--gpu` sees only the one with the most
   free memory: `CUDA_VISIBLE_DEVICES` is set for it. To use more than one,
   write `CUDA_VISIBLE_DEVICES=0,1` at the start of the command yourself.
@@ -572,6 +576,11 @@ $ sentinal job wait 4 && echo finished
 - `take` ("I'm using this") makes the queue start nothing, pauses the Job on the
   GPU, and starts your model from the Recipe you chose on the Jobs page.
   `give-back` ("I'm done") ends the model and lets the Job and the queue go on.
+- `messages` shows when this Machine writes to your phone or browser, and
+  changes it: `--evening 21:00` if Jobs wait and no list is approved,
+  `--morning 8:00` what an approved list did, `--remind 2h` if you forgot
+  `give-back`. `off` turns one off. Questions are always sent. A message has
+  counts and Job names, never a command or a path.
 - `wait` returns when the Job is over, and outlives a restart of Sentinal.
 - `accept` takes a held Job as it is now, e.g. after its code changed.
 - `--machine NAME` uses another Machine's list through the control, after

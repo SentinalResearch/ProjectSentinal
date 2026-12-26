@@ -287,6 +287,7 @@ fn every_client_request_has_a_fixture() {
         "GIVE_BACK_MACHINE",
         "ANSWER_MACHINE_USE",
         "SET_MACHINE_USE",
+        "SET_JOB_MESSAGES",
     ];
     let requests = load("client_requests.json");
     let present: Vec<&str> = requests

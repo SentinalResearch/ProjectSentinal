@@ -56,6 +56,10 @@ pub struct NewJob {
     /// Stop it with TERM and not with Ctrl-C (INT) when it is paused.
     #[arg(long, requires = "resume")]
     pub stop_with_term: bool,
+    /// Ask before it is stopped at its limit or paused for you, and say at
+    /// once how it ended, also at night.
+    #[arg(long, conflicts_with = "retries")]
+    pub ask_first: bool,
     /// The command. One quoted argument may be a whole shell line:
     /// `-- 'python eval.py | tee eval.log'`.
     #[arg(last = true, required = true, num_args = 1.., value_name = "COMMAND")]
@@ -140,6 +144,9 @@ pub enum JobAction {
     Take,
     /// "I'm done": your model ends, the paused Job and the queue go on.
     GiveBack,
+    /// See or change when this Machine writes to your phone or browser about
+    /// its Jobs.
+    Messages(crate::job_messages::MessageTimes),
     /// Take a held Job as it is now, e.g. after its code changed. Starts nothing.
     Accept {
         /// Job ID.
@@ -254,9 +261,10 @@ pub enum Switch {
 impl JobAction {
     /// Whether it changes the list, which only the owner may do.
     pub const fn changes(&self) -> bool {
-        !matches!(
-            self,
-            JobAction::List { .. } | JobAction::Status { .. } | JobAction::Wait { .. }
-        )
+        match self {
+            JobAction::List { .. } | JobAction::Status { .. } | JobAction::Wait { .. } => false,
+            JobAction::Messages(times) => times.any(),
+            _ => true,
+        }
     }
 }

@@ -13,11 +13,11 @@ export type NotificationIntent = {
    */
   intent_id: string;
   /**
-   * Worker-local stored Event identifier.
+   * Worker-local stored Event identifier; 0 about Jobs.
    */
   event_id: EventId;
   /**
-   * Worker-local Session identifier.
+   * Worker-local Session identifier; 0 about Jobs.
    */
   session_id: SessionId;
   /**
@@ -25,7 +25,7 @@ export type NotificationIntent = {
    */
   occurred_at: Timestamp;
   /**
-   * Optional bounded Session label; never a Command fallback.
+   * Optional bounded label of the Session or the Job; never a Command fallback.
    */
   session_label: string | null;
   /**

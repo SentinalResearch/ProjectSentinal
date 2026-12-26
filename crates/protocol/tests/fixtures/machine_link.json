@@ -119,7 +119,8 @@
     "status": "ACTIVE",
     "display_name": "RTX PC",
     "next_heartbeat_ms": 30000,
-    "refresh_due": false
+    "refresh_due": false,
+    "job_messages": true
   },
   "refresh_request": {
     "machine_id": "01J9Z3K8V6Q2T7M4X5C0RNB8DA",

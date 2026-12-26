@@ -1,7 +1,7 @@
 # Job queue, steps J3 to J5: run the list, step aside, one board
 
 Status: **approved by the owner 2026-12-26**, with all seven recommended
-decisions (at the end). **J3.1, J3.2 and J4 are built;** J3.3 and J5 are not. This fills in the steps that
+decisions (at the end). **J3 and J4 are built;** J5 is not. This fills in the steps that
 `docs/JOB_QUEUE_DESIGN.md` (approved 2026-12-24) only outlines. Its principles and its six decisions stay as they are. Where the
 code asked for a different way than that document says, this one says so.
 
@@ -155,6 +155,30 @@ you should see what you are starting.
 A message carries counts and Job names, never a command or a path. It needs a
 new kind of notification without a Session. A worker sends it only to a
 control that says it understands it, because an older one refuses the message.
+
+**As built (J3.3, 2026-12-26):**
+
+- A question is sent when it has been open for 30 seconds, not at once. The
+  owner who sits in front of the page has answered by then.
+- The evening message is sent within 30 minutes of its time or not at all. The
+  summary is sent up to 4 hours late, because the Machine may have slept. Both
+  come once, also after a restart.
+- The summary covers what has ended since the last one, so a list over two days
+  gives two. It counts what is done, failed, still running and not finished,
+  and names at most three Jobs that wait for the owner. A Job started by hand
+  is not in it.
+- "Command failed" and "Command finished" are kept back only while the summary
+  is on and can be sent. A question on the screen and a stalled Job are still
+  told at once.
+- A name made from the command, which is what a Job without a name gets, or
+  with a `/` in it is sent as "Job 7".
+- `ask_first` asks at the time limit instead of stopping, always asks before it
+  makes room for the owner, and tells at once how the Job ended. **Let it run
+  on** lifts the limit for that run. Such a Job cannot have retries.
+- The times are on the Jobs page and in `sentinal job messages`, for each
+  Machine on its own clock. Questions have no switch.
+- With ntfy the message goes there. In the iPhone app a tap opens the app,
+  which has no Jobs screen yet.
 
 ## Questions
 
@@ -349,8 +373,7 @@ As built (2026-12-26):
 - The model may be left out, and its GPU memory too. Without its size, a Job
   that cannot resume is never offered to be frozen, because nobody knows
   whether both fit.
-- The 2-hour reminder is on the page only. A push message has no Event and no
-  Session to name; J3.3 adds that kind.
+- The reminder after 2 hours is a message too since J3.3.
 - The Recipe and its values are chosen on the web, not in `sentinal job`.
 - The native iOS app has no Jobs screen yet; "the phone" is the web page.
 

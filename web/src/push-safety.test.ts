@@ -45,6 +45,14 @@ describe("service-worker Push safety", () => {
     ]) expect(safe(route, origin)).toBeNull();
   });
 
+  it("also accepts exactly the Jobs page for messages about Jobs", () => {
+    const safe = scope.SentinalPushSafety.safeNotificationRoute;
+    expect(safe("/app/jobs", origin)).toBe("/app/jobs");
+    for (const route of ["/app/jobs/", "/app/jobs?x=1", "/app/jobs#x", "/app/jobsx", "https://evil.example/app/jobs"]) {
+      expect(safe(route, origin)).toBeNull();
+    }
+  });
+
   it("accepts the closed safe payload and rejects controls or oversize data", () => {
     const safe = scope.SentinalPushSafety.safePushPayload;
     const payload = {
