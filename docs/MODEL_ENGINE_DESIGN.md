@@ -2,9 +2,8 @@
 
 Status: **all five decisions approved by the owner on 2026-12-26.** E0, E1
 and E2 are built and measured (see "Built"). The first
-half of E3 is too: the package and the installer carry the engine. Its second half,
-the model download, is built and waits for the owner to publish the model. Not
-built: E4 and E5.
+half of E3 is too: the package and the installer carry the engine. So is its
+second half, the model download. Not built: E4 and E5.
 
 ## Goal
 
@@ -183,6 +182,9 @@ a release without an engine removes it.
   public repository, goes on after an interruption, and accepts only the file in
   `packaging/model/SHA256SUMS`, which is compiled into the signed `sentinal`.
   The owner signs the same list and publishes with `just ship-model FILE`.
+- **Tried as a new user** (2026-12-26, after publishing): the 2.16.0 package in
+  empty folders on a Mac, the download cut off at 150 MB and continued, then a
+  failure no rule knows: the right line.
 
 ## With the control on a small cloud VM
 
