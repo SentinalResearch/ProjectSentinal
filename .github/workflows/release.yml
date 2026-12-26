@@ -63,6 +63,11 @@ jobs:
       - name: Fetch the terminal engine
         run: scripts/fetch-terminal-engine.sh "${{ matrix.target }}" "$RUNNER_TEMP/terminal-engine" >> "$GITHUB_ENV"
 
+      # The program that runs the local model: llama.cpp from a pinned,
+      # checked source.
+      - name: Build the model engine
+        run: scripts/build-model-engine.sh "$RUNNER_TEMP/model-engine" "$RUNNER_TEMP/engine"
+
       - name: Build the production PWA
         working-directory: web
         run: |
@@ -74,7 +79,8 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           scripts/build-worker-release.sh --version "$version" \
-            --target "${{ matrix.target }}" --output "$PWD/dist"
+            --target "${{ matrix.target }}" --output "$PWD/dist" \
+            --engine-dir "$RUNNER_TEMP/engine"
 
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:

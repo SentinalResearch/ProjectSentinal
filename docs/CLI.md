@@ -630,8 +630,7 @@ sentinal think status
 sentinal think off
 ```
 
-It uses `sentinal-engine` when that lies beside `sentinal`
-(`scripts/build-model-engine.sh` builds it; it is not in a release yet).
+It uses `sentinal-engine`, which is installed beside `sentinal`.
 Otherwise it needs `llama-server` from llama.cpp, found on `PATH` or named with
 `--server FILE`. Sentinal downloads neither that nor the model, and accepts only
 model files it was tested with. The model loads for the first such failure,

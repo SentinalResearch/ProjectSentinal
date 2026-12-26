@@ -88,6 +88,10 @@ sentinal_validate_source_binary() {
   fi
 }
 
+# The programs that run the local model (scripts/build-model-engine.sh). A
+# release may have none, or only the first.
+readonly SENTINAL_ENGINE_PROGRAMS="sentinal-engine sentinal-engine-avx512"
+
 # Copy a program into place atomically. When $sentinal_sign_program names a
 # function, it signs the copy (path, program name) first; failing to sign
 # keeps the copy as it came.

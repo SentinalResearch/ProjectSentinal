@@ -98,6 +98,25 @@ if grep -Fq '__SENTINAL_RELEASE_ID__' <<<"$service_worker"; then
   fail 'service worker retained its release marker'
 fi
 
+
+# The model engine goes in when it was built, with llama.cpp's licence.
+if grep -q 'sentinal-engine' <<<"$entries"; then fail 'an engine appeared from nowhere'; fi
+engine_dir="$test_root/engine"
+mkdir -p "$engine_dir"
+printf 'engine\n' >"$engine_dir/sentinal-engine"
+chmod 755 "$engine_dir/sentinal-engine"
+if "$builder" --version 0.0.1 --target aarch64-apple-darwin --bin-dir "$fake_bins" \
+  --engine-dir "$engine_dir" --output "$test_root/unlicensed" 2>"$test_root/error"; then
+  fail 'an engine without its licence was packaged'
+fi
+grep -Fq 'LICENSE-llama.cpp' "$test_root/error" || fail 'the missing licence was not named'
+printf 'MIT\n' >"$engine_dir/LICENSE-llama.cpp"
+"$builder" --version 0.0.1 --target aarch64-apple-darwin --bin-dir "$fake_bins" \
+  --engine-dir "$engine_dir" --output "$test_root/with engine" >/dev/null
+listing="$(tar -tvzf "$test_root/with engine/$artifact_name")"
+grep -Eq '^-rwxr-xr-x.* sentinal-worker/bin/sentinal-engine$' <<<"$listing" || fail 'the engine is missing or not executable'
+grep -q 'sentinal-worker/LICENSE-llama.cpp$' <<<"$listing" || fail 'the licence of llama.cpp is missing'
+
 if "$builder" --version 0.0.1 --target riscv64-unknown-linux-musl \
   --bin-dir "$fake_bins" --output "$test_root/unsupported" 2>"$test_root/error"; then
   fail 'unsupported target was accepted'

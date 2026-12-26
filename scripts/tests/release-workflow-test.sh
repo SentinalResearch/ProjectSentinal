@@ -47,6 +47,8 @@ done
 require_text 'actions/attest-build-provenance@'
 require_text 'SHA256SUMS'
 require_text 'scripts/build-worker-release.sh'
+require_text 'scripts/build-model-engine.sh'
+require_text '--engine-dir "$RUNNER_TEMP/engine"'
 require_text '--frozen-lockfile'
 require_text 'cargo fetch --locked'
 

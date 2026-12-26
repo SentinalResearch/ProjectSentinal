@@ -13,6 +13,7 @@ Usage: scripts/build-worker-release.sh --version VERSION --target TARGET --outpu
 Options:
   --source-dir DIR         workspace to build/package (default: repository root)
   --bin-dir DIR            use prebuilt sentinal + sentinald binaries (tests/releases)
+  --engine-dir DIR         include the model engine that scripts/build-model-engine.sh put there
   --source-date-epoch SEC  build timestamp metadata (default: SOURCE_DATE_EPOCH or git time)
 EOF
 }
@@ -22,6 +23,7 @@ target=""
 output=""
 source_dir="$REPO_ROOT"
 bin_dir=""
+engine_dir=""
 source_date_epoch="${SOURCE_DATE_EPOCH:-}"
 
 while [[ $# -gt 0 ]]; do
@@ -31,6 +33,7 @@ while [[ $# -gt 0 ]]; do
     --output) output="${2:-}"; shift 2 ;;
     --source-dir) source_dir="${2:-}"; shift 2 ;;
     --bin-dir) bin_dir="${2:-}"; shift 2 ;;
+    --engine-dir) engine_dir="${2:-}"; shift 2 ;;
     --source-date-epoch) source_date_epoch="${2:-}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) sentinal_package_die "unknown build argument '$1'" ;;
@@ -66,6 +69,11 @@ else
 fi
 sentinal_validate_source_binary "$bin_dir/sentinal"
 sentinal_validate_source_binary "$bin_dir/sentinald"
+if [[ -n "$engine_dir" ]]; then
+  sentinal_package_require_absolute engine "$engine_dir"
+  sentinal_validate_source_binary "$engine_dir/sentinal-engine"
+  [[ -f "$engine_dir/LICENSE-llama.cpp" ]] || sentinal_package_die "missing '$engine_dir/LICENSE-llama.cpp'"
+fi
 
 for required in LICENSE scripts/install-worker.sh scripts/lib/install-common.sh scripts/lib/launch-common.sh scripts/lib/shell-path.sh scripts/lib/macos-signing.sh \
   scripts/receive-release.sh scripts/publish-worker-release.sh scripts/apply-release.sh \
@@ -93,6 +101,14 @@ mkdir -p "$root/bin" "$root/scripts/lib" "$root/packaging/systemd" "$root/packag
 cp "$bin_dir/sentinal" "$root/bin/sentinal"
 cp "$bin_dir/sentinald" "$root/bin/sentinald"
 chmod 755 "$root/bin/sentinal" "$root/bin/sentinald"
+if [[ -n "$engine_dir" ]]; then
+  for engine in $SENTINAL_ENGINE_PROGRAMS; do
+    [[ -f "$engine_dir/$engine" ]] || continue
+    sentinal_validate_source_binary "$engine_dir/$engine"
+    cp "$engine_dir/$engine" "$root/bin/$engine"
+  done
+  cp "$engine_dir/LICENSE-llama.cpp" "$root/LICENSE-llama.cpp"
+fi
 cp -R "$source_dir/shell" "$root/shell"
 # Release tools, laid out like the repository so their default paths resolve.
 mkdir -p "$root/tools/scripts/lib" "$root/tools/packaging/release-keys"
@@ -137,6 +153,7 @@ EOF
 # without duplicate hardlink entries when directories are listed explicitly.
 find "$root" -type d -exec chmod 755 {} +
 find "$root" -type f -exec chmod 644 {} +
+find "$root/bin" -type f -exec chmod 755 {} +
 chmod 755 "$root/bin/sentinal" "$root/bin/sentinald" "$root/scripts/install-worker.sh" \
   "$root/tools/scripts/receive-release.sh" "$root/tools/scripts/publish-worker-release.sh" \
   "$root/tools/scripts/apply-release.sh"

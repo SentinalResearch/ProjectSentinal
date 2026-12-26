@@ -1,8 +1,9 @@
 # A model engine inside Sentinal
 
 Status: **all five decisions approved by the owner on 2026-12-26.** E0, E1
-and E2 are built and measured (see "Built"). E3 to E5 are not; in particular the
-engine is not in a release yet.
+and E2 are built and measured (see "Built"). The first
+half of E3 is too: the package and the installer carry the engine. Not built: the
+signed model download, E4 and E5.
 
 ## Goal
 
@@ -159,6 +160,11 @@ each is then one static file that runs on any distribution:
 - **Not tried:** Linux on ARM. The script has a build for it, never run.
 - The static file holds parts of the GNU C library (LGPL). Our source and build
   script are public, which should be enough; to be checked in E3.
+
+**E3, first half: the package.** The release workflow builds the engine on each
+platform, `scripts/build-worker-release.sh --engine-dir` packs it with
+llama.cpp's licence, and the installer puts it beside `sentinal`. Going back to
+a release without an engine removes it. The model file is still copied by hand.
 
 ## With the control on a small cloud VM
 

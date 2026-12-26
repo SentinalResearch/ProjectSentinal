@@ -37,6 +37,13 @@ make_release() {
   printf '#!/usr/bin/env bash\necho sentinal-%s\n' "$version" >"$root/bin/sentinal"
   printf '#!/usr/bin/env bash\necho sentinald-%s\n' "$version" >"$root/bin/sentinald"
   chmod 755 "$root/bin/sentinal" "$root/bin/sentinald"
+  # v1 is from before the model engine; v2 has one program, v3 two.
+  rm -f "$root/bin/sentinal-engine" "$root/bin/sentinal-engine-avx512"
+  case "$version" in
+    v2) printf 'engine %s\n' "$version" >"$root/bin/sentinal-engine" ;;
+    v3) printf 'engine %s\n' "$version" | tee "$root/bin/sentinal-engine" >"$root/bin/sentinal-engine-avx512" ;;
+  esac
+  [[ ! -f "$root/bin/sentinal-engine" ]] || chmod 755 "$root"/bin/sentinal-engine*
   printf 'zsh hook %s\n' "$version" >"$root/shell/external/sentinal.zsh"
   printf 'bash hook %s\n' "$version" >"$root/shell/external/sentinal.bash"
   printf 'fish hook %s\n' "$version" >"$root/shell/external/sentinal.fish"
@@ -145,6 +152,8 @@ printf '# retained operator setting\n' >>"$config/daemon.toml"
 make_release "$release" v2
 reinstall_output="$(install_worker macos "$release" "$prefix" "$config" "$data" "$service_log")"
 assert_contains "$reinstall_output" 'Preserved existing daemon config'
+[[ -x "$prefix/bin/sentinal-engine" ]] || fail 'the model engine was not installed executable'
+assert_absent "$prefix/bin/sentinal-engine-avx512"
 assert_file_contains "$prefix/bin/sentinal" 'sentinal-v2'
 assert_file_contains "$prefix/share/sentinal/web/index.html" 'web v2'
 assert_file_contains "$config/daemon.toml" '# retained operator setting'
@@ -184,6 +193,7 @@ SENTINAL_INSTALL_PLATFORM=macos SENTINAL_SERVICE_TEST_LOG="$service_log" \
   "$installer" install --release-dir "$rollback_release" --prefix "$prefix" \
     --config-dir "$config" --data-dir "$data" --bind 100.90.80.70 \
     --rollback 0.0.1 >/dev/null
+assert_absent "$prefix/bin/sentinal-engine"
 assert_file_contains "$prefix/bin/sentinal" 'sentinal-v1'
 assert_file_contains "$prefix/share/sentinal/web/index.html" 'web v1'
 assert_file_contains "$prefix/share/sentinal/release.json" '"version": "0.0.1"'
@@ -199,6 +209,8 @@ if output="$(
   fail 'service failure unexpectedly completed installation'
 fi
 assert_contains "$output" 'service failed to start; restored 0.0.1'
+assert_absent "$prefix/bin/sentinal-engine"
+assert_absent "$prefix/bin/sentinal-engine-avx512"
 assert_file_contains "$prefix/bin/sentinal" 'sentinal-v1'
 assert_file_contains "$prefix/share/sentinal/release.json" '"version": "0.0.1"'
 assert_file_contains "$prefix/share/sentinal/web/index.html" 'web v1'
@@ -209,6 +221,7 @@ linux_data="$test_root/linux data"
 linux_log="$test_root/linux-service.log"
 install_worker linux "$release" "$linux_prefix" "$linux_config" "$linux_data" "$linux_log" >/dev/null
 linux_service="$linux_prefix/service/sentinald.service"
+assert_file_contains "$linux_prefix/bin/sentinal-engine-avx512" 'engine v3'
 assert_file_contains "$linux_service" "ExecStart=\"$linux_prefix/bin/sentinald\""
 assert_file_contains "$linux_service" "Environment=\"TA_CONFIG=$linux_config/daemon.toml\""
 assert_file_contains "$linux_log" 'systemctl --user daemon-reload'
@@ -314,6 +327,7 @@ assert_contains "$output" "data deletion confirmation must exactly equal '$data'
 [[ -x "$prefix/bin/sentinald" ]] || fail 'refused uninstall changed program files'
 [[ -f "$data/sentinal.db" ]] || fail 'refused uninstall changed retained data'
 
+printf 'engine\n' >"$prefix/bin/sentinal-engine"
 uninstall_output="$(
   SENTINAL_INSTALL_PLATFORM=macos SENTINAL_SERVICE_TEST_LOG="$service_log" \
     "$installer" uninstall \
@@ -325,6 +339,7 @@ assert_contains "$uninstall_output" "Preserved config: $config"
 assert_contains "$uninstall_output" "Preserved data: $data"
 assert_absent "$prefix/bin/sentinal"
 assert_absent "$prefix/bin/sentinald"
+assert_absent "$prefix/bin/sentinal-engine"
 assert_absent "$prefix/share/sentinal"
 assert_absent "$mac_service"
 [[ -f "$config/token" ]] || fail 'uninstall removed retained token'

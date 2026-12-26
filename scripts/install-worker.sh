@@ -134,7 +134,7 @@ if [[ "$command_name" == uninstall ]]; then
     [[ "$confirmed_data" == "$expected_data" ]] || sentinal_install_die "data deletion confirmation must exactly equal '$data_dir'"
   fi
   if [[ "$dry_run" == true ]]; then
-    echo "DRY RUN — would remove $bin_dir/sentinal, $bin_dir/sentinald, and $share_dir"
+    echo "DRY RUN — would remove $bin_dir/sentinal, $bin_dir/sentinald, $bin_dir/sentinal-engine*, and $share_dir"
     [[ "$install_service" == false ]] || echo "DRY RUN — would disable and remove service: $service_file"
     [[ -z "$delete_data_confirmation" ]] || echo "DRY RUN — would delete data: $data_dir"
     exit 0
@@ -145,6 +145,7 @@ if [[ "$command_name" == uninstall ]]; then
   fi
   [[ "$install_service" == false ]] || sentinal_disable_service "$platform"
   rm -f -- "$bin_dir/sentinal" "$bin_dir/sentinald"
+  for engine in $SENTINAL_ENGINE_PROGRAMS; do rm -f -- "$bin_dir/$engine"; done
   [[ "$modify_path" == false ]] || sentinal_remove_path_from_profiles "$profile_home"
   if [[ -d "$share_dir" ]]; then
     sentinal_require_safe_path share "$share_dir"
@@ -251,6 +252,9 @@ if [[ "$dry_run" == true ]]; then
   [[ -z "$build_command" ]] || echo "cd $(printf '%q' "$source_dir") && $build_command"
   echo "Would install: $bin_dir/sentinal"
   echo "Would install: $bin_dir/sentinald"
+  for engine in $SENTINAL_ENGINE_PROGRAMS; do
+    [[ ! -f "$source_bin_dir/$engine" ]] || echo "Would install: $bin_dir/$engine"
+  done
   [[ "$modify_path" == false ]] || echo "Would add $bin_dir to PATH in: $(sentinal_path_profiles "$profile_home" "${SHELL:-}" "$platform" | paste -sd ' ' -)"
   echo "Would install shell assets: $share_dir/shell"
   echo "Would install production PWA: $share_dir/web"
@@ -274,6 +278,9 @@ if [[ -n "$build_command" ]]; then
 fi
 sentinal_validate_source_binary "$source_bin_dir/sentinal"
 sentinal_validate_source_binary "$source_bin_dir/sentinald"
+for engine in $SENTINAL_ENGINE_PROGRAMS; do
+  [[ ! -e "$source_bin_dir/$engine" ]] || sentinal_validate_source_binary "$source_bin_dir/$engine"
+done
 
 mkdir -p "$bin_dir" "$share_dir" "$config_dir" "$data_dir"
 chmod 700 "$config_dir" "$data_dir"
@@ -287,6 +294,9 @@ transaction_cleanup() { rm -rf -- "$transaction"; }
 trap transaction_cleanup EXIT HUP INT TERM
 [[ ! -f "$bin_dir/sentinal" ]] || cp -p "$bin_dir/sentinal" "$transaction/sentinal"
 [[ ! -f "$bin_dir/sentinald" ]] || cp -p "$bin_dir/sentinald" "$transaction/sentinald"
+for engine in $SENTINAL_ENGINE_PROGRAMS; do
+  [[ ! -f "$bin_dir/$engine" ]] || cp -p "$bin_dir/$engine" "$transaction/$engine"
+done
 [[ ! -d "$share_dir/shell" ]] || cp -R "$share_dir/shell" "$transaction/shell"
 [[ ! -d "$share_dir/tools" ]] || cp -R "$share_dir/tools" "$transaction/tools"
 [[ ! -f "$release_state" ]] || cp -p "$release_state" "$transaction/release.json"
@@ -294,6 +304,18 @@ trap transaction_cleanup EXIT HUP INT TERM
 
 sentinal_atomic_install "$source_bin_dir/sentinal" "$bin_dir/sentinal"
 sentinal_atomic_install "$source_bin_dir/sentinald" "$bin_dir/sentinald"
+# Installs the engines found in DIR; one this release does not have goes away.
+install_engines() {
+  local from="$1" engine
+  for engine in $SENTINAL_ENGINE_PROGRAMS; do
+    if [[ -f "$from/$engine" ]]; then
+      sentinal_atomic_install "$from/$engine" "$bin_dir/$engine"
+    else
+      rm -f -- "$bin_dir/$engine"
+    fi
+  done
+}
+install_engines "$source_bin_dir"
 
 shell_destination="$share_dir/shell"
 shell_temporary="$share_dir/shell.tmp.$$"
@@ -369,6 +391,7 @@ if [[ "$install_service" == true ]]; then
   if ! sentinal_enable_service "$platform" "$service_file"; then
     if [[ -f "$transaction/sentinal" ]]; then sentinal_atomic_install "$transaction/sentinal" "$bin_dir/sentinal"; else rm -f -- "$bin_dir/sentinal"; fi
     if [[ -f "$transaction/sentinald" ]]; then sentinal_atomic_install "$transaction/sentinald" "$bin_dir/sentinald"; else rm -f -- "$bin_dir/sentinald"; fi
+    install_engines "$transaction"
     rm -rf -- "$shell_destination"
     [[ ! -d "$transaction/shell" ]] || mv "$transaction/shell" "$shell_destination"
     rm -rf -- "$tools_destination"
