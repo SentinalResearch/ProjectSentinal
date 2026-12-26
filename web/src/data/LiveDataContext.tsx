@@ -18,7 +18,12 @@ export interface LiveDataValue {
   hidden: Session[];
   /** True until the first getMachines()/getSessions() round-trip resolves. */
   loading: boolean;
+  /** The control is out of reach: since when what is shown is old. Null while live. */
+  lostSince?: number | null;
 }
+
+/** A restart is back within a few seconds; only a longer loss is worth a word. */
+export const CONNECTION_GRACE_MS = 3_000;
 
 const LiveDataContext = createContext<LiveDataValue | null>(null);
 
@@ -33,9 +38,11 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
   const [machines, setMachines] = useState<Machine[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
+  const [lostSince, setLostSince] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    let grace: ReturnType<typeof setTimeout> | undefined;
 
     Promise.all([dataAdapter.getMachines(), dataAdapter.getSessions()]).then(([m, s]) => {
       if (cancelled) return;
@@ -46,6 +53,12 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
     });
 
     const unsubscribe = dataAdapter.subscribe((event: LiveEvent) => {
+      if (event.type === "CONNECTION") {
+        clearTimeout(grace);
+        if (event.live) setLostSince(null);
+        else grace = setTimeout(() => setLostSince(event.heardAt), CONNECTION_GRACE_MS);
+        return;
+      }
       setLoading(false);
       if (event.type === "DATA_RESET") {
         setMachines(event.machines);
@@ -106,6 +119,7 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
 
     return () => {
       cancelled = true;
+      clearTimeout(grace);
       unsubscribe();
     };
   }, []);
@@ -116,8 +130,8 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
   const terminals = useMemo(() => latest.filter((session) => !session.dismissed), [latest]);
   const hidden = useMemo(() => latest.filter((session) => session.dismissed), [latest]);
   const value = useMemo<LiveDataValue>(
-    () => ({ machines, sessions: shown, terminals, hidden, loading }),
-    [machines, shown, terminals, hidden, loading],
+    () => ({ machines, sessions: shown, terminals, hidden, loading, lostSince }),
+    [machines, shown, terminals, hidden, loading, lostSince],
   );
 
   return <LiveDataContext.Provider value={value}>{children}</LiveDataContext.Provider>;

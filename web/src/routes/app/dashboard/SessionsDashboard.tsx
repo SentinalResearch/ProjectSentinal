@@ -8,6 +8,7 @@ import { RunCards } from "../../../components/RunCards";
 import { dataAdapter } from "../../../data";
 import { useLiveData } from "../../../data/LiveDataContext";
 import type { Machine, MachineMetricSample, Session } from "../../../data/types";
+import { clockTime } from "../ConnectionLost";
 import { InterruptConfirm } from "../InterruptConfirm";
 import { MachinePanel } from "../MachinePanel";
 import { PhoneDone } from "../phone/PhoneDone";
@@ -31,7 +32,8 @@ export function SessionsDashboard({ phone = false }: { phone?: boolean }) {
   const navigate = useNavigate();
   const shell = useShell();
   const [params] = useSearchParams();
-  const { machines, terminals, hidden, loading } = useLiveData();
+  const { machines, terminals, hidden, loading, lostSince } = useLiveData();
+  const lost = lostSince != null;
   const [interrupting, setInterrupting] = useState<Session | null>(null);
   // 6.1: only Sessions running an AI coding agent. A Session counts as one when
   // its Command started an agent or its screen showed an agent's menu, not by
@@ -59,7 +61,9 @@ export function SessionsDashboard({ phone = false }: { phone?: boolean }) {
   const [heavy, light] = headline(parts.needs.length, parts.fine);
   return (
     <div className={`${styles.page} ${styles.enter}`} data-phone={phone || undefined}>
-      {scoped ? (
+      {lost ? (
+        <PageHeading heavy="Connection lost" light={`as of ${clockTime(lostSince)}`} />
+      ) : scoped ? (
         <PageHeading heavy={scoped.name} light={scoped.status === "ONLINE" ? heavy.toLowerCase() : STATUS_WORD[scoped.status].toLowerCase()} />
       ) : (
         <PageHeading heavy={heavy} light={light} />
@@ -70,18 +74,21 @@ export function SessionsDashboard({ phone = false }: { phone?: boolean }) {
         </Link>
       )}
 
-      {parts.needs.length > 0 && (
-        <NeedsYou
-          sessions={parts.needs}
-          machineName={machineName}
-          // Under the desktop shell its card asks; elsewhere the dialog does.
-          onInterrupt={(session) => (shell?.requestInterrupt ? shell.requestInterrupt(session) : setInterrupting(session))}
-        />
-      )}
+      {/* Old questions stay readable, but an answer given now would go nowhere. */}
+      <div className={styles.kept} data-lost={lost || undefined} inert={lost}>
+        {parts.needs.length > 0 && (
+          <NeedsYou
+            sessions={parts.needs}
+            machineName={machineName}
+            // Under the desktop shell its card asks; elsewhere the dialog does.
+            onInterrupt={(session) => (shell?.requestInterrupt ? shell.requestInterrupt(session) : setInterrupting(session))}
+          />
+        )}
+      </div>
       {needsOnly && parts.needs.length === 0 && <p className={styles.empty}>Nothing needs you right now.</p>}
 
       {!needsOnly && (
-        <>
+        <div className={styles.kept} data-lost={lost || undefined}>
           <LearnTip phone={phone} onTry={shell ? () => shell.openPrompt() : undefined} />
           <RunCards sessions={inScope} />
 
@@ -174,7 +181,7 @@ export function SessionsDashboard({ phone = false }: { phone?: boolean }) {
               Hidden ({hidden.length}) →
             </Link>
           )}
-        </>
+        </div>
       )}
 
       <InterruptConfirm

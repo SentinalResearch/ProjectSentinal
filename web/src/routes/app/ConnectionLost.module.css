@@ -1,0 +1,19 @@
+/* One line between the top bar and the page; the shells move the page down by its height. */
+.strip {
+  position: absolute;
+  top: var(--strip-top);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  margin: 0;
+  min-height: var(--strip-height);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  padding: 6px var(--strip-side);
+  box-sizing: border-box;
+  background: var(--text-1);
+  color: var(--bg-app);
+  font-size: 14px;
+}

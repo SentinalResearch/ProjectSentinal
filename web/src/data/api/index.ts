@@ -619,12 +619,16 @@ class DaemonTransport {
 
 /** A prompt that could not be fetched is asked for again after this long. */
 const PROMPT_RETRY_MS = 5_000;
+/** The live stream is silent while nothing changes, so after this long ask the control whether it is there. */
+const SILENCE_MS = 20_000;
+const SILENCE_CHECK_MS = 5_000;
+const PROBE_TIMEOUT_MS = 5_000;
 
 export function createApiAdapter(options: ApiAdapterOptions = {}): DataAdapter {
   const storage = options.storage ?? window.localStorage;
   const socketFactory = options.socketFactory ?? ((url: string) => new WebSocket(url));
   const fetcher = options.fetcher ?? window.fetch.bind(window);
-  const now = options.now ?? Date.now;
+  const now = options.now ?? (() => Date.now());
   const authBaseUrl = options.daemonHttpUrl ?? defaultDaemonHttpUrl();
   const controlSocketUrl = options.daemonUrl ?? defaultDaemonUrl();
   const listeners = new Set<(event: LiveEvent) => void>();
@@ -647,6 +651,46 @@ export function createApiAdapter(options: ApiAdapterOptions = {}): DataAdapter {
     for (const listener of listeners) listener(event);
   };
   controlTransport.subscribe(emit);
+
+  // Whether what the pages show is still being kept up to date.
+  let connectionLive = true;
+  let heardAt = now();
+  let probing = false;
+  const heard = (): void => {
+    heardAt = now();
+    if (connectionLive) return;
+    connectionLive = true;
+    emit({ type: "CONNECTION", live: true, heardAt });
+  };
+  const lost = (): void => {
+    if (!connectionLive) return;
+    connectionLive = false;
+    emit({ type: "CONNECTION", live: false, heardAt });
+  };
+  /** A network that goes away closes nothing: a silent stream is checked with one small request. */
+  const checkSilence = async (): Promise<void> => {
+    if (projection === null || projectionSocket === null || probing || !connectionLive) return;
+    if (document.visibilityState === "hidden" || now() - heardAt < SILENCE_MS) return;
+    probing = true;
+    const socket = projectionSocket;
+    try {
+      const response = await fetcher(`${authBaseUrl}/health`, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+      });
+      if (!response.ok) throw daemonError(`health answered ${response.status}`);
+      if (projectionSocket === socket) heard();
+    } catch {
+      if (projectionSocket === socket) {
+        projectionSocket = null;
+        socket.close();
+        lost();
+        reconnectProjection();
+      }
+    } finally {
+      probing = false;
+    }
+  };
 
   const newConnection = (id: string, machine: Machine, sessions: Session[]): MachineConnection => {
     const transport = id === controlMachineId
@@ -745,24 +789,45 @@ export function createApiAdapter(options: ApiAdapterOptions = {}): DataAdapter {
     return reload;
   };
 
+  const reconnectProjection = (): void => {
+    if (projection === null || projectionReconnect !== null) return;
+    projectionReconnect = setTimeout(() => {
+      projectionReconnect = null;
+      health.count("WS_RECONNECTS", controlMachineId, "SOCKET_DASHBOARD");
+      startProjectionStream();
+    }, 2_000);
+  };
+
+  /** The stream cannot go on from what is held: load all of it again, and keep trying. */
+  const reloadProjection = async (): Promise<void> => {
+    const loaded = await loadProjection().catch(() => false);
+    if (loaded || projectionSocket !== null) return;
+    lost();
+    reconnectProjection();
+  };
+
   const startProjectionStream = (): void => {
     if (projection === null || projectionSocket !== null) return;
     const socket = socketFactory(projectionUrl(projection.revision));
     projectionSocket = socket;
-    socket.onopen = () => markLoad("live");
+    socket.onopen = () => {
+      markLoad("live");
+      if (projectionSocket === socket) heard();
+    };
     socket.onmessage = (event: MessageEvent<string | ArrayBuffer | Blob>) => {
       if (typeof event.data !== "string" || projection === null) return;
+      if (projectionSocket === socket) heard();
       let message: ControlProjectionMessage;
       try {
         message = JSON.parse(event.data) as ControlProjectionMessage;
       } catch {
-        void loadProjection();
+        void reloadProjection();
         return;
       }
       const events = applyProjectionMessage(projection, message, now());
       if (events === null) {
         closeProjectionStream();
-        void loadProjection();
+        void reloadProjection();
         return;
       }
       if (message.type === "PROJECTION_DELTA" && message.machine_id) {
@@ -784,13 +849,8 @@ export function createApiAdapter(options: ApiAdapterOptions = {}): DataAdapter {
         window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
         return;
       }
-      if (projection !== null && projectionReconnect === null) {
-        projectionReconnect = setTimeout(() => {
-          projectionReconnect = null;
-          health.count("WS_RECONNECTS", controlMachineId, "SOCKET_DASHBOARD");
-          startProjectionStream();
-        }, 2_000);
-      }
+      lost();
+      reconnectProjection();
     };
     socket.onerror = () => undefined;
   };
@@ -959,9 +1019,11 @@ export function createApiAdapter(options: ApiAdapterOptions = {}): DataAdapter {
     try {
       if (!skipMachine) await queryMachine(connection);
       if (withSessions) await querySessions(connection);
+      if (connection.id === controlMachineId) heard();
       emit({ type: "MACHINE_UPDATED", machine: connection.machine });
       if (withSessions) for (const session of connection.sessions) emit({ type: "SESSION_UPDATED", session });
     } catch {
+      if (connection.id === controlMachineId && projection === null) lost();
       markFailure(connection);
     }
   };
@@ -1076,6 +1138,8 @@ export function createApiAdapter(options: ApiAdapterOptions = {}): DataAdapter {
     resetTransport: () => {
       closeProjectionStream();
       projection = null;
+      // A new sign-in starts with a new connection.
+      heard();
       for (const connection of connections.values()) connection.transport.reset();
       connections.clear();
       controlMachineId = null;
@@ -1409,10 +1473,12 @@ export function createApiAdapter(options: ApiAdapterOptions = {}): DataAdapter {
           pollTimer = setInterval(() => void refreshDue(), INTEGRITY_INTERVAL_MS);
         }
       }).catch(() => undefined);
+      const silence = setInterval(() => void checkSilence(), SILENCE_CHECK_MS);
       const onVisibility = () => {
         if (document.visibilityState !== "visible") return;
         if (projection !== null) {
           if (projectionSocket === null) startProjectionStream();
+          else void checkSilence();
           return;
         }
         const at = now();
@@ -1422,6 +1488,7 @@ export function createApiAdapter(options: ApiAdapterOptions = {}): DataAdapter {
       document.addEventListener("visibilitychange", onVisibility);
       return () => {
         listeners.delete(listener);
+        clearInterval(silence);
         document.removeEventListener("visibilitychange", onVisibility);
         if (listeners.size === 0 && pollTimer !== null) {
           clearInterval(pollTimer);

@@ -2,6 +2,8 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 
 import { noteSearchUsed } from "../../../components/LearnTip";
+import { useLiveData } from "../../../data/LiveDataContext";
+import { ConnectionLost } from "../ConnectionLost";
 import { PromptBar } from "../shell/PromptBar";
 import type { PromptSuggestion } from "../shell/promptGrammar";
 import { ShellContext, type ShellValue } from "../shell/ShellContext";
@@ -22,6 +24,7 @@ export function PhoneShell() {
   const [prompt, setPrompt] = useState<{ text: string } | null>(null);
   const [menu, setMenu] = useState(false);
   const { perform, dialogs } = usePromptActions();
+  const lost = useLiveData().lostSince != null;
   const pill = useRef<HTMLButtonElement>(null);
 
   const openPrompt = useCallback((prefill = "") => {
@@ -38,10 +41,11 @@ export function PhoneShell() {
   return (
     <ShellContext.Provider value={shell}>
       <IslandBackContext.Provider value={setBack}>
-        <div className={styles.shell}>
+        <div className={styles.shell} data-lost={lost || undefined}>
           <div inert={prompt || menu ? true : undefined}>
             <MobileIsland back={back} docked={onTerminal} />
           </div>
+          <ConnectionLost />
           <main className={styles.main} inert={prompt || menu ? true : undefined}>
             <Outlet />
           </main>

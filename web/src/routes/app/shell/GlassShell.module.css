@@ -12,3 +12,14 @@
   height: 100%;
   overflow: hidden;
 }
+
+/* The connection strip sits between the bar and the page. */
+.shell {
+  --strip-top: var(--bar-height);
+  --strip-height: 36px;
+  --strip-side: 32px;
+}
+.shell[data-lost] .main {
+  height: calc(100% - var(--strip-height));
+  margin-top: var(--strip-height);
+}

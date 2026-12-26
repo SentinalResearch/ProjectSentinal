@@ -18,6 +18,16 @@
   padding-bottom: calc(var(--safe-bottom) + 104px);
 }
 
+/* The connection strip sits between the top row and the page. */
+.shell {
+  --strip-top: calc(var(--safe-top) + 56px);
+  --strip-height: 52px;
+  --strip-side: 24px;
+}
+.shell[data-lost] .main {
+  padding-top: calc(var(--safe-top) + 64px + var(--strip-height));
+}
+
 .visuallyHidden {
   position: absolute;
   width: 1px;

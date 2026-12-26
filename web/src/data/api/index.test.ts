@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { decodeTerminalFrame } from "../../frame";
 import type { Job } from "../../protocol/Job";
@@ -111,6 +111,8 @@ class FakeAuthServer {
   readonly paths: string[] = [];
   registryMachines: RegistryMachine[] = [];
   projectionSnapshot: ControlProjectionSnapshot | null = null;
+  /** The control does not answer HTTP. */
+  down = false;
 
   constructor(password: string | null) {
     this.password = password;
@@ -119,6 +121,8 @@ class FakeAuthServer {
   fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input), "http://daemon.test");
     this.paths.push(url.pathname);
+    if (this.down) throw new TypeError("Failed to fetch");
+    if (url.pathname === "/api/v1/health") return json({ ok: true, version: 1 });
     const request = init ?? {};
     if (url.pathname === "/api/v1/auth/status") {
       return json({ setup_required: this.password === null });
@@ -231,6 +235,10 @@ class FakeSocket implements ApiSocket {
     queueMicrotask(() => {
       if (!server.browserAuthenticated || server.unavailableMachines.has(this.machineId)) {
         this.onerror?.(new Event("error"));
+        return;
+      }
+      if (server.down) {
+        this.drop();
         return;
       }
       this.readyState = WebSocket.OPEN;
@@ -408,6 +416,12 @@ class FakeSocket implements ApiSocket {
   expire() {
     this.readyState = WebSocket.CLOSED;
     this.onclose?.(new CloseEvent("close", { code: 4_001, reason: "browser session expired" }));
+  }
+
+  /** The connection breaks: the control stopped or the network went. */
+  drop() {
+    this.readyState = WebSocket.CLOSED;
+    this.onclose?.(new CloseEvent("close", { code: 1_006 }));
   }
 
   observe(payload: DaemonMessage) {
@@ -611,6 +625,59 @@ describe("apiAdapter authentication", () => {
     expect(new URL(sockets[0].url).pathname).toBe("/api/v1/control/live");
     expect(new URL(sockets[0].url).searchParams.get("after")).toBe("8");
     expect(sockets.flatMap((socket) => socket.requests)).toEqual([]);
+  });
+
+  describe("a lost connection to the control", () => {
+    async function connected() {
+      const world = setup();
+      world.server.projectionSnapshot = controlProjection();
+      await world.adapter.auth.login("correct horse battery staple");
+      await world.adapter.getSessions();
+      vi.useFakeTimers();
+      const seen: boolean[] = [];
+      const unsubscribe = world.adapter.subscribe((event) => {
+        if (event.type === "CONNECTION") seen.push(event.live);
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      return { ...world, seen, unsubscribe };
+    }
+    afterEach(() => vi.useRealTimers());
+
+    it("says so when the live stream closes, and again when it is back", async () => {
+      const { sockets, seen, unsubscribe } = await connected();
+      sockets[0].drop();
+      expect(seen).toEqual([false]);
+      await vi.advanceTimersByTimeAsync(2_100);
+      expect(sockets).toHaveLength(2);
+      expect(seen).toEqual([false, true]);
+      unsubscribe();
+    });
+
+    it("notices a connection that died without closing", async () => {
+      const { server, seen, unsubscribe } = await connected();
+      // Quiet but healthy: nothing changed, so nothing was sent.
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(seen).toEqual([]);
+      server.down = true;
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(seen).toEqual([false]);
+      server.down = false;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(seen).toEqual([false, true]);
+      unsubscribe();
+    });
+
+    it("keeps trying when the data cannot be loaded again yet", async () => {
+      const { server, sockets, seen, unsubscribe } = await connected();
+      server.down = true;
+      sockets[0].project({ type: "SNAPSHOT_REQUIRED", current_revision: 99, reason: "REVISION_MISMATCH" });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(seen).toEqual([false]);
+      server.down = false;
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(seen.at(-1)).toBe(true);
+      unsubscribe();
+    });
   });
 
   it("uses one bounded direct refresh for an old worker without projection sync", async () => {

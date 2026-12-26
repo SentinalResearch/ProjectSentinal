@@ -357,3 +357,8 @@
   grid-column: 1 / -1;
   grid-row: 2;
 }
+
+/* What was known before the connection was lost: there to read, plainly not live. */
+.kept[data-lost] {
+  opacity: 0.45;
+}

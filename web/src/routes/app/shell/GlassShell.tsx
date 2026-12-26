@@ -8,6 +8,8 @@ import { typingInto } from "./typing";
 import { usePromptActions } from "./usePromptActions";
 import type { PromptSuggestion } from "./promptGrammar";
 import type { Session } from "../../../data/types";
+import { useLiveData } from "../../../data/LiveDataContext";
+import { ConnectionLost } from "../ConnectionLost";
 import { ShellContext, type ShellValue } from "./ShellContext";
 import styles from "./GlassShell.module.css";
 
@@ -19,6 +21,7 @@ import styles from "./GlassShell.module.css";
  */
 export function GlassShell() {
   const { perform, dialogs } = usePromptActions();
+  const lost = useLiveData().lostSince != null;
   const [prompt, setPrompt] = useState<{ text: string } | null>(null);
   // A Kill… waiting for its confirmation under the bar.
   const [interrupting, setInterrupting] = useState<Session | null>(null);
@@ -74,7 +77,7 @@ export function GlassShell() {
 
   return (
     <ShellContext.Provider value={value}>
-      <div className={styles.shell}>
+      <div className={styles.shell} data-lost={lost || undefined}>
         <TopBar
           onOpenPrompt={openPrompt}
           interrupting={interrupting}
@@ -82,6 +85,7 @@ export function GlassShell() {
           onCloseInterrupt={() => setInterrupting(null)}
           back={back}
         />
+        <ConnectionLost />
         <main className={styles.main} id="main" inert={prompt ? true : undefined}>
           <SheetStage onBackChange={setBack} />
         </main>

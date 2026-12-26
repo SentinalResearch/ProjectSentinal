@@ -61,6 +61,8 @@ export type LiveEvent =
   | { type: "EVENT_APPENDED"; sessionId: string; event: SessionEvent; sessionPatch?: Partial<Session> }
   | { type: "MACHINE_UPDATED"; machine: Machine }
   | { type: "NOTIFICATION"; notification: JournalNotification }
+  /** The browser lost the control, or has it again. `heardAt`: when it was last heard. */
+  | { type: "CONNECTION"; live: boolean; heardAt: number }
   /** An agent Session's conversation, from its own file (AC2). */
   | { type: "CHAT"; sessionId: string; linked: boolean; fromStart: boolean; entries: ChatEntry[] };
 
