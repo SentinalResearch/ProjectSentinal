@@ -298,7 +298,8 @@ async fn initial_command_is_tracked_once_persisted_and_shell_returns_idle() {
     let reopened = Store::open(&h.data_dir.join("sentinal.sqlite3")).unwrap();
     let history = reopened.history(Some(session.id), 10).unwrap();
     assert_eq!(history.len(), 1);
-    assert_eq!(history[0].text, text);
+    // As the owner gave it, not with the quotes Sentinal typed it in.
+    assert_eq!(history[0].text, "python long_job.py --epochs 3");
     let stored = reopened.session(session.id).unwrap().unwrap();
     assert_eq!(stored.origin, SessionOrigin::Watch);
     assert_eq!(stored.capture, CaptureLevel::Full);

@@ -105,6 +105,7 @@ impl CommandTracker {
     ) -> Result<TrackerUpdate, TrackerError> {
         match signal {
             ShellSignal::CommandText(text) => {
+                let text = protocol::command_line::as_given(&text);
                 self.command_text = text.clone();
                 if let Some(command) = self.current.as_mut() {
                     command.text = text;
@@ -342,6 +343,20 @@ mod tests {
             .finish_on_shell_exit(&mut session, 137, Timestamp(500))
             .unwrap();
         assert_eq!(session.current_command_label, None);
+    }
+
+    #[test]
+    fn a_command_sentinal_typed_is_recorded_as_given() {
+        let (mut session, mut tracker) = setup();
+        start(&mut tracker, &mut session, "'python3' train.py", 100);
+        assert_eq!(
+            session.current_command_label.as_deref(),
+            Some("python3 train.py")
+        );
+        let ended = tracker
+            .handle(&mut session, ShellSignal::CommandEnd(0), Timestamp(200))
+            .unwrap();
+        assert_eq!(ended.command.unwrap().text, "python3 train.py");
     }
 
     #[test]

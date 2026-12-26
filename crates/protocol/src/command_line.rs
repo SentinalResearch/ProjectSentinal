@@ -68,6 +68,52 @@ pub fn render_command_line(
     Ok(line)
 }
 
+/// The Command as its owner gave it, from a line [`render_command_line`] typed:
+/// without the quotes it puts around the program, and for a Job the line itself
+/// instead of the shell it runs in. Any other text comes back unchanged.
+pub fn as_given(text: &str) -> String {
+    let unquoted = text.strip_prefix('\'').and_then(|rest| {
+        let (program, arguments) = rest.split_once('\'')?;
+        // `'FOO=bar'` is a program only because of its quotes.
+        let plain = is_plain(program) && !program.contains('=');
+        let whole_word = arguments.is_empty() || arguments.starts_with(' ');
+        (plain && whole_word).then_some((program, arguments))
+    });
+    match unquoted {
+        Some(("exec", arguments)) => job_line(arguments).unwrap_or_else(|| text.to_string()),
+        Some((program, arguments)) => format!("{program}{arguments}"),
+        None => text.to_string(),
+    }
+}
+
+/// The line in ` [env NAME=VALUE…] SHELL [-o pipefail] -c LINE`, which is how a
+/// Job's command is run.
+fn job_line(arguments: &str) -> Option<String> {
+    let (before, line) = arguments.split_once(" -c ")?;
+    let mut words = before.split_whitespace().peekable();
+    if words.next_if_eq(&"env").is_some() {
+        while words.next_if(|word| word.contains('=')).is_some() {}
+    }
+    ShellDialect::from_shell_path(words.next()?)?;
+    if !matches!(
+        words.collect::<Vec<_>>().as_slice(),
+        [] | ["-o", "pipefail"]
+    ) {
+        return None;
+    }
+    if is_plain(line) {
+        return Some(line.to_string());
+    }
+    let quoted = line.strip_prefix('\'')?.strip_suffix('\'')?;
+    let line = quoted.replace(r"'\''", "\u{0}");
+    // Another quote, or a backslash fish would have read, is a line this
+    // cannot be sure about.
+    if line.contains('\'') || (before.ends_with("fish") && line.contains('\\')) {
+        return None;
+    }
+    Some(line.replace('\u{0}', "'"))
+}
+
 /// Characters that never need quoting in any supported shell, anywhere in a word.
 fn is_plain(argument: &str) -> bool {
     !argument.is_empty()
@@ -154,6 +200,42 @@ mod tests {
         )
         .unwrap();
         assert_eq!(line, "'python' train.py --lr=3e-4");
+    }
+
+    #[test]
+    fn a_command_sentinal_typed_reads_as_the_owner_gave_it() {
+        for (typed, shown) in [
+            ("'python3' train.py --lr 1", "python3 train.py --lr 1"),
+            ("'./cleanup.sh'", "./cleanup.sh"),
+            // A Job's line runs in a shell that replaces the Session's own.
+            (
+                "'exec' /bin/zsh -o pipefail -c 'python3 train.py'",
+                "python3 train.py",
+            ),
+            (
+                r"'exec' env CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1 /bin/bash -o pipefail -c 'echo '\''a b'\'' | tee x'",
+                "echo 'a b' | tee x",
+            ),
+            ("'exec' /usr/bin/fish -c 'make all'", "make all"),
+            ("'exec' /bin/zsh -o pipefail -c nvidia-smi", "nvidia-smi"),
+        ] {
+            assert_eq!(as_given(typed), shown, "{typed}");
+        }
+        // Not Sentinal's doing, or the quotes matter: left alone.
+        for same in [
+            "python3 train.py",
+            "'FOO=bar' x",
+            "'my program' x",
+            "'python3'x",
+            "exec zsh",
+            "'exec' /bin/zsh -l",
+            "'exec' /bin/zsh -o pipefail -c 'a' 'b'",
+            "'exec' /bin/zsh -o pipefail -c $'a\\x21'",
+            "",
+            "'",
+        ] {
+            assert_eq!(as_given(same), same, "{same}");
+        }
     }
 
     #[test]
