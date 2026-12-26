@@ -44,6 +44,7 @@ sentinal/
 │   ├── watcher/         output → Events               (Milestone 3)
 │   ├── terminal-engine/ the screen (libghostty-vt), for daemon and cli (T2)
 │   └── cli/             command-line client           (Milestone 1)
+├── engine/              sentinal-engine: runs Sentinal's own model (C++, llama.cpp)
 ├── shell/               zsh/bash/fish hooks (OSC 133) (Milestone 2)
 ├── scripts/             development launchers and offline tests
 ├── web/                 Vite + xterm.js PWA           (Milestone 1)

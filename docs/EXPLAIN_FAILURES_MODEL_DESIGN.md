@@ -109,6 +109,11 @@ happens and the page keeps saying "The output does not say why".
 - **If it cannot run**, the waiting failures are dropped, and `sentinal think
   status` says why. It is tried again at the next unexplained failure.
 - On a Mac it uses the graphics part; everywhere else only the processor.
+- Since 2026-12-26 Sentinal's own `sentinal-engine` can run the model instead of
+  `llama-server` (`docs/MODEL_ENGINE_DESIGN.md`). It has no port and no key.
+- The model stops after the line number. It was trained to add a sentence, which
+  Sentinal never shows. On the 51 failures on the Mac the answers stayed the
+  same, 49 right, and the typical answer went from 0.44 to 0.20 seconds.
 - One question holds at most 16,000 characters of output; older lines go first.
 
 ## Safety

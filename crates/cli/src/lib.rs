@@ -44,6 +44,7 @@ mod session_size;
 pub mod setup;
 pub mod skill_install;
 pub mod think_command;
+pub mod think_engine;
 pub mod think_model;
 pub mod top;
 pub mod update;

@@ -29,6 +29,8 @@ const LOG_FILE: &str = "think.log";
 const KNOWN_MODELS: &[&str] = &[
     // Sentinal's Qwen3.5 2B, round 4, Q4_K_M (docs/progress/small-model-night-1.md).
     "2c5ed68f1990989e30c7849d9417df211fb3cd2a716b79b2e3203a3e2aec8cbf",
+    // The same weights as Q4_0: faster on a processor (docs/MODEL_ENGINE_DESIGN.md, E0).
+    "800ec73f7237cf92649bd98465d334356b73d54332b0a57ebc64983be9cccf30",
 ];
 
 /// Why the local model could not be turned on or off.
@@ -251,7 +253,7 @@ impl Thinking {
             tokio::select! {
                 status = child.wait() => break match status {
                     Ok(status) if status.success() => Ok(()),
-                    Ok(status) => Err(format!("it ended with {status}; see {}", log_path.display())),
+                    Ok(status) => Err(why_it_ended(status, &log_path)),
                     Err(error) => Err(error.to_string()),
                 },
                 () = self.changed.notified() => {
@@ -274,6 +276,21 @@ impl Thinking {
             .lock()
             .map_err(|_| tracing::error!("local model state lock poisoned"))
             .ok()
+    }
+}
+
+/// The program's own last words, which never hold output of a Command.
+fn why_it_ended(status: std::process::ExitStatus, log: &Path) -> String {
+    let text = std::fs::read(log).unwrap_or_default();
+    let text = String::from_utf8_lossy(&text);
+    match text.lines().rev().find(|line| !line.trim().is_empty()) {
+        Some(last) => last
+            .trim_start_matches("sentinal think: ")
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(300)
+            .collect(),
+        None => format!("it ended with {status}"),
     }
 }
 

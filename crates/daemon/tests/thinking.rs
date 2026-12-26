@@ -319,10 +319,14 @@ async fn an_unknown_model_or_a_missing_server_is_refused_and_it_stays_off() {
 async fn a_program_that_fails_is_reported_and_not_started_again_for_the_same_failure() {
     let h = harness("dead").await;
     h.turn_on();
-    let _stop = h.supervise("echo start >> \"$(dirname \"$0\")/starts\"; exit 3");
+    let _stop = h.supervise(
+        "echo start >> \"$(dirname \"$0\")/starts\"; echo 'sentinal think: no room' >&2; exit 3",
+    );
     let command = h.run(1, QUOTA, 4).await;
     h.until("the problem", |status| status.problem.is_some())
         .await;
+    let problem = h.manager.thinking().status().unwrap().problem;
+    assert_eq!(problem.as_deref(), Some("no room"), "its own reason");
     tokio::time::sleep(Duration::from_millis(100)).await;
     let starts = std::fs::read_to_string(h.dir.join("starts")).unwrap();
     assert_eq!(starts.lines().count(), 1);

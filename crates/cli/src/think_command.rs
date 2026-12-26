@@ -3,6 +3,7 @@
 
 use crate::{
     connect_command::{default_socket, failure, local, report_local_error},
+    think_engine::{Engine, PROGRAM},
     think_model::{ModelError, Server},
 };
 use protocol::{LocalRequest, LocalResponse, ThinkSettings, ThinkStatus, UnexplainedFailure};
@@ -29,7 +30,8 @@ pub enum ThinkAction {
         /// The model file (.gguf); Sentinal does not download it.
         #[arg(long, value_name = "FILE")]
         model: PathBuf,
-        /// llama.cpp's server program; found on PATH when left out.
+        /// The program that runs it: Sentinal's own engine when left out, or
+        /// llama.cpp's server from PATH where that is not installed.
         #[arg(long, value_name = "FILE")]
         server: Option<PathBuf>,
     },
@@ -91,9 +93,9 @@ fn settings(model: &Path, server: Option<&Path>) -> Result<ThinkSettings, String
     };
     let server = match server {
         Some(server) => server.to_path_buf(),
-        None => std::env::var_os("PATH")
-            .and_then(|paths| {
-                std::env::split_paths(&paths)
+        None => own_engine()
+            .or_else(|| {
+                std::env::split_paths(&std::env::var_os("PATH")?)
                     .map(|dir| dir.join("llama-server"))
                     .find(|file| file.is_file())
             })
@@ -103,6 +105,12 @@ fn settings(model: &Path, server: Option<&Path>) -> Result<ThinkSettings, String
         model: absolute(model)?,
         server: absolute(&server)?,
     })
+}
+
+/// The engine installed next to this program.
+fn own_engine() -> Option<PathBuf> {
+    let engine = std::env::current_exe().ok()?.with_file_name(PROGRAM);
+    engine.is_file().then_some(engine)
 }
 
 /// What `on`, `off` and `status` print.
@@ -116,7 +124,7 @@ pub fn status_text(status: &ThinkStatus) -> String {
         "not loaded; it loads when no rule explains a failure"
     };
     let mut text = format!(
-        "The local model is on.\n  Model    {}\n  Server   {}\n  Now      {now}\n  Waiting  {}\n",
+        "The local model is on.\n  Model    {}\n  Program  {}\n  Now      {now}\n  Waiting  {}\n",
         settings.model, settings.server, status.waiting
     );
     if let Some(problem) = &status.problem {
@@ -136,6 +144,29 @@ pub enum RunError {
     Model(#[from] ModelError),
 }
 
+/// The program that has the model loaded.
+enum Running {
+    Own(Engine),
+    Server(Server),
+}
+
+impl Running {
+    async fn start(settings: &ThinkSettings) -> Result<Self, ModelError> {
+        let file = Path::new(&settings.model);
+        if Engine::is(&settings.server) {
+            return Ok(Self::Own(Engine::start(&settings.server, file).await?));
+        }
+        Ok(Self::Server(Server::start(&settings.server, file).await?))
+    }
+
+    async fn ask(&mut self, failure: &UnexplainedFailure) -> Result<Option<u32>, ModelError> {
+        match self {
+            Self::Own(engine) => engine.ask(failure).await,
+            Self::Server(server) => server.model.ask(failure).await,
+        }
+    }
+}
+
 /// Answer failures until none came for `quiet`. The model loads for the first.
 pub async fn answer_failures(socket: &Path, quiet: Duration) -> Result<(), RunError> {
     let settings = match call(socket, LocalRequest::GetThink).await? {
@@ -145,24 +176,28 @@ pub async fn answer_failures(socket: &Path, quiet: Duration) -> Result<(), RunEr
     let Some(settings) = settings else {
         return Ok(());
     };
-    let mut server: Option<Server> = None;
+    let mut loaded: Option<Running> = None;
     let mut last = tokio::time::Instant::now();
     while last.elapsed() < quiet {
         let Some(failure) = next(socket).await? else {
             tokio::time::sleep(LOOK_EVERY).await;
             continue;
         };
-        let running = match server.take() {
+        let mut running = match loaded.take() {
             Some(running) => running,
-            None => Server::start(&settings.server, Path::new(&settings.model)).await?,
+            None => Running::start(&settings).await?,
         };
         // One that takes too long is left without an answer.
-        let line = running.model.ask(&failure).await.unwrap_or_else(|error| {
+        let answer = running.ask(&failure).await;
+        // A program that broke is started again for the next failure.
+        if !matches!(answer, Err(ModelError::Server(_))) {
+            loaded = Some(running);
+        }
+        let line = answer.unwrap_or_else(|error| {
             // Not the failure's text: this goes to a log file.
             eprintln!("Command {}: {error}", failure.command_id);
             None
         });
-        server = Some(running);
         let command_id = failure.command_id;
         // A refused answer is not an error: the failure was explained or removed.
         let answer = LocalRequest::AnswerFailure {

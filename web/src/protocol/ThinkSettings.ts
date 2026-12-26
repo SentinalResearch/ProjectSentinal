@@ -9,7 +9,7 @@ export type ThinkSettings = {
    */
   model: string;
   /**
-   * The `llama-server` program, absolute.
+   * The program that runs it, absolute: `sentinal-engine` or `llama-server`.
    */
   server: string;
 };

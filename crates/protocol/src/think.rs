@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 pub struct ThinkSettings {
     /// The model file, absolute.
     pub model: String,
-    /// The `llama-server` program, absolute.
+    /// The program that runs it, absolute: `sentinal-engine` or `llama-server`.
     pub server: String,
 }
 

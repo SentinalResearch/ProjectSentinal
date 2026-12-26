@@ -56,7 +56,11 @@ fn a_long_output_loses_its_first_lines_not_its_last() {
 fn only_a_line_number_is_taken_from_a_reply() {
     assert_eq!(line_in(r#"{"line":2,"why":"quota"}"#, 3), Some(2));
     assert_eq!(line_in("Sure: {\"line\":3,\"why\":\"\"} ok", 3), Some(3));
+    assert_eq!(line_in(r#"{"line":2"#, 3), Some(2), "stopped at the comma");
     for reply in [
+        r#"{"line":0"#,
+        r#"{"line":1.5"#,
+        r#"{"line":"#,
         r#"{"line":0,"why":"The output does not say why."}"#,
         r#"{"line":4}"#,
         r#"{"line":-1}"#,
@@ -76,6 +80,7 @@ async fn model(reply: &'static str) -> Model {
     let answer = move |headers: HeaderMap, Json(body): Json<Value>| async move {
         assert_eq!(headers["authorization"], "Bearer key");
         assert_eq!(body["temperature"], 0);
+        assert_eq!(body["stop"], json!([","]), "nothing after the number");
         assert_eq!(body["chat_template_kwargs"]["enable_thinking"], false);
         Json(json!({"choices": [{"message": {"content": reply}}]}))
     };

@@ -630,7 +630,9 @@ sentinal think status
 sentinal think off
 ```
 
-It needs `llama-server` from llama.cpp, found on `PATH` or named with
+It uses `sentinal-engine` when that lies beside `sentinal`
+(`scripts/build-model-engine.sh` builds it; it is not in a release yet).
+Otherwise it needs `llama-server` from llama.cpp, found on `PATH` or named with
 `--server FILE`. Sentinal downloads neither that nor the model, and accepts only
 model files it was tested with. The model loads for the first such failure,
 takes about 2 GB, and leaves memory after five quiet minutes. Away from a Mac it
