@@ -21,30 +21,32 @@ Status meanings:
 
 ## Current position
 
+Recounted from the rows below on 2026-12-19 (F-series; the N-series review
+findings further down are all closed).
+
 | Status | Count | Findings |
 |---|---:|---|
-| Closed | 6 | F2, F3, F6, F11, F19, F20 |
-| Partial | 3 | F12, F14, F16 |
-| Open | 10 | F1, F5, F7–F10, F13, F15, F17–F18 |
+| Closed | 9 | F2, F3, F5, F6, F9, F10, F11, F19, F20 |
+| Partial | 4 | F1, F12, F14, F16 |
+| Open | 6 | F7, F8, F13, F15, F17, F18 |
 | Accepted product risk | 1 | F4 |
 
-Counting a partial finding as one half, **7.5 of 19 remediable findings (39%)**
+Counting a partial finding as one half, **11 of 19 remediable findings (58%)**
 are closed. This number measures the audit backlog, not implementation progress
 through the roadmap.
 
-**V1 judgement — high confidence:** the feature implementation is at the V1
-boundary, but the project is not yet a releasable V1. The release gates are
-credential refresh recovery (F5), bounded sensitive storage (F9), login
-throttling (F10), a green integration suite (F14),
-and the recorded two-real-Machine 4.A/4.B acceptance. F2 and F6 are closed in
-`cd38af6`. F1 may remain in R1 only if every V1 claim says that Sessions survive
-client disconnects but not a daemon restart.
+**V1 judgement (updated 2026-12-19):** three of the original release gates are
+closed: credential refresh recovery (F5), bounded sensitive storage (F9) and
+login throttling (F10). Still open before calling it a releasable V1: a green
+integration suite on Linux (F14), the recorded two-real-Machine 4.A/4.B
+acceptance, and the R1 crash and upgrade evidence for F1 (keepers exist and are
+tested; Sessions without a keeper still end on a daemon restart).
 
 ## Finding tracker
 
 | ID | Severity | Status | Current evidence | V1 disposition | Closure condition |
 |---|---|---|---|---|---|
-| F1 | High | Open | `crates/daemon/src/entry.rs` calls `interrupt_orphaned_sessions`; `docs/ROADMAP.md` keeps the PTY keeper in R1. | Scope gate | Either deliver R1, or make the daemon-restart limit explicit in every V1/product surface and remove any stronger persistence claim. |
+| F1 | High | Partial | Keepers (T5, v2.12.0) hold each FULL Session's PTY outside the daemon; since v2.13.1 a graceful stop leaves them running too, and the next start reclaims them with screen and history. `crates/daemon/tests/keeper_restart.rs`: survives a kill mid-output, a graceful stop, a dying keeper ends only its own terminal, a mismatched or other-version keeper is not reclaimed. `entry.rs` still calls `interrupt_orphaned_sessions` for Sessions without a keeper (started before 2.12.0 or with `SENTINAL_KEEPERS=0`). | Scope gate | Either deliver R1, or make the daemon-restart limit explicit in every V1/product surface and remove any stronger persistence claim. |
 | F2 | High | Closed | `crates/protocol/src/recipe.rs` accepts placeholders only as standalone unquoted shell words, rejects quoted/adjacent contexts, rejects control characters, and tests the original `$()` exploit. Rendering still occurs in the daemon through `Recipe::render`. | Must remain closed | Protocol and fake-PTY injection tests pass; no alternative rendering path exists. Prefer executable/argv recipes in the next contract revision. |
 | F3 | High | Closed | Browser auth uses a Secure, HttpOnly, SameSite=Strict owner cookie in production; web code receives no bearer, terminal WebSocket URLs contain no token, production rejects query-token auth, and tests sweep storage/URLs. | Must remain closed | Keep browser credentials out of JavaScript, URLs, referrers, logs, and Cache Storage; retain cookie/logout/WS regression tests. |
 | F4 | High | Accepted | The 2026-10-03 market review found strong terminal/phone alternatives. 4.A/4.B do not change that market fact. | Product validation | Measure use of structured cross-Machine events and attention detection. Recheck competitors quarterly; do not count remote terminal access alone as differentiation. |

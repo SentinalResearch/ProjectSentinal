@@ -3,14 +3,17 @@
 Work top to bottom. Tick boxes as they land. Each milestone ends with a
 demo you can actually use.
 
-**Current boundary (2026-10-04):** Milestones 4.A and 4.B are implemented and
-pass isolated automated acceptance. The repository is a V1 release candidate;
-the production-delivery, security-hardening, platform-evidence, and real
-two-Machine gates remain open in `docs/AUDIT_TRACKER.md`.
+**Current boundary (2026-12-26):** the latest release is **v2.15.0**
+(2026-12-25, signed). 236 of 270 boxes below are ticked. What is open is mostly
+evidence, not code: real two-Machine and real-phone acceptance runs (4.A–4.F),
+the R1 crash and upgrade tests, installers and the clean-install run (4.E).
+Still code: every page from the prompt with its accessibility pass (4.I), the
+iOS app's open items, which also need a real iPhone and TestFlight (4.N), and
+the screen translator in the product (V2). Security and protocol items
+are in `docs/AUDIT_TRACKER.md`.
 
-The product name is **Sentinal**. The target user-facing binaries are
-`sentinal` and `sentinald`; the existing `ta` and `tad` names remain in place
-until the Milestone 1b migration is implemented and tested.
+The product name is **Sentinal**. The user-facing binaries are `sentinal` and
+`sentinald`; `ta` and `tad` are still built as compatibility names.
 
 > **Deliberate exception (2026-09-27):** the full `web/` UI — every screen in
 > `design_handoff_sentinal/design/`, spanning what would otherwise be Milestones
@@ -282,8 +285,13 @@ request storm.
 - [x] Discover controls only from bounded Tailscale peer data and verified MagicDNS HTTPS origins
 - [x] Add expiring click-to-approve pairing with matching verification words and code fallback
 - [ ] Publish and verify private stable/beta releases, Machine-scoped update status, rollback, and data preservation
+      Stable releases v2.10.0–v2.14.0 are signed and published with `just ship`, and `sentinal release` has
+      `--channel stable|beta`. Still to record: a beta release, per-Machine update status, a rollback and
+      data preservation across it.
 - [x] Update the control like a worker: signed release watch, one-button update with health check and rollback, then workers in order; optional automatic-when-idle policy (control side; workers follow in step 7)
 - [ ] Deploy one single-tenant control on a small Tailnet VM with no public Sentinal port
+      Deployed: `sentinal-control-one`, a Debian 13 cloud VM (confirmed 2026-11-08,
+      `docs/progress/milestone-4a.md`). Still to record: that no Sentinal port is public.
 - [ ] Complete clean-state Mac/Linux install → discover → approve → Watch → push → update acceptance
 
 **Demo:** install a worker without editing configuration, run `sentinal setup`,
@@ -379,7 +387,7 @@ Prompt `prompts/11-milestone-4h-observability.md`; measurements in `docs/progres
 - [ ] Hand-labelled real-screen eval set (100–200 captured screens) as the decision metric
 - [x] First fine-tune: Qwen3-0.6B screen translator, F1 0.978 synthetic test / 0.914 real logs (`docs/progress/v2-translator-eval.md`)
 - [x] FunctionGemma 270M training and eval format with a template self-check (`eval/functiongemma.py`, `just train-functiongemma`)
-- [ ] First FunctionGemma translator run on pop-os, scored against `sentinal-qwen3-0.6b`
+- [x] First FunctionGemma translator run, scored against `sentinal-qwen3-0.6b`: on a Colab T4 (2026-12-14), test F1 0.892 against 0.978, 0.702 against 0.909 on held-out formats (`docs/progress/v2-translator-eval.md`)
 - [x] Guards in code (`intelligence/`): ANSI and secret cleaning before the model, schema checks, grounding of numbers, paths, URLs and prompts; 0 false rejections on the test split
 - [ ] Guarded translator in the product: daemon trigger, `propose_events`, inferred markers in the UI (needs the agent API)
 - [ ] Fine-tune small model (FunctionGemma 270M / Qwen3-0.6B) for

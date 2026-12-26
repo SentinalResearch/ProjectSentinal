@@ -102,6 +102,62 @@ been enough. The prompt is rendered with the model's own chat template exactly
 as vLLM serves it, with thinking disabled ([`eval/compact.py`](../../eval/compact.py)).
 The model was served in bf16 with vLLM.
 
+## FunctionGemma 270M (2026-12-14)
+
+The pop-os GPU machine was gone, so the run used Google Colab's free T4 with
+`eval/finetune/functiongemma_colab.ipynb` (`just colab-bundle` makes its
+upload). Base model `unsloth/functiongemma-270m-it` (the same weights as
+Google's, without the sign-in), fp32 (a T4 has no bf16; Gemma overflows in
+fp16), batch 2 x 8, 2 epochs, learning rate 5e-5: **112.7 minutes**, final
+dev loss 0.020.
+
+| Model | Split | F1 | Seen formats | Held-out formats | Real logs | Invented | Leaks |
+|---|---|---|---|---|---|---|---|
+| FunctionGemma 270M fine-tuned | test | 0.892 | 0.991 | **0.702** | 0.857 | 2.6% | 0 |
+| FunctionGemma 270M fine-tuned | dev | 0.935 (0.933 served by llama.cpp on a Mac) | 0.984 | — | 0.857 | 0% | 0 |
+| `sentinal-qwen3-0.6b` (above) | test | 0.978 | 0.998 | 0.909 | 0.914 | 0.9% | 0 |
+
+It learns the formats it saw almost perfectly but generalises less well than
+the 0.6B model. The weakest families on the test split: `unittest` (11 of 11
+wrong; F1 0), RL logs (0.55; calls reward "loss"), non-English logs (0.63;
+invents `accuracy`), Lightning bars (0.70; misses `Epoch N/M`), and Recipes
+(0.38; without Recipes the F1 is 0.926). Served with `llama-server --jinja` on a Mac mini M4
+it answers in 0.14–1.1 s per screen.
+
+Getting there fixed three things in the tooling, each with a test:
+`functiongemma.parse_reply` reads the template's Python `None/True/False`;
+`train_sft.py` handles transformers 5 (`warmup_steps` as a ratio), takes
+`--precision` (never fp16) and writes a `vocab_size` that matches the
+embedding (262,244 against 262,144 rows broke the GGUF and re-initialised the
+embedding on reload).
+
+For comparison, untrained models in Ollama on a 41-screen dev sample with
+tool calls: gemma4:12b F1 0.76 (5 s per screen), bonsai-2:4b 0.54,
+granite4.2:3b 0.27; qwen3.5:0.8b and qwen2.5-coder:1.5b near 0.
+
+## Rules and model together (2026-12-26)
+
+`eval/fusion.py` joins the watcher's rules (`eval_baseline`) with a model's
+calls. The Qwen3.5 2B (round 4, `docs/EXPLAIN_FAILURES_MODEL_DESIGN.md`) was
+scored against FunctionGemma on the same questions, after giving the watcher a
+rule for Python `unittest`.
+
+| | Sample, 136 screens | Mostly held-out formats, 195 screens | Invented (held-out) |
+|---|---|---|---|
+| Rules alone | 0.411 | 0.335 | 0% |
+| FunctionGemma 270M | 0.894 | 0.695 | 10.5% |
+| FunctionGemma + rules | 0.928 | 0.818 | 10.5% |
+| Qwen3.5 2B | 0.962 | 0.916 | 0.4% |
+| Qwen3.5 2B + rules | **0.982** | **0.957** | 0.4% |
+
+The numbers are F1. The sample is every 12th question of the test split plus
+its 8 real logs; the second set is every held-out question plus `unittest` and
+those real logs. Neither model trained on the held-out formats. The rules were
+improved while looking at this test split, so the "+ rules" rows are
+optimistic, and 8 real logs prove little. On a busy Mac mini the 2B took 1.3 s
+per screen (median), 5 s at worst, and 1.7 GB of memory. The fusion runs in the
+eval only: the live watcher does not use it yet.
+
 ## Limitations
 
 - **Mostly synthetic.** Train and test come from the same generator, so the

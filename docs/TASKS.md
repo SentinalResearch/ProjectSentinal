@@ -32,7 +32,7 @@ Read these first, in order:
   `docs/guide/sentinal-guide-overleaf.zip`.
 - **Commit, push, tag, and release only when the owner asks.** Work on the `dev`
   branch. `main` gets work only through `just promote`, and releases only through
-  `just ship X.Y.Z` run by the owner. The latest release is **v2.12.0**; do not
+  `just ship X.Y.Z` run by the owner. The latest release is **v2.15.0**; do not
   release the next one unless the owner asks.
 - **Do not run commands on the owner's VMs.** Write the command; the owner runs it.
 - The product is spelled **Sentinal** (binaries `sentinal`, `sentinald`,
@@ -83,11 +83,19 @@ If the task changes the protocol and something is unclear, stop and ask.
 
 ## State right now
 
-- Latest release is tag **v2.12.0** (2026-11-25): the terminal upgrade
-  package T0–T5 (keepers last, `a461c64`), groups, time left, the Claude Code
-  chat, Q1–Q10 and X24. Notes in `docs/releases/v2.12.0.md`.
-- The Machines still run 2.11.0 until the owner does steps 3, 6 and 7 of
-  section R below (backups, the control by hand, then the workers).
+- Latest release is tag **v2.15.0** (2026-12-25): Jobs on each Machine, a
+  finished terminal that resumes in place, the GPU view and the new web look.
+  Before it, v2.14.0 (2026-12-13): iPhone push through APNs and the iOS app's
+  server side (4.N). Notes in `docs/releases/`.
+- Machines: this Mac's `sentinal --version` said 2.12.0 on 2026-12-19; the
+  control and the other workers were not checked. Update the control first
+  (`sentinal release update` on it, or Settings → Machines → Control
+  release), then the workers with `sentinal update`.
+- Open work, in short: real-device and two-Machine acceptance runs, the R1
+  crash and upgrade tests, installers (4.E), the iPhone on a real device and
+  TestFlight (4.N), the usability problems P1 (password recovery) and P6
+  (first-run token hint) from
+  `docs/progress/usability-audit-2026-12.md`, and V2 in the product.
 - **2026-11-08 agent pass:** B2 (::sentinal progress/metric API), B1
   (METRIC_REPORTED + server detection), P1 (Vibe arrows+Enter), P2 (marked
   menus), P4 (Claude "Running N shell command…"), P5 (agent Session names),
@@ -834,7 +842,7 @@ section T above.
 All items done in `98f41d7` and `19be6fe`. Keep it that way: every new file that
 holds credentials or settings must follow `config_dir`.
 
-## R: release v2.12.0 · *published 2026-11-25; Machines not updated yet*
+## R: release v2.12.0 · *published 2026-11-25; superseded by v2.13.0–v2.14.0*
 
 1. Owner tries the T5 keepers in `just dev` (start `top`, restart the dev
    daemon, the terminal is still there)
