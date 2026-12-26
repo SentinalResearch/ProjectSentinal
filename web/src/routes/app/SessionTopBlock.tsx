@@ -79,7 +79,8 @@ export function SessionTopBlock({
                   <br />
                 </>
               )}
-              {session.runningFor && `running ${session.runningFor}`}
+              {/* At the prompt nothing runs: this is how far the last Command came. */}
+              {session.state === "IDLE" ? "when it ended" : session.runningFor && `running ${session.runningFor}`}
               <EstimateLine session={session} />
               {session.progress.inferred && (
                 <span className={styles.guess}>

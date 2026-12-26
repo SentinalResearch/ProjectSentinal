@@ -16,7 +16,7 @@ export const STATUS_WORD: Record<Machine["status"], string> = {
 
 function needRank(session: Session): number {
   if (session.state === "WAITING") return canAnswer(session) ? 0 : 1;
-  return session.state === "FAILED" ? 2 : 3;
+  return session.state === "FAILED" || session.failedCommand ? 2 : 3;
 }
 
 /** What needs you: questions you can answer here, other questions, failures, stalls; newest first within each. */

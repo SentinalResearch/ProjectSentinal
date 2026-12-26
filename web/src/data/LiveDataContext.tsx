@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 
 import { dataAdapter } from "./index";
 import { mergeProgress } from "./format";
+import { useLifecycle, wasSeen } from "./lifecycle";
 import { latestGenerations } from "./lineage";
 import { markLoad } from "./load-timing";
 import { withMachineReach } from "./machine-status";
@@ -72,7 +73,7 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
             ...prev[idx],
             ...event.session,
             events: prev[idx].events,
-            progress: mergeProgress(prev[idx].progress, event.session.progress),
+            progress: mergeProgress(prev[idx].progress, event.session.progress, event.session.health),
             // A question that is over must never be answered as if still open.
             prompt: event.session.state === "WAITING" ? event.session.prompt ?? prev[idx].prompt : undefined,
             promptOptions: event.session.state === "WAITING"
@@ -126,12 +127,19 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
 
   // Sessions on a Machine that is not online have an unknown state (X24).
   const shown = useMemo(() => withMachineReach(sessions, machines), [sessions, machines]);
-  const latest = useMemo(() => latestGenerations(shown), [shown]);
+  // A failed Command asks for you once: opening its terminal answers that.
+  const { seen } = useLifecycle();
+  const asking = useMemo(
+    () => shown.map((session) =>
+      session.failedCommand && (session.state !== "IDLE" || wasSeen(session, seen)) ? { ...session, failedCommand: undefined } : session),
+    [shown, seen],
+  );
+  const latest = useMemo(() => latestGenerations(asking), [asking]);
   const terminals = useMemo(() => latest.filter((session) => !session.dismissed), [latest]);
   const hidden = useMemo(() => latest.filter((session) => session.dismissed), [latest]);
   const value = useMemo<LiveDataValue>(
-    () => ({ machines, sessions: shown, terminals, hidden, loading, lostSince }),
-    [machines, shown, terminals, hidden, loading, lostSince],
+    () => ({ machines, sessions: asking, terminals, hidden, loading, lostSince }),
+    [machines, asking, terminals, hidden, loading, lostSince],
   );
 
   return <LiveDataContext.Provider value={value}>{children}</LiveDataContext.Provider>;

@@ -1,6 +1,6 @@
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { dataAdapter } from "../../data";
-import { confirmConsequence } from "../../data/format";
+import { confirmConsequence, interruptTarget } from "../../data/format";
 import type { Session } from "../../data/types";
 
 /**
@@ -21,7 +21,7 @@ export function InterruptConfirm({
     <ConfirmDialog
       open={Boolean(session)}
       overline={`Interrupt · ${machineName}`}
-      question={`Send Ctrl‑C to ${session?.name ?? ""}?`}
+      question={`Send Ctrl‑C to ${session ? interruptTarget(session) : ""}?`}
       consequence={session ? confirmConsequence(session, machineName) : ""}
       confirmLabel="Send Ctrl‑C"
       onConfirm={() => {

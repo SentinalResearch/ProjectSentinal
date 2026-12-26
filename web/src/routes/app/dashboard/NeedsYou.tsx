@@ -5,7 +5,7 @@ import { AgentBadge } from "../../../components/AgentBadge";
 import { AgentStateChip } from "../../../components/AgentStateChip";
 import { PromptChoices } from "../../../components/PromptChoices";
 import { answerPrompt, canAnswer, canInterrupt, noAnswerReason, offeredChoices } from "../../../data/actions";
-import { formatSessionFact } from "../../../data/format";
+import { failedCommandText, formatSessionFact } from "../../../data/format";
 import { riskOf } from "../../../data/risk";
 import type { Session } from "../../../data/types";
 import { useSessionRemoval } from "../useSessionRemoval";
@@ -21,7 +21,10 @@ function questionKey(session: Session): string {
   return `${session.id}\n${session.prompt ?? ""}`;
 }
 
+const why = (session: Session) => (session.failedCommand ? "failed" : WHY[session.state]);
+
 function factOf(session: Session): string {
+  if (session.failedCommand) return failedCommandText(session) ?? "";
   const fact = session.state === "FAILED" ? (session.result?.summary ?? formatSessionFact(session)) : formatSessionFact(session);
   return fact === "—" ? "" : fact;
 }
@@ -75,7 +78,7 @@ export function NeedsYou({
             >
               <span className={styles.queuedName}>{session.name}</span>
               <span className={styles.queuedWhy}>
-                {WHY[session.state]} · {(session.state === "WAITING" && session.prompt) || factOf(session) || machineName(session.machine)}
+                {why(session)} · {(session.state === "WAITING" && session.prompt) || factOf(session) || machineName(session.machine)}
               </span>
             </button>
           ))}
@@ -121,7 +124,7 @@ function FocusedNeed({
       <header>
         <p className={styles.meta}>
           <span>
-            <span className={styles.state}>{WHY[session.state]}</span>
+            <span className={styles.state}>{why(session)}</span>
             {session.runningFor ? ` ${session.runningFor}` : ""}, {machineName}
           </span>
           {session.codingAgent && <AgentBadge agent={session.codingAgent} />}

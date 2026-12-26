@@ -84,7 +84,10 @@ impl HealthTracker {
                 if command.exit_code == Some(0) {
                     self.health.activity = HealthLevel::Good;
                     self.add_evidence("Command finished successfully");
-                } else if let Some(code) = command.exit_code {
+                } else if let Some(code) = command
+                    .exit_code
+                    .filter(|code| !crate::failure_rules::ended_by_a_person(*code))
+                {
                     self.health.errors = self.health.errors.saturating_add(1);
                     self.health.stability = HealthLevel::Critical;
                     self.failed_exit = true;
@@ -186,7 +189,9 @@ impl HealthTracker {
                     silent_for_ms.0
                 ));
             }
-            EventKind::CommandFinished { exit_code, .. } if *exit_code != 0 => {
+            EventKind::CommandFinished { exit_code, .. }
+                if *exit_code != 0 && !crate::failure_rules::ended_by_a_person(*exit_code) =>
+            {
                 self.health.errors = self.health.errors.saturating_add(1);
                 self.health.stability = HealthLevel::Critical;
                 self.failed_exit = true;

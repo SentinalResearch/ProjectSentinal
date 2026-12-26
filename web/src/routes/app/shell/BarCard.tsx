@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 
 import { dataAdapter } from "../../../data";
 import { answerPrompt, canAnswer, endSession, offeredChoices } from "../../../data/actions";
+import { interruptTarget } from "../../../data/format";
 import { inboxItems, lifecycle, useLifecycle } from "../../../data/lifecycle";
 import { useLiveData } from "../../../data/LiveDataContext";
 import type { Session } from "../../../data/types";
@@ -89,7 +90,7 @@ export function BarCard({
               }}
             >
               <span className={styles.noticeName}>
-                {notice.session.name} {NOTICE_WORD[notice.session.state] ?? ""}
+                {notice.session.name} {notice.session.failedCommand ? "failed" : (NOTICE_WORD[notice.session.state] ?? "")}
               </span>
               <span className={styles.noticeMeta}>{machineName(notice.session.machine)}</span>
             </button>
@@ -161,13 +162,14 @@ function IslandConfirm({
   useEffect(() => {
     cancel.current?.focus();
   }, [session.id]);
-  const question = ending ? `End ${session.name}?` : `Kill ${session.name}?`;
+  const target = interruptTarget(session);
+  const question = ending ? `End ${session.name}?` : `Send Ctrl-C to ${target}?`;
   return (
     <span
       className={styles.confirm}
       data-ending={ending || undefined}
       role="alertdialog"
-      aria-label={ending ? `End ${session.name}?` : `Send Ctrl-C to ${session.name}?`}
+      aria-label={question}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.stopPropagation();
@@ -177,7 +179,7 @@ function IslandConfirm({
     >
       <span className={styles.confirmQuestion}>{question}</span>
       <span className={styles.confirmDetail}>
-        {ending ? `Ctrl-C, then closes the terminal on ${machineName}. Its output is kept.` : `sends Ctrl-C on ${machineName}`}
+        {ending ? `Ctrl-C, then closes the terminal on ${machineName}. Its output is kept.` : target === session.name ? `on ${machineName}` : `in ${session.name}, on ${machineName}`}
       </span>
       <button ref={cancel} type="button" className={styles.confirmCancel} onClick={onClose}>
         {ending ? "Keep running" : "Cancel"}

@@ -298,6 +298,7 @@ export function mapSession(session: WireSession): Session {
           }
         : undefined,
     }),
+    commandLabel: session.current_command_label ?? undefined,
     project: session.project_id ?? undefined,
     cwd: session.cwd,
     state: session.state,

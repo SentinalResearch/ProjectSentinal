@@ -228,3 +228,57 @@ describe("the prompt of a WAITING Session", () => {
     expect(machine.sessions[0].progress).toEqual(counts);
   });
 });
+
+describe("what one Command leaves behind for the next", () => {
+  const health = (progress: number | null, overall: "HEALTHY" | "FAILED" = "HEALTHY") => ({
+    progress, activity: "GOOD" as const, resources: "GOOD" as const, stability: "UNKNOWN" as const, errors: 0, overall,
+  });
+  function world() {
+    const base = snapshot();
+    base.machines[0].sessions[0].health = health(100);
+    const view = projectionView(base, 1_000)!;
+    const send = (...changes: Extract<Parameters<typeof applyProjectionMessage>[1], { type: "PROJECTION_DELTA" }>["changes"]) => {
+      applyProjectionMessage(view, {
+        type: "PROJECTION_DELTA", machine_id: "machine-0", from_revision: view.revision, to_revision: view.revision + 1, changes,
+      }, 2_000);
+      return view.machines.get("machine-0")!.sessions[0];
+    };
+    const row = base.machines[0].sessions[0];
+    let id = 100;
+    const event = (facts: import("../../protocol/ProjectedEventFacts").ProjectedEventFacts) =>
+      ({ type: "EVENT_APPEND" as const, cursor: 11, event: { id: (id += 1), session_id: 1, at: 1_900, facts } });
+    return { send, row, event };
+  }
+  const failed = { category: "COMMAND_FINISHED" as const, exit_code: 1, duration_ms: 1_000, reason: "OUT_OF_GPU_MEMORY" as const };
+
+  it("drops the progress once the Machine says there is none, and keeps the counts until then", () => {
+    const { send, row, event } = world();
+    expect(send(event({ category: "PROGRESS", current: 5, total: 5, unit: "STEP" })).progress).toEqual({ current: 5, total: 5, unit: "step" });
+    expect(send({ type: "SESSION_UPSERT", cursor: 11, session: { ...row, health: health(100) } }).progress).toMatchObject({ total: 5 });
+    expect(send({ type: "SESSION_UPSERT", cursor: 11, session: { ...row, health: health(null) } }).progress).toBeUndefined();
+  });
+
+  it("remembers a failed Command until the next one starts", () => {
+    const { send, row, event } = world();
+    expect(send(event(failed)).failedCommand).toEqual({ exitCode: 1, reason: "OUT_OF_GPU_MEMORY" });
+    expect(send({ type: "SESSION_UPSERT", cursor: 11, session: { ...row, state: "IDLE" } }).failedCommand).toBeDefined();
+    expect(send(event({ category: "COMMAND_STARTED" })).failedCommand).toBeUndefined();
+  });
+
+  it("does not call a stop with Ctrl-C, or a quick typo in an ordinary shell, a failure", () => {
+    const { send, row, event } = world();
+    expect(send(event({ ...failed, exit_code: 130, reason: undefined })).failedCommand).toBeUndefined();
+    send({ type: "SESSION_UPSERT", cursor: 11, session: { ...row, origin: "UI" } });
+    expect(send(event(failed)).failedCommand).toBeUndefined();
+    expect(send(event({ ...failed, duration_ms: 60_000 })).failedCommand).toBeDefined();
+  });
+
+  it("finds the failure again after a reload, with or without its Event", () => {
+    const base = snapshot();
+    const session = base.machines[0].sessions[0];
+    Object.assign(session, { state: "IDLE", health: health(40, "FAILED") });
+    expect(projectionView(base, 1_000)!.machines.get("machine-0")!.sessions[0].failedCommand).toEqual({});
+    base.machines[0].events = [{ id: 7, session_id: 1, at: 800, facts: failed }];
+    expect(projectionView(base, 1_000)!.machines.get("machine-0")!.sessions[0].failedCommand).toEqual({ exitCode: 1, reason: "OUT_OF_GPU_MEMORY" });
+  });
+});

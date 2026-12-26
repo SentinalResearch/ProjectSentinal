@@ -1,3 +1,4 @@
+import { exitText } from "./failure";
 import type { AgentAction } from "../protocol/AgentAction";
 import { estimateShort } from "./estimate";
 import type { CodingAgentView, Machine, Session, SessionProgress } from "./types";
@@ -56,8 +57,10 @@ export function progressCount(progress: SessionProgress): string | undefined {
 export function mergeProgress(
   previous: SessionProgress | undefined,
   next: SessionProgress | undefined,
+  health?: Session["health"],
 ): SessionProgress | undefined {
-  if (!next) return previous;
+  // Health that says nothing of progress: a new Command began. Without Health, nothing is known.
+  if (!next) return health && health.progress === undefined ? undefined : previous;
   if (previous && isPercentOnly(next) && !isPercentOnly(previous)) return previous;
   return next;
 }
@@ -89,9 +92,25 @@ export function formatSessionDuration(session: Session): string {
   return session.runningFor ?? session.result?.duration ?? "—";
 }
 
+/** "exit 1 · out of GPU memory" for a failed Command, or undefined when only that it failed is known. */
+export function failedCommandText({ failedCommand }: Session): string | undefined {
+  return failedCommand?.exitCode === undefined ? undefined : exitText(failedCommand.exitCode, failedCommand.reason);
+}
+
+/**
+ * What a Ctrl-C reaches: the Command running now. A terminal keeps the name of
+ * its first Command, so its name is used only when it says the same.
+ */
+export function interruptTarget(session: Session): string {
+  const { commandLabel: label, name } = session;
+  if (label === undefined || (label && name.includes(label))) return name;
+  return label ?? `the Command in ${name}`;
+}
+
 /** A session that belongs in Overview's "Needs you" grid and the sidebar's Overview badge count. */
 export function needsAttention(session: Session): boolean {
   if (session.state === "FAILED") return !session.dismissed;
+  if (session.failedCommand) return true;
   return session.state === "WAITING" || session.state === "STALLED";
 }
 
@@ -279,6 +298,9 @@ export function lastCheckpointPath(session: Session): string | null {
  * literal demo strings. Shared by Session Detail and Split View.
  */
 export function confirmConsequence(session: Session, machineName: string): string {
+  const target = interruptTarget(session);
+  // Another Command than the terminal is named after: say where it runs.
+  if (target !== session.name) return `Stops ${target}${session.commandLabel ? ` in ${session.name}` : ""} on ${machineName}.`;
   const kind = sessionKind(session);
   if (kind === "training" && session.progress) {
     const checkpoint = lastCheckpointPath(session);

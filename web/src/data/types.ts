@@ -105,6 +105,13 @@ export interface Session {
   machine: string;
   name: string;
   command?: string;
+  /**
+   * The running Command's short name, without paths or values. Null when one
+   * runs that may not be named here; absent when nothing is known.
+   */
+  commandLabel?: string | null;
+  /** The last Command here failed, the terminal is still open, and you have not looked yet. */
+  failedCommand?: { exitCode?: number; reason?: import("../protocol/FailureReason").FailureReason };
   project?: string;
   cwd?: string;
   state: SessionState;

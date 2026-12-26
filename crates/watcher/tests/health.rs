@@ -312,3 +312,22 @@ fn a_busy_gpu_is_the_point_of_an_ml_run_not_a_warning() {
     let health = tracker.observe(&Observation::output(Timestamp(1), "step"), &[]);
     assert_eq!(health.resources, protocol::HealthLevel::Good);
 }
+
+/// The owner's own Ctrl-C is not a failure to look into.
+#[test]
+fn a_command_stopped_with_ctrl_c_does_not_fail_the_session() {
+    let mut engine = watcher::EventEngine::new(None, Vec::new());
+    for (code, overall) in [(130, HealthOverall::Healthy), (1, HealthOverall::Failed)] {
+        let mut ended = command(1, "python train.py", 1);
+        engine.observe(&Observation {
+            at: Timestamp(1),
+            kind: watcher::ObservationKind::CommandStarted(ended.clone()),
+        });
+        ended.finish(code, Timestamp(2)).unwrap();
+        let update = engine.observe(&Observation {
+            at: Timestamp(2),
+            kind: watcher::ObservationKind::CommandFinished(ended),
+        });
+        assert_eq!(update.health.overall, overall, "exit {code}");
+    }
+}

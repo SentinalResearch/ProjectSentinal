@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { formatSessionFact } from "../../../data/format";
+import { failedCommandText, formatSessionFact } from "../../../data/format";
 import { inboxItems, lifecycle, type InboxGroup, type InboxItem, useLifecycle } from "../../../data/lifecycle";
 import { useSessionRemoval } from "../useSessionRemoval";
 import type { Session } from "../../../data/types";
@@ -111,7 +111,7 @@ export function IslandInbox({
                   <span className={styles.dot} data-state={item.session.state} aria-hidden="true" />
                   <button type="button" className={styles.inboxText} onClick={() => open(item)}>
                     <span className={styles.inboxName}>
-                      {item.session.name} {WORD[item.session.state]}
+                      {item.session.name} {item.session.failedCommand ? "failed" : WORD[item.session.state]}
                       {item.unread && <span className={styles.visuallyHidden}> · new</span>}
                     </span>
                     <span className={styles.inboxMeta}>
@@ -180,6 +180,7 @@ const WORD: Partial<Record<Session["state"], string>> = {
 };
 
 function detail(session: Session): string {
+  if (session.failedCommand) return failedCommandText(session) ?? "its last Command failed";
   if (session.state === "FAILED") return session.result?.summary ?? formatSessionFact(session);
   if (session.state === "INTERRUPTED") return "stopped";
   return session.result?.summary ?? formatSessionFact(session);

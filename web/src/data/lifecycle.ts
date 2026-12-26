@@ -169,6 +169,11 @@ const INBOX_STATES: Partial<Record<Session["state"], InboxGroup>> = {
   INTERRUPTED: "done",
 };
 
+/** Which part of the inbox a Session belongs in, if any. */
+function inboxGroup(session: Session): InboxGroup | undefined {
+  return session.failedCommand ? "needs" : INBOX_STATES[session.state];
+}
+
 export function notificationId(session: Session): string {
   return `${session.id}:${session.state}:${session.updatedAt ?? 0}`;
 }
@@ -178,11 +183,11 @@ export function inboxItems(terminals: Session[], life: LifecycleState): InboxIte
   const read = new Set(life.read);
   const cleared = new Set(life.cleared);
   return terminals
-    .filter((session) => !session.dismissed && INBOX_STATES[session.state] && !cleared.has(notificationId(session)))
+    .filter((session) => !session.dismissed && inboxGroup(session) && !cleared.has(notificationId(session)))
     .map((session) => ({
       id: notificationId(session),
       session,
-      group: INBOX_STATES[session.state] as InboxGroup,
+      group: inboxGroup(session) as InboxGroup,
       unread: !read.has(notificationId(session)),
     }))
     .sort(

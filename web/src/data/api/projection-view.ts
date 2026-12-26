@@ -88,12 +88,30 @@ function metricView(metrics: ProjectedMetrics | undefined): SessionMetrics | und
   };
 }
 
+/** As for notifications: a `sentinal watch` Session's Command always counts, any other from a minute on. */
+const LONG_COMMAND_MS = 60_000;
+/** Ctrl-C, Ctrl-Z, Ctrl-\\ and a closed pipe: someone ended it. */
+const ENDED_BY_A_PERSON = new Set([130, 131, 141, 146, 148]);
+
+/** What the last Command left behind, from its end; undefined when that is no failure to look into. */
+function failureOf(facts: ProjectedEventFacts, origin: Session["origin"]): Session["failedCommand"] {
+  if (facts.category !== "COMMAND_FINISHED" || facts.exit_code === 0 || ENDED_BY_A_PERSON.has(facts.exit_code)) return undefined;
+  if (origin !== "WATCH" && facts.duration_ms < LONG_COMMAND_MS) return undefined;
+  return { exitCode: facts.exit_code, ...(facts.reason ? { reason: facts.reason } : {}) };
+}
+
+const RUNS_A_COMMAND: ReadonlySet<string> = new Set(["RUNNING", "WAITING", "STALLED"]);
+
+const isCommandEdge = (facts: ProjectedEventFacts) => facts.category === "COMMAND_FINISHED" || facts.category === "COMMAND_STARTED";
+
 function mapSession(
   machineId: string,
   session: ProjectedSession,
   events: ProjectedEventSummary[],
   metrics: ProjectedMetrics[],
   now: number,
+  /** From a snapshot, not one changed row: what is absent is really absent. */
+  hydrating = false,
 ): Session {
   const relevantEvents = events
     .filter((event) => event.session_id === session.id)
@@ -102,6 +120,13 @@ function mapSession(
   const promptEvent = events
     .filter((event) => event.session_id === session.id && event.facts.category === "WAITING")
     .reduce<number | undefined>((latest, event) => Math.max(latest ?? 0, Number(event.id)), undefined);
+  const lastCommand = events
+    .filter((event) => event.session_id === session.id && isCommandEdge(event.facts))
+    .reduce<ProjectedEventSummary | undefined>((latest, event) => (latest && latest.at >= event.at ? latest : event), undefined);
+  const failedCommand = lastCommand
+    ? failureOf(lastCommand.facts, session.origin)
+    // Its Event is no longer kept: Health still says that it failed.
+    : hydrating && session.state === "IDLE" && session.origin === "WATCH" && session.health?.overall === "FAILED" ? {} : undefined;
   const latestMetrics = metrics
     .filter((entry) => entry.scope === "SESSION" && entry.session_id === session.id)
     .sort((left, right) => right.at - left.at)[0];
@@ -143,6 +168,8 @@ function mapSession(
     metrics: metricView(latestMetrics),
     dismissed: session.dismissed_at ? true : undefined,
     ...(promptEvent === undefined ? {} : { promptEventId: promptEvent }),
+    ...(failedCommand === undefined ? {} : { failedCommand }),
+    commandLabel: session.current_command_label ?? (RUNS_A_COMMAND.has(session.state) ? null : undefined),
     codingAgent,
     agentState: mapAgentState(session.agent_state),
     estimate: session.estimate ?? undefined,
@@ -185,7 +212,7 @@ function mapMachine(machine: ControlProjectedMachine, now: number): { machine: M
       credentialStatus: machine.freshness === "AUTH_EXPIRED" ? "EXPIRED" : undefined,
     },
     sessions: machine.sessions.map((session) =>
-      mapSession(machine.machine_id, session, machine.events, machine.metrics, now)),
+      mapSession(machine.machine_id, session, machine.events, machine.metrics, now, true)),
   };
 }
 
@@ -210,7 +237,7 @@ function replaceSession(sessions: Session[], session: Session): Session[] {
     ...sessions[index],
     ...session,
     events: sessions[index].events,
-    progress: mergeProgress(sessions[index].progress, session.progress),
+    progress: mergeProgress(sessions[index].progress, session.progress, session.health),
   };
   // A question that is over must never be answered as if it were still open.
   if (session.state !== "WAITING") {
@@ -253,9 +280,11 @@ export function applyProjectionMessage(
       const counted = facts.category === "PROGRESS" && facts.total !== null
         // A unit the dashboard does not know arrives as UNKNOWN: say no unit.
         ? { progress: { current: facts.current, total: facts.total, unit: facts.unit === "UNKNOWN" ? "" : facts.unit.toLowerCase() } } : undefined;
+      const origin = current.sessions.find((session) => session.id === sessionId)?.origin;
+      const failure = isCommandEdge(facts) ? { failedCommand: failureOf(facts, origin) } : undefined;
       current.sessions = current.sessions.map((session) => session.id === sessionId
-        ? { ...session, ...question, ...counted, events: [...(session.events ?? []), event] } : session);
-      events.push({ type: "EVENT_APPENDED", sessionId, event, ...(counted ? { sessionPatch: counted } : {}) });
+        ? { ...session, ...question, ...counted, ...failure, events: [...(session.events ?? []), event] } : session);
+      events.push({ type: "EVENT_APPENDED", sessionId, event, ...(counted || failure ? { sessionPatch: { ...counted, ...failure } } : {}) });
     } else if (change.metrics.scope === "SESSION" && change.metrics.session_id !== null) {
       const sessionId = compositeId(message.machine_id, change.metrics.session_id);
       const metrics = metricView(change.metrics);
