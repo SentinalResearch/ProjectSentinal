@@ -98,7 +98,8 @@ for target in "${TARGETS[@]}"; do
 done
 while read -r _ name; do
   [[ -z "$name" ]] && continue
-  printf '%s\n' "${expected_names[@]}" | grep -qxF -- "$name" ||
+  # No pipe: grep -q stops at a match, and pipefail would call that a failure.
+  grep -qxF -- "$name" <<<"$(printf '%s\n' "${expected_names[@]}")" ||
     sentinal_package_die "SHA256SUMS lists unexpected file '$name'"
 done <"$work/SHA256SUMS"
 

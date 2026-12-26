@@ -354,6 +354,21 @@ As built (2026-12-26):
 - The Recipe and its values are chosen on the web, not in `sentinal job`.
 - The native iOS app has no Jobs screen yet; "the phone" is the web page.
 
+Tried on the owner's PC (2026-12-26; two RTX 5060 Ti, driver 595, PyTorch
+2.11), with a small CUDA training run beside other work on the same card:
+
+- A frozen run kept its 0.7 GB and did no step. After a killed Sentinal and a
+  wake it trained on in the same process.
+- A stop after a checkpoint took 8 to 12 seconds and freed all its memory; the
+  resumed run read that checkpoint.
+- "I'm using this" had a `llama-server` answering on the GPU 22 seconds after
+  the press, with a checkpoint every 17 seconds. After "I'm done" the training
+  ran again in 19 seconds.
+- A `llama-server` that does not find its CUDA libraries runs on the CPU without
+  a word, so a model that holds no GPU memory after a minute is mentioned.
+- Not tried: a run that fills a card, several GPUs in one Job, and a freeze that
+  lasts for hours.
+
 **Demo:** during a training run press **I'm using this** on the phone. After the
 next checkpoint the GPU is free and the model answers. Press **I'm done**: the
 training continues at the step where it stopped.

@@ -31,7 +31,7 @@ export function pauseCost({ how, loses_ms: loses, ready_in_ms: ready, keeps_byte
   if (how === "NOW") {
     return loses === null ? "Frees the GPU. How much work is lost is not known." : `Frees the GPU. Loses ${about(loses)} of work.`;
   }
-  return `Frees the GPU. ${ready === null ? "When the next checkpoint comes is not known." : `Ready in about ${about(ready)}.`}`;
+  return `Frees the GPU. ${ready === null ? "When the next checkpoint comes is not known." : `Ready in ${ready < 30_000 ? "" : "about "}${about(ready)}.`}`;
 }
 
 /** What a paused Job goes on from, or null while it is not paused. */

@@ -52,8 +52,7 @@ impl Jobs {
                 JobState::Pausing => {
                     let saved = self.last_saved(job.id).and_then(|(_, saved)| saved.ok());
                     let wait = saved.and_then(|saved| next_save(&job, &saved, now));
-                    let time =
-                        wait.map_or(String::new(), |ms| format!(", in about {}", minutes(ms)));
+                    let time = wait.map_or(String::new(), |ms| format!(", in {}", about(ms)));
                     format!("Waits until \"{name}\" is paused{time}.")
                 }
                 _ => format!("Waits for \"{name}\"."),
@@ -113,7 +112,7 @@ impl Jobs {
         if let Some(wait) = wait {
             answers.push(JobAnswer::Wait);
             text.push(match wait.ready_in_ms {
-                Some(ms) => format!("Its next checkpoint comes in about {}.", minutes(ms)),
+                Some(ms) => format!("Its next checkpoint comes in {}.", about(ms)),
                 None => "When its next checkpoint comes is not known.".into(),
             });
         }
@@ -166,11 +165,32 @@ fn fits_beside(settings: &MachineUseSettings, memory: &Memory) -> bool {
     }
 }
 
-/// `about` this long, for a question.
+/// How long until something, for a question or a note.
+fn about(ms: i64) -> String {
+    match minutes(ms) {
+        short if ms < 30_000 => short,
+        long => format!("about {long}"),
+    }
+}
+
+/// This long, for a question.
 fn minutes(ms: i64) -> String {
     match (ms + 30_000) / 60_000 {
         0 => "less than a minute".into(),
         minutes if minutes < 120 => format!("{minutes} min"),
         minutes => format!("{} h {} min", minutes / 60, minutes % 60),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_short_wait_is_not_about_less_than_a_minute() {
+        assert_eq!(about(0), "less than a minute");
+        assert_eq!(about(29_999), "less than a minute");
+        assert_eq!(about(30_000), "about 1 min");
+        assert_eq!(about(150 * 60_000), "about 2 h 30 min");
     }
 }

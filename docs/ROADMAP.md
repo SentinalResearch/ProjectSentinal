@@ -476,7 +476,7 @@ its own approval. Their detailed design,
 - [ ] J3 Queue: approved lists run by themselves; states, crash recovery, retries, morning summary, Hands off
       J3.1 built (2026-12-26): approve and run a list, Hands off, staying awake, recovery. J3.2 built (2026-12-26): retries, time limit, runs, and one GPU for each Job. Still open: J3.3 messages and `ask_first`
 - [ ] J4 Pause: stop after a checkpoint, freeze, and I'm using this
-      Built (2026-12-26) on the web, the phone and `sentinal job`. Still open: a try on the owner's PC (GPU memory free after a stop, a frozen CUDA program), and the 2-hour reminder as a push message, which needs J3.3
+      Built (2026-12-26) on the web, the phone and `sentinal job`. Tried on the owner's PC with a small CUDA run and a real model (2026-12-26). Still open: the 2-hour reminder as a push message, which needs J3.3
 - [ ] J5 Both Machines on one board
 - [ ] JX Experiment on the owner's PC: GPU memory to RAM, and snapshots to disk; built only if the test Job passes
 

@@ -9,6 +9,8 @@ use protocol::{
     Timestamp,
 };
 
+/// A model that started this long ago holds GPU memory, if it uses any.
+const LOADED_MS: i64 = 60_000;
 /// One reminder after this long without GPU use.
 const REMIND_MS: i64 = 2 * 60 * 60_000;
 
@@ -167,6 +169,20 @@ impl Jobs {
         if in_use.model.is_some() && !self.model_runs(in_use)? {
             (in_use.model, in_use.model_started_at) = (None, None);
             in_use.notes.push("Your model has ended.".into());
+        }
+        let runs_for = in_use.model_started_at.map_or(0, |at| now.0 - at.0);
+        if in_use.model.is_some() && (LOADED_MS..LOADED_MS + 10_000).contains(&runs_for) {
+            // It answers, only slowly, so nothing else would say so.
+            let gpus = (self.host.memory)().gpus;
+            let mut holders = gpus.iter().flat_map(|gpu| &gpu.holders);
+            let note =
+                "Your model does not use the GPU. Its Recipe may lack a setting or a library.";
+            if !gpus.is_empty()
+                && !holders.any(|holder| holder.session_id == in_use.model)
+                && !in_use.notes.iter().any(|said| said == note)
+            {
+                in_use.notes.push(note.into());
+            }
         }
         if let Some(id) = in_use.job_id {
             let job = self.store.job(id)?;

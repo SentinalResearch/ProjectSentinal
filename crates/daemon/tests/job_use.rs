@@ -378,6 +378,22 @@ async fn a_model_that_does_not_end_is_asked_about() {
 }
 
 #[tokio::test]
+async fn a_model_that_runs_without_the_gpu_is_mentioned_once() {
+    for (uses, notes) in [(true, 0), (false, 1)] {
+        let s = setup(&format!("use-cpu-model-{uses}"));
+        s.choose(None).await;
+        s.take().await;
+        let model = s.in_use().unwrap().model;
+        s.holds(model.filter(|_| uses), 14);
+        s.later(30_000).await;
+        assert_eq!(s.in_use().unwrap().notes.len(), 0, "it may still load");
+        s.later(31_000).await;
+        s.later(2_000).await;
+        assert_eq!(s.in_use().unwrap().notes.len(), notes);
+    }
+}
+
+#[tokio::test]
 async fn a_restart_starts_no_second_model_and_the_machine_stays_the_owners() {
     let s = setup("use-restart");
     s.choose(None).await;

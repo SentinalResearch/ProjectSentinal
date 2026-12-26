@@ -145,6 +145,7 @@ describe.each([1440, 390])("pausing at %d px", (width) => {
 
 it("says what is not known, and adds nothing to a Job that cannot resume", () => {
   expect(pauseCost({ how: "NOW", loses_ms: null, ready_in_ms: null, keeps_bytes: null })).toContain("not known");
+  expect(pauseCost({ how: "AFTER_CHECKPOINT", loses_ms: 0, ready_in_ms: 0, keeps_bytes: null })).toContain("Ready in less than a minute.");
   expect([about(10_000), about(119 * MIN), about(125 * MIN)]).toEqual(["less than a minute", "119 min", "2 h 5 min"]);
   const draft = { ...EMPTY_DRAFT, command: "train", cwd: "~/work" };
   expect(specOf(draft)).not.toHaveProperty("spec.resume");
