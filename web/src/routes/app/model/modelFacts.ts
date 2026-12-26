@@ -1,4 +1,5 @@
 import type { ModelEngine } from "../../../protocol/ModelEngine";
+import type { ModelTestResult } from "../../../protocol/ModelTestResult";
 
 /** Models this release was measured with (docs/MODEL_ENGINE_DESIGN.md, `KNOWN_MODELS` in the daemon). */
 export const KNOWN_MODELS = [
@@ -59,3 +60,9 @@ export const SCREENS: Screen[] = [
     answers: [["Step 40 of 200, loss 2.02. Missed the epoch", "partly"], ["Step 20 of 200, which is wrong. Loss 2.02", "wrong"]],
   },
 ];
+
+/** Each kind of mistake in words, the common ones first. */
+export function mistakes({ wrong_line: line, made_up: invented, missed, failed }: ModelTestResult): string {
+  const kinds: [number, string][] = [[line, "wrong line"], [invented, "invented reason"], [missed, "missed reason"], [failed, "without an answer"]];
+  return kinds.filter(([count]) => count > 0).map(([count, what]) => `${count} ${what}${count > 1 && !what.startsWith("without") ? "s" : ""}`).join(", ") || "None";
+}

@@ -396,6 +396,7 @@ Prompt `prompts/11-milestone-4h-observability.md`; measurements in `docs/progres
 - [ ] 6.6 seen by the owner on a real failure on the PC
 - [x] 6.6 step 2, a small local model for what the rules miss, off by default: `sentinal think` (design `docs/EXPLAIN_FAILURES_MODEL_DESIGN.md`)
 - [x] Settings → Local model: turn it on per Machine, choose between the model files and engines that are there, and ask it real cases with known answers (2026-12-26)
+- [x] A full test there: 120 labelled failures, with right answers, mistakes, times and memory kept per Machine, model and engine to compare (2026-12-26)
 - [x] `sentinal-engine` for that model on a Mac, built on llama.cpp: a typical answer in 0.10 s instead of 0.44 s (E0 and E1 of `docs/MODEL_ENGINE_DESIGN.md`, 2026-12-26)
 - [x] `sentinal-engine` on Linux, twice as fast on processors with AVX-512; not loaded when memory is short (E2, 2026-12-26)
 - [x] `sentinal-engine` in the release, with the model as a signed separate download (E3; published 2026-12-26 as `model-1`)

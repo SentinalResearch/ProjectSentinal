@@ -9,6 +9,7 @@ import page from "../page/Page.module.css";
 import { PickList, Switch, type PickOption } from "../page/Parts";
 import parts from "../page/Parts.module.css";
 import { ENGINES, KNOWN_MODELS, QUESTIONS } from "./modelFacts";
+import { FullTest } from "./FullTest";
 import { TryModel } from "./TryModel";
 import { useLocalModel } from "./useLocalModel";
 
@@ -77,9 +78,12 @@ function OnMachine({ machine, choice }: { machine: Machine; choice: React.ReactN
             <PickList label="Engine" value={model.engine} disabled={busy} options={engineOptions(model)} onChange={(next) => model.model && set({ model: model.model, engine: next })} />
             <p className={parts.dim}>Measured on a Mac M4 with 51 real failures. On a processor with AVX-512 the Sentinal engine takes 0.14 s.</p>
           </PageSection>
-          <TryModel model={model} busy={busy} onAsk={(question) => change({ type: "TRY_LOCAL_MODEL", ...question })} />
         </>
       )}
+      {model && (model.on || model.results.length > 0) && (
+        <FullTest machine={machine} model={model} busy={busy} onTest={(run) => void change({ type: "TEST_LOCAL_MODEL", run })} />
+      )}
+      {model?.on && <TryModel model={model} busy={busy} onAsk={(question) => change({ type: "TRY_LOCAL_MODEL", ...question })} />}
     </>
   );
 }

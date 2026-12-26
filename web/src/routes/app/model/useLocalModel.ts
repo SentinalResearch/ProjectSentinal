@@ -12,7 +12,7 @@ function reason(error: unknown): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** One Machine's local model, read again while the page is open, faster while a question waits. */
+/** One Machine's local model, read again while the page is open, faster while a question waits or a test runs. */
 export function useLocalModel(machineId: string) {
   const [model, setModel] = useState<LocalModel | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -30,7 +30,7 @@ export function useLocalModel(machineId: string) {
     }
   }, [machineId]);
 
-  const waits = model?.tries.some(({ state }) => state === "WAITING") ?? false;
+  const waits = model !== null && (model.test !== null || model.tries.some(({ state }) => state === "WAITING"));
   useEffect(() => {
     void refresh();
     const timer = setInterval(() => {

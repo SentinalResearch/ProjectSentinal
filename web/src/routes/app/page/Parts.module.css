@@ -309,6 +309,9 @@ a.pill:hover {
     border: 0;
     text-align: left;
   }
+  .wide .num {
+    text-align: left;
+  }
   .wide td[data-name]::before {
     content: attr(data-name) " ";
     color: var(--text-2);
