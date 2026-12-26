@@ -24,19 +24,19 @@ test("a Job is checked, runs in an approved list, and is stopped", async ({ page
   await add("e2e list", "/tmp");
   await add("e2e lost", "/tmp/no-such-folder-for-sentinal");
 
-  await expect(jobs.getByRole("region", { name: "Needs attention" })).toContainText("Folder not found: /tmp/no-such-folder-for-sentinal");
-  const ready = jobs.getByRole("region", { name: "Ready" });
+  await expect(jobs.getByRole("region", { name: "Needs you" })).toContainText("Folder not found: /tmp/no-such-folder-for-sentinal");
+  const ready = jobs.getByRole("region", { name: "Next" });
   await expect(ready).toContainText("e2e list");
-  await expect(jobs.getByRole("region", { name: "Running now" })).toHaveCount(0);
+  await expect(jobs.getByRole("region", { name: "Now" })).toHaveCount(0);
 
   // An approved list runs by itself (J3): what runs is shown before it is approved.
-  await jobs.getByRole("button", { name: /^Run a list/ }).first().click();
-  const list = jobs.getByRole("form", { name: /^Run a list on/ });
+  await jobs.getByRole("button", { name: /^Approve for tonight/ }).first().click();
+  const list = jobs.getByRole("form", { name: /^Approve for tonight on/ });
   await expect(list).toContainText("ls -la | cat");
   await expect(list).not.toContainText("e2e lost");
-  await list.getByRole("button", { name: "Start this list" }).click();
+  await list.getByRole("button", { name: "Approve and start" }).click();
   await expect(list).toHaveCount(0);
-  const running = jobs.getByRole("region", { name: "Running now" });
+  const running = jobs.getByRole("region", { name: "Now" });
   await expect(running.getByRole("link", { name: "e2e list" })).toHaveAttribute("href", /\/app\/sessions\//, { timeout: 15_000 });
   await expect(jobs.getByText(/^1 of 1 approved job left/)).toBeVisible();
   await running.getByRole("button", { name: /^Stop: e2e list/ }).click();

@@ -13,8 +13,7 @@ describe("settingsTabs", () => {
 });
 
 describe("the Set up a Machine guide", () => {
-  it("is a Settings tab in every mode", () => {
-    expect(settingsTabs(false).map((tab) => tab.key)).toContain("setup");
-    expect(settingsTabs(true).map((tab) => tab.key)).toContain("setup");
+  it("belongs to Machines and is no tab of its own", () => {
+    expect(settingsTabs(false).map((tab) => tab.key)).toEqual(["machines", "model", "agents", "notifications", "diagnostics", "account"]);
   });
 });

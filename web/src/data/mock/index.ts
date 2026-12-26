@@ -6,6 +6,7 @@ import type { AuthState, NotificationRuleSet, Session } from "../types";
 import { mockInsight, mockMetrics } from "./insights";
 import { acquireLiveUpdates, resolvePrompt } from "./live";
 import { mockChangeJobs, mockJobs } from "./jobs";
+import { mockLocalModel } from "./localModel";
 import { mockComplete, mockSearch } from "./search";
 import { delay, emit, findSession, store, subscribe as subscribeStore, updateSession, appendEvent } from "./store";
 
@@ -210,6 +211,7 @@ export const mockAdapter: DataAdapter = {
   },
 
   getJobs: mockJobs,
+  localModel: mockLocalModel,
   changeJobs: mockChangeJobs,
 
   async saveRecipe(machineId: string, recipe: import("../types").Recipe) {

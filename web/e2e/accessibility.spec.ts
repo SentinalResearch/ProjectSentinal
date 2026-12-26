@@ -49,7 +49,7 @@ test.beforeAll(async () => {
   sessionPath = `/app/sessions/${session.machine_id}:${session.id}`;
 });
 
-const SETTINGS = ["machines", "agents", "notifications", "diagnostics", "account"].map((tab) => `/app/settings/${tab}`);
+const SETTINGS = ["machines", "model", "agents", "notifications", "diagnostics", "account", "setup"].map((tab) => `/app/settings/${tab}`);
 const PAGES = [
   "/app/overview",
   "/app/split",
@@ -149,7 +149,7 @@ for (const theme of THEMES) {
       await check("notifications");
       await page.keyboard.press("Escape");
       await page.goto("/app/settings/machines");
-      await page.getByRole("button", { name: /Add Machine/ }).first().click();
+      await page.getByRole("button", { name: "Add a Machine" }).first().click();
       await expect(page.getByRole("dialog", { name: "Add Machine" })).toBeVisible();
       await check("Add Machine");
       expect(broken).toEqual([]);

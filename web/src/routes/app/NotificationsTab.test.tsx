@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import { ThemeProvider } from "../../context/ThemeContext";
 import { dataAdapter } from "../../data";
 import { resetSimulation } from "../../data/mock/simulation";
 import { AppShell } from "./AppShell";
+import { browserName } from "./NotificationDevices";
 import { SettingsPage } from "./SettingsPage";
 
 function renderNotifications() {
@@ -26,7 +27,7 @@ function renderNotifications() {
   );
 }
 
-const cell = (name: string) => screen.findByRole("button", { name }, { timeout: 5000 });
+const kind = (name: string) => screen.findByRole("switch", { name }, { timeout: 5000 });
 
 describe("NotificationsTab", () => {
   beforeAll(() => {
@@ -35,42 +36,60 @@ describe("NotificationsTab", () => {
   beforeEach(() => resetSimulation());
   afterEach(() => vi.restoreAllMocks());
 
-  it("shows the daemon defaults: checkpoint and progress off, even for a Session with progress", async () => {
+  it("shows the daemon defaults: checkpoint and progress off", async () => {
     renderNotifications();
-    expect(await cell("Qwen Training on RTX-PC: finished")).toHaveAttribute("aria-pressed", "true");
-    expect(await cell("Qwen Training on RTX-PC: checkpoint")).toHaveAttribute("aria-pressed", "false");
-    expect(await cell("Qwen Training on RTX-PC: progress")).toHaveAttribute("aria-pressed", "false");
+    expect(await kind("Finished")).toBeChecked();
+    expect(await kind("Checkpoint saved")).not.toBeChecked();
+    expect(await kind("Progress")).not.toBeChecked();
   });
 
-  it("presents native notification enablement as the primary action", async () => {
+  it("offers to turn this device on", async () => {
     renderNotifications();
-
-    const button = await screen.findByRole("button", { name: "Enable notifications on this device" });
-    expect(button.className).toContain("primary");
-    expect(button).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Turn on here" })).toBeEnabled();
   });
 
-  it("a Session without an override follows its own Machine's default only", async () => {
+  it("changes every Machine at once, or one of them", async () => {
     renderNotifications();
     const user = userEvent.setup();
     const setRule = vi.spyOn(dataAdapter.notifications, "setRule");
+    await user.click(await kind("Progress"));
+    expect(new Set(setRule.mock.calls.map(([id]) => id))).toEqual(new Set(["rtx:default", "mini:default", "mbp:default"]));
+    setRule.mockClear();
 
-    await user.click(await cell("Default for new sessions on RTX-PC: finished"));
-
-    expect(setRule).toHaveBeenCalledWith("rtx:default", expect.objectContaining({ finished: false }));
-    expect(await cell("Qwen Training on RTX-PC: finished")).toHaveAttribute("aria-pressed", "false");
-    expect(await cell("Default for new sessions on Mac Mini: finished")).toHaveAttribute("aria-pressed", "true");
+    await user.click(within(screen.getByRole("group", { name: "Machine" })).getByRole("button", { name: "RTX-PC" }));
+    await user.click(await kind("Finished"));
+    expect(setRule.mock.calls).toEqual([["rtx:default", expect.objectContaining({ finished: false, progress: true })]]);
+    await user.click(screen.getByRole("button", { name: "All Machines" }));
+    expect(await kind("Finished")).not.toBeChecked();
+    expect(screen.getByText(/On for some Machines only/)).toBeInTheDocument();
   });
 
-  it("rolls a toggle back and says so when the Machine refuses the rule", async () => {
+  it("lists only Sessions that differ, and lets one be like the rest again", async () => {
     renderNotifications();
     const user = userEvent.setup();
-    vi.spyOn(dataAdapter.notifications, "setRule").mockRejectedValueOnce(new Error("Machine offline"));
-
-    const button = await cell("Qwen Training on RTX-PC: stalled");
-    await user.click(button);
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("Machine offline");
-    await waitFor(() => expect(button).toHaveAttribute("aria-pressed", "true"));
+    const own = within(await screen.findByRole("region", { name: "Own choices" }, { timeout: 5000 }));
+    expect(own.queryByRole("group")).not.toBeInTheDocument();
+    await user.selectOptions(own.getByLabelText("Another Session"), "qwen");
+    const qwen = within(own.getByRole("group", { name: "Qwen Training on RTX-PC" }));
+    await user.click(qwen.getByRole("button", { name: "Checkpoint saved" }));
+    await user.click(qwen.getByRole("button", { name: "Stalled" }));
+    expect(qwen.getByText("RTX-PC. Also: checkpoint saved. Not: stalled")).toBeInTheDocument();
+    await user.click(qwen.getByRole("button", { name: "Same as the rest" }));
+    expect(qwen.getByText("RTX-PC. The same as the rest.")).toBeInTheDocument();
   });
+
+  it("rolls a switch back and says so when the Machine refuses the rule", async () => {
+    renderNotifications();
+    const user = userEvent.setup();
+    vi.spyOn(dataAdapter.notifications, "setRule").mockRejectedValue(new Error("Machine offline"));
+    const stalled = await kind("Stalled");
+    await user.click(stalled);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Machine offline");
+    await waitFor(() => expect(stalled).toBeChecked());
+  });
+});
+
+it("names a browser the way its owner does", () => {
+  expect(browserName("Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 Version/19.0 Mobile Safari/604.1")).toBe("Safari on iPhone");
+  expect(browserName("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/140.0 Safari/537.36")).toBe("Chrome on Mac");
 });

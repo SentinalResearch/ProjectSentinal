@@ -3,30 +3,35 @@ import { Link } from "react-router-dom";
 
 import { Input } from "../../../components/Input";
 import { dataAdapter } from "../../../data";
+import { listSentence } from "../../../data/jobQueue";
 import { useEffectText, useText } from "../../../data/jobPause";
 import type { JobChange, MachineJobs } from "../../../data/jobs";
 import type { Recipe } from "../../../data/types";
 import type { MachineUseSettings } from "../../../protocol/MachineUseSettings";
 import { Choices } from "../page/Page";
 import page from "../page/Page.module.css";
+import parts from "../page/Parts.module.css";
 import styles from "./Jobs.module.css";
-import { Question } from "./PauseControls";
+import { dayClock } from "./jobText";
 
+const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 const GIB = 1024 ** 3;
 const NONE = "";
 
-/** "I'm using this" and "I'm done" for one Machine, and what they do (J4). */
-export function MachineUseLine({ list, machine, busy, onChange }: {
+/** What one Machine does by itself with its Jobs, and taking it for yourself (J3, J4). */
+export function MachineLine({ list, machine, now, busy, onChange }: {
   list: MachineJobs;
   machine: string;
+  now: number;
   busy: boolean;
   /** Resolves to true when the Machine did it. */
   onChange: (change: JobChange) => Promise<boolean>;
 }) {
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [choosing, setChoosing] = useState(false);
-  const { machineId, queue } = list;
+  const { machineId, queue, jobs } = list;
   const settings = queue?.use_settings ?? null;
+  // A Machine on an older release cannot be taken.
   const offered = settings !== null;
 
   useEffect(() => {
@@ -43,12 +48,7 @@ export function MachineUseLine({ list, machine, busy, onChange }: {
     };
   }, [machineId, offered]);
 
-  // A Machine on an older release cannot do it.
-  if (!queue || !settings) return null;
-  const use = queue.in_use;
-  const question = use?.question;
-  const choose = settings.recipe_id ? "Change your model" : "Choose your model";
-  if (choosing) {
+  if (choosing && settings) {
     return (
       <UseForm
         machine={machine}
@@ -60,36 +60,54 @@ export function MachineUseLine({ list, machine, busy, onChange }: {
       />
     );
   }
+
+  const use = queue?.in_use;
+  const runs = queue?.list?.ended === null;
+  const choose = settings?.recipe_id ? "Change your model" : "Choose your model";
+  const sentence = queue && listSentence(queue, jobs, now, dayClock);
   return (
-    <div className={styles.queue} role="group" aria-label={`Use ${machine}`}>
-      <span className={page.where}>{machine}</span>
-      {use ? <p className={styles.queueState}>{useText(use)}</p> : <p className={styles.note}>{useEffectText(settings, recipes)}</p>}
-      {use?.notes.map((note) => <p key={note} className={styles.note}>{note}</p>)}
-      {question && (
-        <Question
-          question={question}
-          about="your model"
-          busy={busy}
-          onAnswer={(answer) => void onChange({ type: "ANSWER_MACHINE_USE", question_id: question.id, answer })}
-        />
-      )}
-      <div className={styles.actions}>
+    <div className={styles.machine} role="group" aria-label={`Jobs on ${machine}`}>
+      <div className={styles.machineText}>
+        <h3 className={styles.machineName}>{machine}</h3>
+        {use && <p className={styles.queueState}>{useText(use)}</p>}
+        {use?.notes.map((note) => <p key={note} className={styles.note}>{note}</p>)}
+        {queue?.hands_off && <p className={styles.queueState}>Hands off. Nothing starts by itself.</p>}
+        {sentence && <p>{sentence}</p>}
+        {queue?.notes.map((note) => <p key={note} className={styles.note}>{note}</p>)}
+        {!use && settings && <p className={styles.note}>"I'm using this" {lower(useEffectText(settings, recipes))}</p>}
+        {!use && !sentence && !settings && !queue?.hands_off && <p className={styles.note}>A job starts here when you press Start.</p>}
+      </div>
+      <div className={parts.tools}>
         {use?.modelSessionId && (
-          <Link className={page.action} to={`/app/sessions/${encodeURIComponent(use.modelSessionId)}`}>Open your model</Link>
+          <Link className={parts.link} to={`/app/sessions/${encodeURIComponent(use.modelSessionId)}`}>Open your model</Link>
         )}
-        {!use && (
-          <button type="button" className={page.action} disabled={busy} aria-label={`I'm using this: ${machine}`} onClick={() => void onChange({ type: "TAKE_MACHINE" })}>
+        {!use && settings && (
+          <button type="button" className={parts.link} aria-label={`${choose}: ${machine}`} onClick={() => setChoosing(true)}>{choose}</button>
+        )}
+        {runs && (
+          <button type="button" className={parts.link} disabled={busy} aria-label={`End the list: ${machine}`} onClick={() => void onChange({ type: "END_JOB_LIST" })}>
+            End the list
+          </button>
+        )}
+        {queue && (runs || queue.hands_off) && (
+          <button
+            type="button"
+            className={parts.pill}
+            disabled={busy}
+            aria-label={`${queue.hands_off ? "Let the queue go on" : "Hands off"}: ${machine}`}
+            onClick={() => void onChange({ type: "SET_HANDS_OFF", on: !queue.hands_off })}
+          >
+            {queue.hands_off ? "Let the queue go on" : "Hands off"}
+          </button>
+        )}
+        {!use && settings && (
+          <button type="button" className={parts.pill} disabled={busy} aria-label={`I'm using this: ${machine}`} onClick={() => void onChange({ type: "TAKE_MACHINE" })}>
             I'm using this
           </button>
         )}
         {use && use.state !== "GIVING_BACK" && (
-          <button type="button" className={page.action} disabled={busy} aria-label={`I'm done: ${machine}`} onClick={() => void onChange({ type: "GIVE_BACK_MACHINE" })}>
+          <button type="button" className={parts.go} disabled={busy} aria-label={`I'm done: ${machine}`} onClick={() => void onChange({ type: "GIVE_BACK_MACHINE" })}>
             I'm done
-          </button>
-        )}
-        {!use && (
-          <button type="button" className={page.action} aria-label={`${choose}: ${machine}`} onClick={() => setChoosing(true)}>
-            {choose}
           </button>
         )}
       </div>

@@ -1,0 +1,69 @@
+/* Test cases for the local model: what it was shown, and how it did. */
+.case {
+  display: grid;
+  gap: 10px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+}
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin: 0;
+  font-size: 15px;
+}
+.head code {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+.line mark {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.verdict {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0;
+}
+.verdict::before {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--s-running-fg);
+}
+.verdict[data-verdict="partly"]::before {
+  background: var(--s-waiting-fg);
+}
+.verdict[data-verdict="wrong"]::before {
+  background: var(--s-failed-fg);
+}
+.answers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 12px 32px;
+}
+.own {
+  display: grid;
+  gap: 6px;
+}
+.own textarea {
+  width: 100%;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 2px solid var(--text-1);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: 16px;
+  resize: vertical;
+}
+.own textarea:focus-visible {
+  outline: 2px solid var(--accent-fg);
+  outline-offset: 3px;
+}

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentInfo } from "../../protocol/AgentInfo";
+import { mayText } from "./agentLevels";
 import { AgentsTab } from "./AgentsTab";
 
 const calls = vi.hoisted(() => ({
@@ -23,33 +24,50 @@ beforeEach(() => {
   vi.clearAllMocks();
   calls.list.mockResolvedValue([CLAUDE]);
   calls.revoke.mockResolvedValue(undefined);
+  calls.activity.mockResolvedValue({ agent: CLAUDE, via: "via claude (level 0)", total_calls: 0, calls: [] });
 });
 
+const agent = (name: RegExp) => screen.findByRole("radio", { name });
+
 describe("AgentsTab", () => {
-  it("lists agents with their level and never a token", async () => {
+  it("lists agents with their level and never a key", async () => {
     render(<AgentsTab />);
-    const row = await screen.findByRole("row", { name: /claude/ });
-    expect(within(row).getByText("0 · Observe")).toBeInTheDocument();
+    const claude = (await agent(/claude/)).closest("label")!;
+    expect(claude).toHaveTextContent("Look");
+    expect(claude).toHaveTextContent("never used");
     expect(document.body.textContent).not.toMatch(/sat_/);
+  });
+
+  it("says what the chosen agent may do, and what no agent may", async () => {
+    calls.list.mockResolvedValue([CLAUDE, { ...CLAUDE, id: "agt_2", name: "codex", level: "SUGGEST" }]);
+    render(<AgentsTab />);
+    await userEvent.setup().click(await agent(/codex/));
+    const about = within(screen.getByRole("region", { name: "codex" }));
+    const answers = about.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").at(-1)!.textContent);
+    expect(answers).toEqual(["Yes", "Yes", "Yes", "Yes", "Never", "Never"]);
+    expect(mayText({ what: "", level: "ANNOTATE" }, "OBSERVE")).toBe("No");
   });
 
   it("offers levels 0 to 2 only", async () => {
     render(<AgentsTab />);
-    const level = await screen.findByLabelText("Level");
-    const options = within(level).getAllByRole("option").map((option) => option.textContent);
-    expect(options).toEqual(["0 · Observe", "1 · Annotate", "2 · Suggest"]);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Add an agent" }));
+    const levels = within(screen.getByRole("radiogroup", { name: "Level" })).getAllByRole("radio");
+    expect(levels.map((level) => level.closest("label")!.textContent)).toEqual([
+      expect.stringMatching(/^Look/), expect.stringMatching(/^Add notes/), expect.stringMatching(/^Suggest/),
+    ]);
   });
 
-  it("shows a new token once with the MCP command, then forgets it", async () => {
+  it("shows a new key once with the MCP command, then forgets it", async () => {
     const user = userEvent.setup();
     calls.create.mockResolvedValue({ agent: { ...CLAUDE, id: "agt_00aa11bb22cc33dd", name: "codex" }, token: TOKEN });
     render(<AgentsTab />);
-    await user.type(await screen.findByLabelText("Name"), "codex");
-    await user.selectOptions(screen.getByLabelText("Level"), "SUGGEST");
-    await user.click(screen.getByRole("button", { name: "Create agent" }));
+    await user.click(await screen.findByRole("button", { name: "Add an agent" }));
+    await user.type(screen.getByLabelText("Name"), "codex");
+    await user.click(screen.getByRole("radio", { name: /^Suggest/ }));
+    await user.click(screen.getByRole("button", { name: "Create key" }));
 
     expect(calls.create).toHaveBeenCalledWith("codex", "SUGGEST");
-    const reveal = await screen.findByRole("region", { name: "New agent token" });
+    const reveal = await screen.findByRole("region", { name: "New agent key" });
     expect(within(reveal).getByText(TOKEN)).toBeInTheDocument();
     expect(within(reveal).getByText(/sentinal mcp --control/)).toBeInTheDocument();
     expect(within(reveal).getByText(/shown only now/i)).toBeInTheDocument();
@@ -62,21 +80,22 @@ describe("AgentsTab", () => {
   it("checks the name before asking the control", async () => {
     const user = userEvent.setup();
     render(<AgentsTab />);
-    await user.type(await screen.findByLabelText("Name"), "rm -rf");
-    await user.click(screen.getByRole("button", { name: "Create agent" }));
+    await user.click(await screen.findByRole("button", { name: "Add an agent" }));
+    await user.type(screen.getByLabelText("Name"), "rm -rf");
+    await user.click(screen.getByRole("button", { name: "Create key" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/letters, digits/);
     expect(calls.create).not.toHaveBeenCalled();
   });
 
-  it("revokes only after confirming", async () => {
+  it("takes a key away only after confirming", async () => {
     const user = userEvent.setup();
     render(<AgentsTab />);
-    const row = await screen.findByRole("row", { name: /claude/ });
-    await user.click(within(row).getByRole("button", { name: "Revoke…" }));
+    const take = await screen.findByRole("button", { name: "Take its key away…" });
+    await user.click(take);
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
     expect(calls.revoke).not.toHaveBeenCalled();
-    await user.click(within(row).getByRole("button", { name: "Keep" }));
-    await user.click(within(row).getByRole("button", { name: "Revoke…" }));
-    await user.click(within(row).getByRole("button", { name: "Revoke" }));
+    await user.click(take);
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Take it away" }));
     await waitFor(() => expect(calls.revoke).toHaveBeenCalledWith(CLAUDE.id));
   });
 
@@ -86,26 +105,23 @@ describe("AgentsTab", () => {
     expect(await screen.findByText(/only on the control Machine/i)).toBeInTheDocument();
   });
 
-  it("shows what an agent did, attributed to it (6.0)", async () => {
-    const user = userEvent.setup();
+  it("shows what an agent did, and what it was refused (6.0)", async () => {
     calls.activity.mockResolvedValue({
       agent: CLAUDE,
       via: "via claude (level 0)",
       total_calls: 3,
       calls: [
-        { at: new Date(2026, 10, 1, 9, 5, 7).getTime(), tool: "snapshot", outcome: "ALLOWED" },
-        { at: new Date(2026, 10, 1, 9, 5, 1).getTime(), tool: "propose_events", outcome: "DENIED" },
+        { at: Date.now() - 4 * 60_000, tool: "snapshot", outcome: "ALLOWED" },
+        { at: Date.now() - 60 * 60_000, tool: "propose_events", outcome: "DENIED" },
       ],
     });
     render(<AgentsTab />);
-    const row = await screen.findByRole("row", { name: /claude/ });
-    await user.click(within(row).getByRole("button", { name: "Activity" }));
+    const did = within(await screen.findByRole("region", { name: "What it did" }));
+    expect(await did.findByText("3 calls since the control started.")).toBeInTheDocument();
     expect(calls.activity).toHaveBeenCalledWith(CLAUDE.id);
-    const panel = await screen.findByRole("region", { name: "claude activity" });
-    expect(within(panel).getByText("via claude (level 0) · 3 calls")).toBeInTheDocument();
-    const items = within(panel).getAllByRole("listitem").map((item) => item.textContent);
-    expect(items).toEqual(["09:05:07snapshotserved", "09:05:01propose_eventsrefused: level too low"]);
-    await user.click(within(row).getByRole("button", { name: "Hide activity" }));
-    expect(screen.queryByRole("region", { name: "claude activity" })).not.toBeInTheDocument();
+    expect(did.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent))).toEqual([
+      ["4 min ago", "snapshot", "Allowed"],
+      ["1 h ago", "propose_events", "Refused: its level is Look"],
+    ]);
   });
 });

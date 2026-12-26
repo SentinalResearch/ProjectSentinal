@@ -66,35 +66,35 @@ export function PhoneSettingsHome() {
       <section aria-label="Settings">
         <div className={styles.sectionHead}>Settings</div>
         <Link className={styles.linkRow} to="/app/settings/machines">
-          <span className={styles.rowTitle}>Machines &amp; tokens</span>
+          <span className={styles.rowTitle}>Machines</span>
           <span className={styles.rowMeta}>
             {online} of {machines.length} online
           </span>
           <span className={styles.chevron} aria-hidden="true">›</span>
         </Link>
+        <Link className={styles.linkRow} to="/app/settings/model">
+          <span className={styles.rowTitle}>Local model</span>
+          <span className={styles.rowMeta}>Finds why a command failed</span>
+          <span className={styles.chevron} aria-hidden="true">›</span>
+        </Link>
         <Link className={styles.linkRow} to="/app/settings/agents">
           <span className={styles.rowTitle}>Agent access</span>
-          <span className={styles.rowMeta}>AI agent tokens and levels</span>
+          <span className={styles.rowMeta}>What each agent may do</span>
           <span className={styles.chevron} aria-hidden="true">›</span>
         </Link>
         <Link className={styles.linkRow} to="/app/settings/notifications">
           <span className={styles.rowTitle}>Notifications</span>
-          <span className={styles.rowMeta}>Push and per-Session rules</span>
+          <span className={styles.rowMeta}>Where and about what</span>
           <span className={styles.chevron} aria-hidden="true">›</span>
         </Link>
         <Link className={styles.linkRow} to="/app/settings/diagnostics">
           <span className={styles.rowTitle}>Diagnostics</span>
-          <span className={styles.rowMeta}>Network test between devices</span>
+          <span className={styles.rowMeta}>How fast Sentinal answers</span>
           <span className={styles.chevron} aria-hidden="true">›</span>
         </Link>
         <Link className={styles.linkRow} to="/app/settings/account">
           <span className={styles.rowTitle}>Account</span>
           <span className={styles.rowMeta}>Password and this browser</span>
-          <span className={styles.chevron} aria-hidden="true">›</span>
-        </Link>
-        <Link className={styles.linkRow} to="/app/settings/setup">
-          <span className={styles.rowTitle}>Set up a Machine</span>
-          <span className={styles.rowMeta}>Install and connect another computer</span>
           <span className={styles.chevron} aria-hidden="true">›</span>
         </Link>
       </section>

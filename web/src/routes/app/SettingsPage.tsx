@@ -7,6 +7,7 @@ import { AccountTab } from "./AccountTab";
 import { AgentsTab } from "./AgentsTab";
 import { DiagnosticsTab } from "./DiagnosticsTab";
 import { MachinesTab } from "./MachinesTab";
+import { ModelTab } from "./model/ModelTab";
 import { NotificationsTab } from "./NotificationsTab";
 import { SetupGuideTab } from "./SetupGuideTab";
 import { SimulationTab } from "./SimulationTab";
@@ -17,12 +18,36 @@ import { useIsPhone } from "../../hooks/useViewport";
 import { BackBar } from "./phone/BackBar";
 import { PhoneSettingsHome } from "./phone/SettingsHome";
 import { PageTitle } from "./phone/PageTitle";
-import phone from "./phone/phone.module.css";
 
 const TABS = settingsTabs(isMockData);
 
 function normalizeTab(tab: string | undefined): SettingsTabKey {
-  return TABS.some((t) => t.key === tab) ? (tab as SettingsTabKey) : "machines";
+  // The setup guide belongs to Machines and is no tab of its own.
+  return tab === "setup" || TABS.some((t) => t.key === tab) ? (tab as SettingsTabKey) : "machines";
+}
+
+function Tab({ active }: { active: SettingsTabKey }) {
+  switch (active) {
+    case "machines":
+      return <MachinesTab />;
+    case "model":
+      return <ModelTab />;
+    case "agents":
+      return <AgentsTab />;
+    case "notifications":
+      return <NotificationsTab />;
+    case "diagnostics":
+      return <DiagnosticsTab />;
+    default:
+      // These still bring their own heading and columns.
+      return (
+        <div className={styles.main}>
+          {active === "account" && <AccountTab />}
+          {active === "setup" && <SetupGuideTab />}
+          {active === "simulation" && isMockData && <SimulationTab />}
+        </div>
+      );
+  }
 }
 
 /** design_handoff_sentinal/design/SentinalSettings.dc.html */
@@ -39,38 +64,24 @@ export function SettingsPage() {
     return (
       <>
         <BackBar parentLabel="Settings" parentPath="/app/settings" />
-        <div className={phone.page}>
+        <Page dense>
           <PageTitle>Settings</PageTitle>
-          {active === "machines" && <MachinesTab />}
-          {active === "agents" && <AgentsTab />}
-          {active === "notifications" && <NotificationsTab />}
-          {active === "diagnostics" && <DiagnosticsTab />}
-          {active === "account" && <AccountTab />}
-          {active === "setup" && <SetupGuideTab />}
-          {active === "simulation" && isMockData && <SimulationTab />}
-        </div>
+          <Tab active={active} />
+        </Page>
       </>
     );
   }
 
   return (
-    <Page>
+    <Page dense>
       <PageHeading heavy="Settings" compact />
       <Choices
         label="Settings sections"
-        value={active}
+        value={active === "setup" ? "machines" : active}
         options={TABS.map((t) => ({ value: t.key, label: t.label }))}
         onChange={(key) => navigate(`/app/settings/${key}`)}
       />
-      <div className={styles.main}>
-        {active === "machines" && <MachinesTab />}
-        {active === "agents" && <AgentsTab />}
-        {active === "notifications" && <NotificationsTab />}
-        {active === "diagnostics" && <DiagnosticsTab />}
-        {active === "account" && <AccountTab />}
-        {active === "setup" && <SetupGuideTab />}
-        {active === "simulation" && isMockData && <SimulationTab />}
-      </div>
+      <Tab active={active} />
       <MockBadge />
     </Page>
   );

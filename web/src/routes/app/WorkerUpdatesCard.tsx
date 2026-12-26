@@ -40,7 +40,7 @@ function statusText(machine: RegistryMachine): string | null {
  * §11). Each updates on its own, from its own pinned control, after a
  * confirmation; live terminals need a second, explicit one.
  */
-export function WorkerUpdatesCard({ pollMs = 5_000 }: { pollMs?: number }) {
+export function WorkerUpdatesCard({ pollMs = 5_000, machineId }: { pollMs?: number; /** Show this worker alone, also when it is up to date. */ machineId?: string }) {
   const [available, setAvailable] = useState<string | null>(null);
   const [workers, setWorkers] = useState<RegistryMachine[]>([]);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -64,9 +64,14 @@ export function WorkerUpdatesCard({ pollMs = 5_000 }: { pollMs?: number }) {
     return () => window.clearInterval(timer);
   }, [refresh, pollMs]);
 
-  if (!available) return null;
-  const behind = workers.filter((machine) => machine.daemon_version !== available || machine.update?.state === "STARTED");
-  if (behind.length === 0) return null;
+  const shown = machineId === undefined ? workers : workers.filter((machine) => machine.machine_id === machineId);
+  if (!available) {
+    return machineId === undefined ? null : <p className={styles.muted}>{shown[0]?.daemon_version ? `Sentinal ${shown[0].daemon_version}. ` : ""}The control holds no release to install here.</p>;
+  }
+  const behind = shown.filter((machine) => machine.daemon_version !== available || machine.update?.state === "STARTED");
+  if (behind.length === 0) {
+    return machineId === undefined ? null : <p>Sentinal {available}, the same release as the control offers.</p>;
+  }
 
   async function start(target: Pending) {
     setBusy(true);
@@ -96,11 +101,15 @@ export function WorkerUpdatesCard({ pollMs = 5_000 }: { pollMs?: number }) {
   const confirmLabel = pending?.interrupt ? "End terminals and update" : `Update to ${available}`;
 
   return (
-    <section className={styles.card} aria-label="Worker updates">
-      <span className={styles.overline}>Worker updates</span>
-      <p className={styles.muted}>
-        {available} on stable · {behind.length} of {workers.length} workers behind
-      </p>
+    <section className={styles.card} data-plain={machineId !== undefined || undefined} aria-label="Worker updates">
+      {machineId === undefined && (
+        <>
+          <span className={styles.overline}>Worker updates</span>
+          <p className={styles.muted}>
+            {available} on stable · {behind.length} of {workers.length} workers behind
+          </p>
+        </>
+      )}
       {behind.map((machine) => {
         const status = statusText(machine);
         const running = machine.update?.state === "STARTED";

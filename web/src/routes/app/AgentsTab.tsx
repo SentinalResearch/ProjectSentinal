@@ -1,34 +1,16 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
 
+import { Confirm } from "../../components/Confirm";
 import { dataAdapter } from "../../data";
-import { formatEventTime } from "../../data/format";
 import type { AgentActivity } from "../../protocol/AgentActivity";
 import type { AgentInfo } from "../../protocol/AgentInfo";
-import type { AgentLevel } from "../../protocol/AgentLevel";
 import type { CreatedAgent } from "../../protocol/CreatedAgent";
-import styles from "./SettingsPage.module.css";
-import own from "./AgentsTab.module.css";
-
-/** Levels 0–2 only: the protocol has no level 3 (decision 1, PLAN_V2_AI.md). */
-const LEVELS: { value: AgentLevel; label: string; may: string }[] = [
-  {
-    value: "OBSERVE",
-    label: "0 · Observe",
-    may: "Read Machines, Sessions, Events and metrics; watch them change.",
-  },
-  {
-    value: "ANNOTATE",
-    label: "1 · Annotate",
-    may: "Also add notes and proposed Events, marked inferred.",
-  },
-  {
-    value: "SUGGEST",
-    label: "2 · Suggest",
-    may: "Also suggest commands and answers you accept by hand, and notify.",
-  },
-];
-
-const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
+import { AgentForm, AgentKey } from "./AgentForm";
+import { ago, CAN, LEVELS, levelWord, mayText } from "./agentLevels";
+import page from "./page/Page.module.css";
+import { PageSection } from "./page/Page";
+import { PickList } from "./page/Parts";
+import parts from "./page/Parts.module.css";
 
 type Load =
   | { kind: "loading" }
@@ -36,48 +18,25 @@ type Load =
   | { kind: "notControl" }
   | { kind: "error"; message: string };
 
-function levelLabel(level: AgentLevel): string {
-  return LEVELS.find((entry) => entry.value === level)?.label ?? level;
-}
-
-function when(at: number | null | undefined): string {
-  if (at === undefined || at === null) return "never";
-  const minutes = Math.round((Date.now() - at) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours} h ago`;
-  return new Date(at).toLocaleDateString();
-}
-
-function message(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback;
-}
+const message = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
 
 /**
- * Settings → Agents (Milestone 6.0): tokens for AI agents such as Claude
+ * Settings → Agent access (Milestone 6.0): keys for AI agents such as Claude
  * Code. The control enforces each agent's level; no level can type into a
  * terminal, run a command, or read terminal output.
  */
 export function AgentsTab() {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
-  const [name, setName] = useState("");
-  const [level, setLevel] = useState<AgentLevel>("OBSERVE");
-  const [formError, setFormError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [created, setCreated] = useState<CreatedAgent | null>(null);
 
   const reload = useCallback(async () => {
     try {
       setLoad({ kind: "ready", agents: await dataAdapter.agents.list() });
     } catch (error) {
-      if ((error as { code?: string } | null)?.code === "NOT_CONTROL")
-        setLoad({ kind: "notControl" });
-      else
-        setLoad({
-          kind: "error",
-          message: message(error, "Could not load agents."),
-        });
+      if ((error as { code?: string } | null)?.code === "NOT_CONTROL") setLoad({ kind: "notControl" });
+      else setLoad({ kind: "error", message: message(error, "Could not load agents.") });
     }
   }, []);
 
@@ -85,308 +44,177 @@ export function AgentsTab() {
     void reload();
   }, [reload]);
 
-  async function onCreate(event: FormEvent) {
-    event.preventDefault();
-    const trimmed = name.trim();
-    if (!NAME.test(trimmed)) {
-      setFormError(
-        "Use 1–32 letters, digits, '.', '_' or '-', starting with a letter or digit.",
-      );
-      return;
-    }
-    setBusy(true);
-    setFormError(null);
-    try {
-      setCreated(await dataAdapter.agents.create(trimmed, level));
-      setName("");
-    } catch (error) {
-      setFormError(message(error, "Could not create the agent."));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (load.kind === "loading")
-    return <div className={styles.tabLoading}>Loading…</div>;
+  if (load.kind === "loading") return <PageSection name="Agent access"><p className={page.empty}>Loading…</p></PageSection>;
   if (load.kind === "notControl") {
     return (
-      <p className={styles.tabLoading}>
-        Agents are managed only on the control Machine. Open Settings there.
-      </p>
+      <PageSection name="Agent access">
+        <p className={page.empty}>Agents are managed only on the control Machine. Open Settings there.</p>
+      </PageSection>
     );
   }
-
+  const agents = load.kind === "ready" ? load.agents : [];
+  const agent = agents.find((entry) => entry.id === chosen) ?? agents[0];
   return (
     <>
-      <header className={styles.tabHeader}>
-        <div className={styles.tabHeaderText}>
-          <h2 className={styles.tabTitle}>Agent access</h2>
-          <span className={styles.tabSubtitle}>
-            Tokens for AI agents such as Claude Code. Each has its own level and
-            can be revoked at once. No agent can type into a terminal, run
-            commands, or read terminal output.
-          </span>
-        </div>
-      </header>
-
-      {created ? (
-        <TokenReveal
-          created={created}
-          onDone={() => {
-            setCreated(null);
-            void reload();
-          }}
-        />
-      ) : (
-        <form className={own.form} onSubmit={onCreate} noValidate>
-          <label className={own.field}>
-            <span className={styles.fieldLabel}>Name</span>
-            <input
-              className={styles.pwInput}
-              value={name}
-              maxLength={32}
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="claude"
-              onChange={(event) => setName(event.target.value)}
+      <PageSection
+        name="Agent access"
+        note="Each agent gets its own key, and you can take it away. No agent can type into a terminal, run commands, or read terminal output."
+        tools={!adding && !created && <button type="button" className={parts.go} onClick={() => setAdding(true)}>Add an agent</button>}
+      >
+        <div className={parts.stack}>
+          {created ? (
+            <AgentKey
+              created={created}
+              onDone={() => {
+                setChosen(created.agent.id);
+                setCreated(null);
+                void reload();
+              }}
             />
-          </label>
-          <label className={own.field}>
-            <span className={styles.fieldLabel}>Level</span>
-            <select
-              className={styles.pwInput}
-              value={level}
-              onChange={(event) => setLevel(event.target.value as AgentLevel)}
-            >
-              {LEVELS.map((entry) => (
-                <option key={entry.value} value={entry.value}>
-                  {entry.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="submit" className={styles.primaryBtn} disabled={busy}>
-            Create agent
-          </button>
-          <p className={own.levelHint}>
-            {LEVELS.find((entry) => entry.value === level)?.may}
-          </p>
-          {formError && (
-            <p className={styles.rowError} role="alert">
-              {formError}
-            </p>
+          ) : adding && (
+            <AgentForm
+              onCreated={(made) => {
+                setCreated(made);
+                setAdding(false);
+              }}
+              onClose={() => setAdding(false)}
+            />
           )}
-        </form>
-      )}
-
-      {load.kind === "error" ? (
-        <p className={styles.tabLoading} role="alert">
-          {load.message}
-        </p>
-      ) : load.agents.length === 0 ? (
-        <p className={styles.tabLoading}>No agents yet.</p>
-      ) : (
-        <div className={styles.tableScroll} role="group" aria-label="Agent tokens" tabIndex={0}>
-          <table className={own.table}>
-            <thead>
-              <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Level</th>
-                <th scope="col">Created</th>
-                <th scope="col">Last used</th>
-                <th scope="col">
-                  <span className={own.hidden}>Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {load.agents.map((agent) => (
-                <AgentRow
-                  key={agent.id}
-                  agent={agent}
-                  onRevoked={() => void reload()}
-                />
-              ))}
-            </tbody>
-          </table>
+          {load.kind === "error" && <p className={parts.problem} role="alert">{load.message}</p>}
+          {load.kind === "ready" && agents.length === 0 && !adding && !created && <p className={page.empty}>No agents yet.</p>}
+          {agent && (
+            <PickList
+              label="Agent"
+              value={agent.id}
+              options={agents.map((entry) => ({
+                value: entry.id,
+                title: entry.name,
+                detail: `Added ${ago(entry.created_at)}`,
+                side: (
+                  <>
+                    <span>{levelWord(entry.level)}</span>
+                    <span className={parts.dim}>{entry.last_used_at ? `used ${ago(entry.last_used_at)}` : "never used"}</span>
+                  </>
+                ),
+              }))}
+              onChange={setChosen}
+            />
+          )}
         </div>
-      )}
+      </PageSection>
+      {agent && <AgentAbout key={agent.id} agent={agent} onRevoked={() => void reload()} />}
     </>
   );
 }
 
-function TokenReveal({
-  created,
-  onDone,
-}: {
-  created: CreatedAgent;
-  onDone: () => void;
-}) {
-  const [copied, setCopied] = useState(false);
-  const origin =
-    typeof window === "undefined"
-      ? "https://<control>"
-      : window.location.origin;
-  const command = `claude mcp add sentinal --env SENTINAL_AGENT_TOKEN=<token> -- sentinal mcp --control ${origin}`;
-  return (
-    <section className={own.reveal} aria-label="New agent token">
-      <p className={own.revealTitle}>
-        Token for <strong>{created.agent.name}</strong> (
-        {levelLabel(created.agent.level)})
-      </p>
-      <code className={own.token}>{created.token}</code>
-      <p className={own.revealNote}>
-        It is shown only now; Sentinal keeps just a fingerprint. Store it in the
-        agent's settings.
-      </p>
-      <p className={styles.fieldLabel}>Add it to Claude Code:</p>
-      <code className={own.command}>{command}</code>
-      <div className={own.revealActions}>
-        <button
-          type="button"
-          className={styles.rotateBtn}
-          onClick={() => {
-            void navigator.clipboard?.writeText(created.token).then(
-              () => setCopied(true),
-              () => undefined,
-            );
-          }}
-        >
-          {copied ? "Copied" : "Copy token"}
-        </button>
-        <button type="button" className={styles.primaryBtn} onClick={onDone}>
-          I've saved it
-        </button>
-      </div>
-    </section>
-  );
-}
-
-function AgentRow({
-  agent,
-  onRevoked,
-}: {
-  agent: AgentInfo;
-  onRevoked: () => void;
-}) {
-  const [confirming, setConfirming] = useState(false);
+/** What one agent may do, what it did, and taking its key away. */
+function AgentAbout({ agent, onRevoked }: { agent: AgentInfo; onRevoked: () => void }) {
+  const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [activity, setActivity] = useState<AgentActivity | "loading" | null>(null);
-
-  async function toggleActivity() {
-    if (activity !== null) {
-      setActivity(null);
-      return;
-    }
-    setActivity("loading");
-    try {
-      setActivity(await dataAdapter.agents.activity(agent.id));
-    } catch (failure) {
-      setActivity(null);
-      setError(message(failure, "Could not load activity."));
-    }
-  }
+  const [problem, setProblem] = useState<string | null>(null);
 
   async function revoke() {
+    setAsking(false);
     setBusy(true);
     try {
       await dataAdapter.agents.revoke(agent.id);
       onRevoked();
     } catch (failure) {
-      setError(message(failure, "Could not revoke."));
+      setProblem(message(failure, "Could not take its key away."));
       setBusy(false);
     }
   }
-
   return (
     <>
-      <tr aria-label={agent.name}>
-        <td className="mono">{agent.name}</td>
-        <td>{levelLabel(agent.level)}</td>
-        <td>{when(agent.created_at)}</td>
-        <td>{when(agent.last_used_at)}</td>
-        <td>
-          <div className={own.actions}>
-            {error && (
-              <span className={styles.rowError} role="alert">
-                {error}
-              </span>
-            )}
-            {confirming ? (
-              <>
-                <span className={styles.revokeConfirmLabel}>
-                  Revoke {agent.name}?
-                </span>
-                <button
-                  type="button"
-                  className={styles.revokeBtn}
-                  disabled={busy}
-                  onClick={() => void revoke()}
-                >
-                  Revoke
-                </button>
-                <button
-                  type="button"
-                  className={styles.keepBtn}
-                  onClick={() => setConfirming(false)}
-                >
-                  Keep
-                </button>
-              </>
-            ) : (
-              <>
-                <button type="button" className={styles.keepBtn} aria-expanded={activity !== null} onClick={() => void toggleActivity()}>
-                  {activity === null ? "Activity" : "Hide activity"}
-                </button>
-                <button
-                  type="button"
-                  className={styles.revokeEntry}
-                  onClick={() => setConfirming(true)}
-                >
-                  Revoke…
-                </button>
-              </>
-            )}
-          </div>
-        </td>
-      </tr>
-      {activity !== null && (
-        <tr className={own.activityRow}>
-          <td colSpan={5}>
-            {activity === "loading" ? (
-              <p className={own.activityNote}>Loading…</p>
-            ) : (
-              <ActivityPanel activity={activity} />
-            )}
-          </td>
-        </tr>
-      )}
+      <PageSection
+        name={agent.name}
+        note={LEVELS.find((entry) => entry.value === agent.level)?.may}
+        tools={<button type="button" className={parts.linkStop} disabled={busy} onClick={() => setAsking(true)}>Take its key away…</button>}
+      >
+        {problem && <p className={parts.problem} role="alert">{problem}</p>}
+        <table className={parts.table}>
+          <thead>
+            <tr>
+              <th scope="col">What it can do</th>
+              <th scope="col" className={parts.num}>Allowed</th>
+            </tr>
+          </thead>
+          <tbody>
+            {CAN.map((can) => {
+              const may = mayText(can, agent.level);
+              return (
+                <tr key={can.what}>
+                  <td>{can.what}</td>
+                  <td className={`${parts.num} ${may === "Yes" ? "" : parts.soft}`}>{may}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </PageSection>
+      <Activity agent={agent} />
+      <Confirm
+        open={asking}
+        overline="Take a key away"
+        question={`Take the key of ${agent.name} away?`}
+        consequence="It stops working at once. What the agent wrote stays. To let it in again, add it again: it gets a new key."
+        confirmLabel="Take it away"
+        onConfirm={() => void revoke()}
+        onCancel={() => setAsking(false)}
+      />
     </>
   );
 }
 
-/** An agent's latest calls, "via claude (level 0)" (6.0 attribution). */
-function ActivityPanel({ activity }: { activity: AgentActivity }) {
-  const total = Number(activity.total_calls);
+const FIRST = 20;
+
+/** An agent's latest calls, kept by the control while it runs (6.0). */
+function Activity({ agent }: { agent: AgentInfo }) {
+  const [activity, setActivity] = useState<AgentActivity | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    let gone = false;
+    dataAdapter.agents.activity(agent.id).then(
+      (value) => !gone && setActivity(value),
+      (failure: unknown) => !gone && setProblem(message(failure, "Could not load what it did.")),
+    );
+    return () => {
+      gone = true;
+    };
+  }, [agent.id]);
+  const total = Number(activity?.total_calls ?? 0);
   return (
-    <section className={own.activity} aria-label={`${activity.agent.name} activity`}>
-      <p className={own.activityVia}>
-        {activity.via} · {total} call{total === 1 ? "" : "s"}
-      </p>
-      {activity.calls.length === 0 ? (
-        <p className={own.activityNote}>No calls since the control started.</p>
-      ) : (
-        <ol className={own.activityList}>
-          {activity.calls.slice(0, 20).map((call, index) => (
-            <li key={`${call.at}-${index}`} className={own.activityItem} data-denied={call.outcome === "DENIED" || undefined}>
-              <span className={own.activityTime}>{formatEventTime(call.at)}</span>
-              <span className="mono">{call.tool}</span>
-              <span>{call.outcome === "ALLOWED" ? "served" : "refused: level too low"}</span>
-            </li>
-          ))}
-        </ol>
+    <PageSection name="What it did" note={activity && total > 0 ? `${total} ${total === 1 ? "call" : "calls"} since the control started.` : undefined}>
+      {problem && <p className={parts.problem} role="alert">{problem}</p>}
+      {activity?.calls.length === 0 && <p className={page.empty}>Nothing since the control started.</p>}
+      {activity && activity.calls.length > 0 && (
+        <>
+          <table className={`${parts.table} ${parts.wide}`}>
+            <thead>
+              <tr>
+                <th scope="col">When</th>
+                <th scope="col">What it asked for</th>
+                <th scope="col">Answer</th>
+              </tr>
+            </thead>
+            <tbody>
+              {activity.calls.slice(0, all ? undefined : FIRST).map((call, index) => (
+                <tr key={`${call.at}-${index}`}>
+                  <td className={parts.soft}>{ago(call.at)}</td>
+                  <td className={parts.command}>{call.tool}</td>
+                  <td className={call.outcome === "ALLOWED" ? undefined : parts.bad}>
+                    {call.outcome === "ALLOWED" ? "Allowed" : `Refused: its level is ${levelWord(agent.level)}`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {activity.calls.length > FIRST && (
+            <button type="button" className={parts.link} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${activity.calls.length}`}</button>
+          )}
+        </>
       )}
-    </section>
+    </PageSection>
   );
 }

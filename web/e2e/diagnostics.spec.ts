@@ -23,7 +23,7 @@ async function ensureConnected(page: Page, socket: string, name: string) {
   if (status.state === "ACTIVE") return;
 
   await page.goto("/app/settings/machines");
-  await page.getByRole("button", { name: "Add Machine" }).click();
+  await page.getByRole("button", { name: "Add a Machine" }).click();
   const dialog = page.getByRole("dialog", { name: "Add Machine" });
   const code = (await dialog.locator("span.mono").filter({ hasText: /^[0-9A-Z]{5}-[0-9A-Z]{5}$/ }).textContent()) ?? "";
   const run = sentinal(socket, ["connect", env("SENTINAL_E2E_CONTROL_URL"), "--name", name, "--code-stdin"], `${code}\n`);
@@ -122,9 +122,9 @@ test("the health page shows measured typing and the report is anonymous", async 
   await page.goto("/app/settings/diagnostics");
   await expect.poll(async () => {
     await page.reload();
-    const card = page.getByRole("group", { name: /health$/ }).first();
-    await expect(card).toBeVisible();
-    return (await card.textContent()) ?? "";
+    const typing = page.getByRole("table", { name: "Health" }).getByRole("row", { name: /^Typing delay/ });
+    await expect(typing).toBeVisible();
+    return (await typing.textContent()) ?? "";
   }, { timeout: 30_000 }).toMatch(/Typing delay\s*\d+ ms/);
 
   const report = await page.request.get("/api/v1/health/report?range=24h");

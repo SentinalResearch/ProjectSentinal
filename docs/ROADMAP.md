@@ -395,9 +395,10 @@ Prompt `prompts/11-milestone-4h-observability.md`; measurements in `docs/progres
 - [x] 6.6 step 1, Explain failures by fixed rules: the reason, its proof line and what changed since the last success (design `docs/EXPLAIN_FAILURES_DESIGN.md`; report `docs/progress/milestone-6.6.md`)
 - [ ] 6.6 seen by the owner on a real failure on the PC
 - [x] 6.6 step 2, a small local model for what the rules miss, off by default: `sentinal think` (design `docs/EXPLAIN_FAILURES_MODEL_DESIGN.md`)
+- [x] Settings → Local model: turn it on per Machine, choose between the model files and engines that are there, and ask it real cases with known answers (2026-12-26)
 - [x] `sentinal-engine` for that model on a Mac, built on llama.cpp: a typical answer in 0.10 s instead of 0.44 s (E0 and E1 of `docs/MODEL_ENGINE_DESIGN.md`, 2026-12-26)
 - [x] `sentinal-engine` on Linux, twice as fast on processors with AVX-512; not loaded when memory is short (E2, 2026-12-26)
-- [x] `sentinal-engine` in the release, with the model as a signed separate download (E3; the owner still has to publish the model)
+- [x] `sentinal-engine` in the release, with the model as a signed separate download (E3; published 2026-12-26 as `model-1`)
 - [ ] 6.6 step 2 judged on 30 of the owner's own "Was this right?" answers: 90 % right, an invented cause at most 1 in 20
 - [x] First small model for explaining failures and seven smaller jobs, trained on the owner's PC; not in the app (`docs/progress/small-model-night-1.md`)
 - [ ] Heartbeat, journal, summaries
@@ -467,6 +468,7 @@ terminal and data stay as they are. One page at a time.
 - [x] Sign-in drawn: ready, wrong password, locked, no answer, first run (2026-12-25)
 - [x] Sign-in built as drawn, with the animated mark: red dot for a wrong password and a lock, grey without an answer (2026-12-25)
 - [x] The five shared animations that CSS modules had silently switched off play again: button spinner, running badge pulse, Sessions and Project fade-in, Add Machine bar; a test keeps it so (2026-12-25)
+- [x] Jobs, and Settings → Machines, Agent access, Notifications and Diagnostics rebuilt from the approved draft: the plan for the night, one page per Machine, switches instead of a grid, what each agent may do, and "Everything works" with what is good beside each value (2026-12-26)
 - [x] One theme everywhere: search opens out of its pill across the page, notifications and pop-ups are paper with an edge, no blur, shadows or tinted cards; `theme.test.ts` refuses a colour, shape, font or curve that is not a token (2026-12-25)
 
 **Demo:** open Sessions on a phone and on a desktop, answer the question on

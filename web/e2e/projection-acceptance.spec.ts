@@ -25,7 +25,7 @@ async function ensureConnected(page: Page, socket: string, name: string) {
   if (status.state === "ACTIVE") return;
 
   await page.goto("/app/settings/machines");
-  await page.getByRole("button", { name: "Add Machine" }).click();
+  await page.getByRole("button", { name: "Add a Machine" }).click();
   const dialog = page.getByRole("dialog", { name: "Add Machine" });
   const code = (await dialog.locator("span.mono").filter({ hasText: /^[0-9A-Z]{5}-[0-9A-Z]{5}$/ }).textContent()) ?? "";
   expect(code).toMatch(/^[0-9A-Z]{5}-[0-9A-Z]{5}$/);

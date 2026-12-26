@@ -70,6 +70,20 @@
   letter-spacing: -0.05em;
 }
 
+.sectionNote {
+  max-width: 280px;
+  margin: 0;
+  padding-top: 10px;
+  color: var(--text-2);
+}
+.page[data-dense] .section {
+  padding-top: 64px;
+}
+.page[data-dense] .sectionTitle {
+  font-size: 32px;
+  line-height: 36px;
+}
+
 .sectionTools {
   display: flex;
   flex-wrap: wrap;
@@ -320,8 +334,20 @@
     font-size: 36px;
     line-height: 40px;
   }
+  .page[data-dense] .section {
+    padding-top: 48px;
+  }
+  .page[data-dense] .sectionTitle {
+    font-size: 28px;
+    line-height: 32px;
+  }
+  .sectionNote {
+    max-width: none;
+    flex-basis: 100%;
+    padding-top: 4px;
+  }
   .sectionTools {
-    padding-top: 0;
+    padding-top: 8px;
   }
   .running {
     grid-template-columns: minmax(0, 1fr) minmax(0, 240px) 130px;

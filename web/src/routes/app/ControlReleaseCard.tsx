@@ -10,9 +10,9 @@ import type { ReleasePolicy } from "../../protocol/ReleasePolicy";
 import styles from "./ControlReleaseCard.module.css";
 
 const POLICIES: { value: ReleasePolicy; label: string }[] = [
-  { value: "NOTIFY", label: "Notify" },
-  { value: "AUTOMATIC_WHEN_IDLE", label: "Automatic when idle" },
-  { value: "OFF", label: "Off" },
+  { value: "NOTIFY", label: "Tell me" },
+  { value: "AUTOMATIC_WHEN_IDLE", label: "Install when idle" },
+  { value: "OFF", label: "Do nothing" },
 ];
 const CHANNELS: { value: ReleaseChannel; label: string }[] = [
   { value: "STABLE", label: "Stable" },
@@ -106,10 +106,7 @@ export function ControlReleaseCard({ pollMs = 3_000 }: { pollMs?: number }) {
     <section className={styles.card} aria-label="Control release">
       <div className={styles.head}>
         <div className={styles.headText}>
-          <span className={styles.overline}>Control release</span>
-          <span className={styles.version}>
-            {release.current} · {release.channel === "BETA" ? "beta" : "stable"}
-          </span>
+          <span className={styles.version}>Sentinal {release.current}</span>
         </div>
         <button type="button" className={styles.secondary} disabled={busy || running} onClick={() => void act(releaseApi.check)}>
           Check now
@@ -168,6 +165,7 @@ export function ControlReleaseCard({ pollMs = 3_000 }: { pollMs?: number }) {
       )}
 
       <div className={styles.settings}>
+        <span className={styles.settingName}>When there is a new release</span>
         <div className={styles.segmented} role="radiogroup" aria-label="Update policy">
           {POLICIES.map((option) => (
             <button
@@ -183,6 +181,7 @@ export function ControlReleaseCard({ pollMs = 3_000 }: { pollMs?: number }) {
             </button>
           ))}
         </div>
+        <span className={styles.settingName}>Which releases</span>
         <div className={styles.segmented} role="radiogroup" aria-label="Release channel">
           {CHANNELS.map((option) => (
             <button

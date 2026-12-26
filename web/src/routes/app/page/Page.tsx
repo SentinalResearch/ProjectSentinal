@@ -4,9 +4,9 @@ import { useIsPhone } from "../../../hooks/useViewport";
 import styles from "./Page.module.css";
 
 /** The paper every page is set on. */
-export function Page({ children }: { children: ReactNode }) {
+export function Page({ children, dense }: { children: ReactNode; /** Many parts on one page: smaller names, less paper between them. */ dense?: boolean }) {
   return (
-    <div className={styles.page} data-phone={useIsPhone() || undefined}>
+    <div className={styles.page} data-phone={useIsPhone() || undefined} data-dense={dense || undefined}>
       {children}
     </div>
   );
@@ -22,11 +22,12 @@ export function PageHeading({ heavy, light, compact }: { heavy: string; light?: 
 }
 
 /** A named part of a page: the name at the left, the content beside it. */
-export function PageSection({ name, tools, children }: { name: string; tools?: ReactNode; children: ReactNode }) {
+export function PageSection({ name, note, tools, children }: { name: string; /** What it is for, in a sentence. */ note?: ReactNode; tools?: ReactNode; children: ReactNode }) {
   return (
     <section className={styles.section} aria-label={name}>
       <header className={styles.sectionHead}>
         <h2 className={styles.sectionTitle}>{name}</h2>
+        {note && <p className={styles.sectionNote}>{note}</p>}
         {tools && <div className={styles.sectionTools}>{tools}</div>}
       </header>
       <div className={styles.body}>{children}</div>

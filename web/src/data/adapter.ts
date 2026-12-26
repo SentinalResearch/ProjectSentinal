@@ -5,6 +5,8 @@ import type { RegistryMachine } from "../protocol/RegistryMachine";
 import type { ChatEntry } from "../protocol/ChatEntry";
 import type { Completion } from "../protocol/Completion";
 import type { JobChange, MachineJobs } from "./jobs";
+import type { LocalModel } from "../protocol/LocalModel";
+import type { LocalModelChange } from "./localModel";
 import type { SearchQuery, SearchResults } from "./search";
 import type {
   AuthState,
@@ -161,6 +163,9 @@ export interface DataAdapter {
   getJobs(): Promise<MachineJobs[]>;
   /** Change one Machine's Jobs; the answer is its list afterwards. Refusals say why. */
   changeJobs(machineId: string, change: JobChange): Promise<MachineJobs>;
+
+  /** One Machine's local model, after `change` when there is one. Refusals say why. */
+  localModel(machineId: string, change?: LocalModelChange): Promise<LocalModel>;
 
   /**
    * The control Machine's registry. Throws `RegistryError` with code

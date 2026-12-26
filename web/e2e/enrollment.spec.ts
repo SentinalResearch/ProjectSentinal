@@ -4,8 +4,8 @@ import { createWorkerSession, e2eEnv as env, linkSecrets, reportCommand, sentina
 import { currentPage, expectSignedIn, goTo } from "./support/shell";
 
 const password = "test-password-for-playwright";
-// Desktop layout: this spec drives the sidebar and the Machines table. Phone
-// layouts (tab bar, Machine cards, Recipe launch) are covered by mobile.spec.ts.
+// Desktop layout: this spec drives the places and the Machines settings. Phone
+// layouts (tab bar, Recipe launch) are covered by mobile.spec.ts.
 test.use({ viewport: { width: 1280, height: 900 } });
 
 async function signIn(page: Page) {
@@ -15,9 +15,9 @@ async function signIn(page: Page) {
   await expectSignedIn(page);
 }
 
-/** Add Machine in the UI, then connect one worker with the shown code. */
+/** Add a Machine in the UI, then connect one worker with the shown code. */
 async function enroll(page: Page, socket: string, name: string) {
-  await page.getByRole("button", { name: "Add Machine" }).click();
+  await page.getByRole("button", { name: "Add a Machine" }).click();
   const dialog = page.getByRole("dialog", { name: "Add Machine" });
   const code = (await dialog.locator("span.mono").filter({ hasText: /^[0-9A-Z]{5}-[0-9A-Z]{5}$/ }).textContent()) ?? "";
   expect(code).toMatch(/^[0-9A-Z]{5}-[0-9A-Z]{5}$/);
@@ -48,8 +48,7 @@ test("two workers enroll, rename, and revoke independently with no secret in the
   const codeB = await enroll(page, workerB, "RTX PC");
 
   // Same display name, distinct IDs: rows show an ID prefix to tell them apart.
-  // Machine rows, not the table's header row.
-  const rows = page.getByRole("row").filter({ has: page.getByRole("cell") });
+  const rows = page.getByRole("radiogroup", { name: "Machine" }).locator("label");
   await expect(rows).toHaveCount(3, { timeout: 10_000 });
   await expect(rows.filter({ hasText: "RTX PC" })).toHaveCount(2);
   await expect(rows.filter({ hasText: "RTX PC" }).filter({ hasText: "Online" })).toHaveCount(2, { timeout: 10_000 });
@@ -84,8 +83,7 @@ test("two workers enroll, rename, and revoke independently with no secret in the
   expect(delivered.every((entry) => entry.tokenConfigured)).toBe(true);
 
   await page.goto("/app/settings/notifications");
-  await expect(page.getByText("Delivery history and preview")).toBeVisible();
-  await expect(page.getByText(/phone appearance is controlled by ntfy/)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Sent" })).toBeVisible();
   await expect(page.getByText(/Notification worker A — completed/)).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText(/Notification worker B — failed/)).toBeVisible();
 
@@ -153,23 +151,23 @@ test("two workers enroll, rename, and revoke independently with no secret in the
   await page.getByRole("button", { name: "Machines" }).click();
 
   // Rename one; reload shows the control-backed registry.
-  // Pin the row by position: editing replaces its name text with an input.
-  const first = rows.nth(1);
-  await first.getByRole("button", { name: "Rename" }).click();
-  await first.getByRole("textbox", { name: "Display name" }).fill("RTX 4090 box");
-  await first.getByRole("button", { name: "Save" }).click();
+  await rows.nth(1).click();
+  await page.getByRole("button", { name: "Rename" }).click();
+  await page.getByRole("textbox", { name: "Display name" }).fill("RTX 4090 box");
+  await page.getByRole("button", { name: "Save" }).click();
   // The list shows the name once the control has saved it; a reload before
   // that would cancel the request.
-  await expect(page.getByRole("row").filter({ hasText: "RTX 4090 box" })).toHaveCount(1);
+  await expect(rows.filter({ hasText: "RTX 4090 box" })).toHaveCount(1);
   await page.reload();
-  await expect(page.getByRole("row").filter({ hasText: "RTX 4090 box" })).toHaveCount(1);
+  await expect(rows.filter({ hasText: "RTX 4090 box" })).toHaveCount(1);
 
   // Revoke that one; the other stays online.
-  const renamed = page.getByRole("row").filter({ hasText: "RTX 4090 box" });
-  await renamed.getByRole("button", { name: "Revoke…" }).click();
-  await renamed.getByRole("button", { name: "Revoke", exact: true }).click();
+  const renamed = rows.filter({ hasText: "RTX 4090 box" });
+  await renamed.click();
+  await page.getByRole("button", { name: "Revoke…" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Revoke", exact: true }).click();
   await expect(renamed.getByText("Revoked")).toBeVisible();
-  await expect(page.getByRole("row").filter({ hasText: "RTX PC" }).getByText("Online")).toBeVisible();
+  await expect(rows.filter({ hasText: "RTX PC" }).getByText("Online")).toBeVisible();
 
   // The revoked worker learns it on its next heartbeat; the other is untouched.
   const statuses = async () =>
@@ -177,11 +175,12 @@ test("two workers enroll, rename, and revoke independently with no secret in the
   await expect.poll(statuses, { timeout: 10_000 }).toEqual(expect.arrayContaining(["REVOKED", "ACTIVE"]));
 
   // Now it can be deleted from the list, and stays gone after a reload.
-  await renamed.getByRole("button", { name: "Delete…" }).click();
-  await renamed.getByRole("button", { name: "Delete", exact: true }).click();
+  await renamed.click();
+  await page.getByRole("button", { name: "Delete…" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
   await expect(renamed).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("row").filter({ hasText: "RTX PC" })).toHaveCount(1);
+  await expect(rows.filter({ hasText: "RTX PC" })).toHaveCount(1);
   await expect(renamed).toHaveCount(0);
 
   // No code, worker credential, or Machine token ever reached browser storage.

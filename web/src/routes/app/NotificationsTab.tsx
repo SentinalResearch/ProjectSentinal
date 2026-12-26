@@ -1,281 +1,173 @@
 import { useEffect, useState } from "react";
 
-import { Button } from "../../components/Button";
 import { dataAdapter } from "../../data";
-import { pushApi, subscribeCurrentBrowser } from "../../data/api/push";
+import { pushApi } from "../../data/api/push";
 import { useLiveData } from "../../data/LiveDataContext";
-import type { JournalNotification, NotificationDeliveryStatus, NotificationRuleSet, NotificationRules } from "../../data/types";
-import type { PushSubscriptionList } from "../../protocol/PushSubscriptionList";
-import { useIsPhone } from "../../hooks/useViewport";
+import type { JournalNotification, NotificationRuleSet, NotificationRules } from "../../data/types";
+import { JobMessages } from "./JobMessages";
+import { NotificationDevices } from "./NotificationDevices";
+import { differenceText, KINDS, usualOf, type Kind } from "./notificationKinds";
+import { Choices, PageSection } from "./page/Page";
+import page from "./page/Page.module.css";
+import { Row, Switch } from "./page/Parts";
+import parts from "./page/Parts.module.css";
 import { RuleChips } from "./phone/RuleChips";
-import styles from "./SettingsPage.module.css";
 
-const KINDS: (keyof NotificationRuleSet)[] = ["finished", "error", "stalled", "waiting", "checkpoint", "progress"];
+const ALL = "all";
+const FIRST = 8;
 
-/** Mirrors `NotificationRuleSet::default()`, used until a Machine reports its own default. */
-const BASE_DEFAULT: NotificationRuleSet = { finished: true, error: true, stalled: true, waiting: true, checkpoint: false, progress: false };
-
-/** Preview cards use a red/blue inset keyed by the notification text's own content — the two examples in fixtures.json are a failure and a waiting-for-input prompt, same mapping the prototype hardcodes but derived instead of hardcoded per-string. */
-function previewAccent(text: string): string {
-  if (/fail/i.test(text)) return "var(--s-failed)";
-  if (/waiting/i.test(text)) return "var(--s-waiting)";
-  return "var(--line-strong)";
-}
-
+/** Settings → Notifications: where messages go, about what, and the Sessions that are an exception. */
 export function NotificationsTab() {
-  return <NotificationRules />;
-}
-
-function NotificationRules() {
-  const { terminals: sessions, machines } = useLiveData();
+  const { machines, terminals } = useLiveData();
   const [rules, setRules] = useState<NotificationRules | null>(null);
-  const [journal, setJournal] = useState<JournalNotification[]>([]);
-  const [statuses, setStatuses] = useState<NotificationDeliveryStatus[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [push, setPush] = useState<PushSubscriptionList | null>(null);
-  const [pushStatus, setPushStatus] = useState("Checking browser Push…");
-  const [pushBusy, setPushBusy] = useState(false);
-  const isPhone = useIsPhone();
+  const [problem, setProblem] = useState<string | null>(null);
+  const [scope, setScope] = useState(ALL);
+  const [picked, setPicked] = useState<string[]>([]);
 
   useEffect(() => {
-    dataAdapter.notifications.getRules().then(setRules);
-    dataAdapter.notifications.getJournal().then(setJournal);
-    pushApi
-      .history()
-      .then((entries) =>
-        setJournal((current) => [
-          ...entries.map((entry) => ({
-            id: `push-${entry.id}`,
-            text: entry.text,
-            machineId: entry.machine_id,
-            // A message about Jobs names no Session.
-            sessionId: entry.session_id === 0 ? undefined : `${entry.machine_id}:${entry.session_id}`,
-            category: entry.category ?? undefined,
-            state: entry.state ?? undefined,
-            attempts: entry.attempts ?? undefined,
-            at: entry.at,
-            delivered: entry.delivered,
-            resultClass: entry.result_class ?? undefined,
-            requestBytes: entry.request_bytes ?? undefined,
-          })),
-          ...current.filter((entry) => !entry.id.startsWith("push-")),
-        ]),
-      )
-      .catch(() => undefined);
-    dataAdapter.notifications.getStatus().then(setStatuses);
-    pushApi
-      .list()
-      .then((value) => {
-        setPush(value);
-        setPushStatus(value.devices.length === 0 ? "No browser is subscribed." : "Browser Push is ready.");
-      })
-      .catch(() => setPushStatus("Native Push is available only from the authenticated control PWA."));
+    dataAdapter.notifications.getRules().then(setRules, () => setRules({}));
   }, []);
 
-  async function enablePush() {
-    setPushBusy(true);
-    setError(null);
-    try {
-      await subscribeCurrentBrowser("This browser");
-      setPush(await pushApi.setProvider("WEB_PUSH"));
-      setPushStatus("This browser is active. Provider acceptance is not proof that the phone displayed it.");
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Could not enable browser Push.");
-    } finally {
-      setPushBusy(false);
-    }
-  }
-
-  async function removeDevice(subscriptionId: string) {
-    setPushBusy(true);
-    setError(null);
-    try {
-      await pushApi.unsubscribe(subscriptionId);
-      const value = await pushApi.list();
-      setPush(value);
-      setPushStatus(value.devices.length === 0 ? "No browser is subscribed." : "Browser Push is ready.");
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Could not remove this browser.");
-    } finally {
-      setPushBusy(false);
-    }
-  }
-
-  if (!rules) return <div className={styles.tabLoading}>Loading…</div>;
-
-  /** What the owning daemon applies: the Session override, else that Machine's default. */
-  function ruleFor(id: string, machineId: string): NotificationRuleSet {
-    return rules?.[id] ?? rules?.[`${machineId}:default`] ?? BASE_DEFAULT;
-  }
-
-  async function toggle(id: string, machineId: string, kind: keyof NotificationRuleSet) {
-    const previous = rules?.[id];
-    const current = ruleFor(id, machineId);
-    const next = { ...current, [kind]: !current[kind] };
-    setError(null);
-    setRules((prev) => ({ ...(prev ?? {}), [id]: next }));
+  /** Shown at once, and put back when the Machine refuses. */
+  async function save(id: string, next: NotificationRuleSet) {
+    const before = rules?.[id];
+    setProblem(null);
+    setRules((all) => ({ ...all, [id]: next }));
     try {
       await dataAdapter.notifications.setRule(id, next);
     } catch (failure) {
-      setRules((prev) => {
-        const restored = { ...(prev ?? {}) };
-        if (previous) restored[id] = previous;
-        else delete restored[id];
-        return restored;
+      setRules((all) => {
+        const { [id]: _, ...rest } = all ?? {};
+        return before ? { ...rest, [id]: before } : rest;
       });
-      setError(failure instanceof Error ? failure.message : "The Machine refused the rule.");
+      setProblem(failure instanceof Error ? failure.message : "The Machine refused the rule.");
     }
   }
 
-  const rows: { id: string; name: string; machineId: string; machine: string; isDefault?: boolean }[] = [
-    ...machines.map((machine) => ({
-      id: `${machine.id}:default`,
-      name: "Default for new sessions",
-      machineId: machine.id,
-      machine: machine.name,
-      isDefault: true,
-    })),
-    ...sessions.map((s) => ({
-      id: s.id,
-      name: s.name,
-      machineId: s.machine,
-      machine: machines.find((m) => m.id === s.machine)?.name ?? s.machine,
-    })),
-  ];
+  if (!rules) return <PageSection name="Notifications"><p className={page.empty}>Loading…</p></PageSection>;
 
+  const chosen = scope === ALL ? machines : machines.filter((machine) => machine.id === scope);
+  const isOn = (kind: Kind) => chosen.length > 0 && chosen.every((machine) => usualOf(rules, machine.id)[kind]);
+  const mixed = (kind: Kind) => !isOn(kind) && chosen.some((machine) => usualOf(rules, machine.id)[kind]);
+  const nameOf = (id: string) => machines.find((machine) => machine.id === id)?.name ?? id;
+  const own = terminals.flatMap((session) => {
+    const differs = differenceText(rules[session.id], usualOf(rules, session.machine));
+    return differs || picked.includes(session.id) ? [{ session, differs }] : [];
+  });
   return (
     <>
-      <header className={styles.tabHeader}>
-        <div className={styles.tabHeaderText}>
-          <h2 className={styles.tabTitle}>Notifications</h2>
-          <span className={styles.tabSubtitle}>Choose which events send a push notification, per session.</span>
-        </div>
-      </header>
-
-      <div className={styles.previewWrap} aria-live="polite">
-        {statuses.map((status) => (
-          <span key={status.machineId}>
-            {machines.find((machine) => machine.id === status.machineId)?.name ?? status.machineId}: {status.configurationState === "INVALID"
-              ? `invalid configuration${status.diagnostic ? ` — ${status.diagnostic}` : ""}`
-              : status.configured
-              ? `${status.server}/${status.topic}${status.tokenConfigured ? " · token configured" : ""}`
-              : "notify.toml not configured"}
-          </span>
-        ))}
-      </div>
-
-      {error && (
-        <p className={styles.rowError} role="alert">
-          {error}
-        </p>
-      )}
-
-      <section className={styles.previewWrap} aria-live="polite">
-        <span className={styles.overline}>Native Web Push</span>
-        <p>{pushStatus}</p>
-        <p>
-          Permission is requested only when you press Enable. On iPhone, install Sentinal to the Home Screen first.
-        </p>
-        <Button
-          variant="primary"
-          loading={pushBusy}
-          loadingLabel="Enabling notifications…"
-          className={styles.notificationEnableButton}
-          onClick={() => void enablePush()}
-        >
-          Enable notifications on this device
-        </Button>
-        {push?.devices.map((device) => (
-          <div key={device.subscription_id} className={styles.previewCard}>
-            <span className={styles.previewText}>{device.device_label}</span>
-            <span className={styles.machineOs}>
-              {device.state} · last success {device.last_success_at === null ? "not yet" : new Date(device.last_success_at).toLocaleString()}
-            </span>
-            <Button disabled={pushBusy} onClick={() => void removeDevice(device.subscription_id)}>
-              Remove device
-            </Button>
+      <NotificationDevices />
+      <PageSection name="What" note="For every Session without a choice of its own.">
+        <div className={parts.stack}>
+          {machines.length > 1 && (
+            <Choices label="Machine" value={scope} options={[{ value: ALL, label: "All Machines" }, ...machines.map(({ id, name }) => ({ value: id, label: name }))]} onChange={setScope} />
+          )}
+          {problem && <p className={parts.problem} role="alert">{problem}</p>}
+          <div className={parts.rows}>
+            {KINDS.map(({ key, label, means }) => (
+              <Row key={key} title={label} detail={mixed(key) ? `${means} On for some Machines only.` : means}>
+                <Switch
+                  label={label}
+                  on={isOn(key)}
+                  onChange={(on) => {
+                    for (const machine of chosen) {
+                      const usual = usualOf(rules, machine.id);
+                      if (usual[key] !== on) void save(`${machine.id}:default`, { ...usual, [key]: on });
+                    }
+                  }}
+                />
+              </Row>
+            ))}
           </div>
-        ))}
-      </section>
-
-      {isPhone ? (
-        <RuleChips rows={rows} ruleFor={ruleFor} onToggle={(id, machineId, kind) => void toggle(id, machineId, kind)} />
-      ) : (
-      <div className={styles.tableScroll} role="group" aria-label="Notification rules" tabIndex={0}>
-        <div className={styles.notifHeadRow}>
-          <span>Session</span>
-          {KINDS.map((k) => (
-            <span key={k} className={styles.notifHeadCell}>
-              {k.toUpperCase()}
-            </span>
-          ))}
         </div>
-        {rows.map((row) => {
-          const rule = ruleFor(row.id, row.machineId);
-          return (
-            <div
-              key={row.id}
-              className={styles.notifRow}
-              style={{ background: row.isDefault ? "var(--bg-1)" : "transparent" }}
-            >
-              <div className={styles.notifNameCol}>
-                <span className={styles.machineName}>{row.name}</span>
-                {row.machine && <span className={styles.machineOs}>{row.machine}</span>}
-              </div>
-              {KINDS.map((k) => {
-                const on = rule[k];
+      </PageSection>
+      <JobMessages />
+      <PageSection name="Own choices" note="Sessions that differ from the rest.">
+        <div className={parts.stack}>
+          {own.length > 0 && (
+            <div className={parts.rows}>
+              {own.map(({ session, differs }) => {
+                const usual = usualOf(rules, session.machine);
+                const rule = rules[session.id] ?? usual;
                 return (
-                  <button
-                    key={k}
-                    type="button"
-                    aria-pressed={on}
-                    aria-label={`${row.name} on ${row.machine}: ${k}`}
-                    title={`${row.name}: ${k}`}
-                    className={styles.notifCell}
-                    onClick={() => void toggle(row.id, row.machineId, k)}
-                  >
-                    <span
-                      className={styles.notifMark}
-                      style={{
-                        background: on ? "var(--text-1)" : "transparent",
-                        boxShadow: `inset 0 0 0 1.5px ${on ? "var(--text-1)" : "var(--line-strong)"}`,
-                      }}
-                    >
-                      {on ? "✓" : ""}
-                    </span>
-                  </button>
+                  <div key={session.id} role="group" aria-label={`${session.name} on ${nameOf(session.machine)}`}>
+                    <Row title={session.name} detail={`${nameOf(session.machine)}. ${differs ?? "The same as the rest."}`}>
+                      {differs && <button type="button" className={parts.link} onClick={() => void save(session.id, usual)}>Same as the rest</button>}
+                    </Row>
+                    <RuleChips rule={rule} onToggle={(kind) => void save(session.id, { ...rule, [kind]: !rule[kind] })} />
+                  </div>
                 );
               })}
             </div>
-          );
-        })}
-      </div>
-
-      )}
-
-      <div className={styles.previewWrap}>
-        <span className={styles.overline}>Delivery history and preview</span>
-        <p>Preview only — phone appearance is controlled by ntfy or the browser push service and your operating system.</p>
-        <div className={styles.previewGrid}>
-          {journal.map((n) => (
-            <div
-              key={n.id}
-              className={styles.previewCard}
-              role={n.state === "PERMANENTLY_FAILED" ? "alert" : "status"}
-              style={{ boxShadow: `inset 3px 0 0 ${previewAccent(n.text)}` }}
-            >
-              <span className={styles.previewSender}>Sentinal</span>
-              <span className={styles.previewText}>{n.text}</span>
-              <span className={styles.machineOs}>
-                {[n.category, n.state, n.attempts === undefined ? undefined : `${n.attempts} attempt${n.attempts === 1 ? "" : "s"}`]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            </div>
-          ))}
-          {journal.length === 0 && <p>No stored notification decisions yet.</p>}
+          )}
+          <label className={parts.inline}>
+            <span>Another Session</span>
+            <select className={parts.select} value="" onChange={(event) => setPicked([...picked, event.target.value])}>
+              <option value="" disabled>Choose…</option>
+              {terminals.filter((session) => !own.some((entry) => entry.session.id === session.id)).map((session) => (
+                <option key={session.id} value={session.id}>{session.name}, {nameOf(session.machine)}</option>
+              ))}
+            </select>
+          </label>
         </div>
-      </div>
+      </PageSection>
+      <Sent />
     </>
+  );
+}
+
+/** "delivered", "3 attempts": what became of a message. */
+function outcome(entry: JournalNotification): string {
+  if (entry.state === "RULE_DISABLED") return "not sent, you turned it off";
+  if (entry.state === "NOT_CONFIGURED") return "not sent, no device is on";
+  const words = entry.state?.toLowerCase().replace(/_/g, " ") ?? (entry.delivered === false ? "not delivered" : "sent");
+  return entry.attempts !== undefined && entry.attempts > 1 ? `${words}, ${entry.attempts} attempts` : words;
+}
+
+/** What was sent lately, and whether it arrived at the service that carries it. */
+function Sent() {
+  const [journal, setJournal] = useState<JournalNotification[]>([]);
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    dataAdapter.notifications.getJournal().then((entries) => setJournal((shown) => [...shown.filter(({ id }) => id.startsWith("push-")), ...entries]), () => {});
+    pushApi.history().then((entries) => setJournal((shown) => [
+      ...entries.map((entry): JournalNotification => ({
+        id: `push-${entry.id}`,
+        text: entry.text,
+        category: entry.category ?? undefined,
+        state: entry.state ?? undefined,
+        attempts: entry.attempts ?? undefined,
+        at: entry.at,
+        delivered: entry.delivered,
+      })),
+      ...shown.filter(({ id }) => !id.startsWith("push-")),
+    ]), () => {});
+  }, []);
+  return (
+    <PageSection name="Sent" note="How it looks on a phone is up to ntfy or the browser.">
+      {journal.length === 0 ? <p className={page.empty}>Nothing was sent yet.</p> : (
+        <>
+          <table className={`${parts.table} ${parts.wide}`}>
+            <thead>
+              <tr>
+                <th scope="col">When</th>
+                <th scope="col">Message</th>
+                <th scope="col">Result</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(all ? journal : journal.slice(0, FIRST)).map((entry) => (
+                <tr key={entry.id}>
+                  <td className={parts.soft}>{entry.at === undefined ? "—" : new Date(entry.at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}</td>
+                  <td>{entry.text}</td>
+                  <td className={entry.state === "PERMANENTLY_FAILED" ? parts.bad : parts.soft}>{outcome(entry)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {journal.length > FIRST && <button type="button" className={parts.link} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${journal.length}`}</button>}
+        </>
+      )}
+    </PageSection>
   );
 }

@@ -38,16 +38,17 @@ test("an agent token made in Settings works through sentinal mcp and stops when 
   await page.goto("/app/settings/agents");
   await expect(page.getByRole("heading", { name: "Agent access" })).toBeVisible();
 
+  await page.getByRole("button", { name: "Add an agent" }).click();
   await page.getByLabel("Name").fill("e2e-claude");
-  await page.getByLabel("Level").selectOption("OBSERVE");
-  await page.getByRole("button", { name: "Create agent" }).click();
-  const reveal = page.getByRole("region", { name: "New agent token" });
+  await page.getByRole("radio", { name: /^Look/ }).check();
+  await page.getByRole("button", { name: "Create key" }).click();
+  const reveal = page.getByRole("region", { name: "New agent key" });
   const token = ((await reveal.locator("code").first().textContent()) ?? "").trim();
   expect(token).toMatch(/^sat_agt_[0-9a-f]{16}_[0-9a-f]{64}$/);
   await reveal.getByRole("button", { name: "I've saved it" }).click();
   await expect(page.getByText(token)).toHaveCount(0);
-  const row = page.getByRole("row", { name: /e2e-claude/ });
-  await expect(row).toContainText("0 · Observe");
+  const row = page.getByRole("radio", { name: /e2e-claude.*Look/ });
+  await expect(row).toBeChecked();
 
   const replies = mcp(token, [
     { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {} } },
@@ -68,9 +69,9 @@ test("an agent token made in Settings works through sentinal mcp and stops when 
   expect(machines.structuredContent.machines.length).toBeGreaterThan(0);
   expect(JSON.stringify(replies)).not.toContain(token);
 
-  await row.getByRole("button", { name: "Revoke…" }).click();
-  await row.getByRole("button", { name: "Revoke" }).click();
-  await expect(page.getByRole("row", { name: /e2e-claude/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Take its key away…" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Take it away" }).click();
+  await expect(row).toHaveCount(0);
 
   const [after] = mcp(token, [call(6, "whoami")]);
   const refused = after.result as { isError: boolean; structuredContent: { error: string } };

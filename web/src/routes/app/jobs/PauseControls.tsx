@@ -6,8 +6,11 @@ import type { JobAnswer } from "../../../protocol/JobAnswer";
 import type { JobQuestion } from "../../../protocol/JobQuestion";
 import type { PauseHow } from "../../../protocol/PauseHow";
 import type { PauseOption } from "../../../protocol/PauseOption";
-import page from "../page/Page.module.css";
+import { Row } from "../page/Parts";
+import parts from "../page/Parts.module.css";
 import styles from "./Jobs.module.css";
+
+const PAUSE_BUTTON: Record<PauseHow, string> = { AFTER_CHECKPOINT: "Pause then", NOW: "Stop now", FREEZE: "Freeze" };
 
 /** The ways to pause a Job, each with what it costs. */
 export function PauseChoices({ name, options, busy, onPause, onClose }: {
@@ -18,25 +21,34 @@ export function PauseChoices({ name, options, busy, onPause, onClose }: {
   onClose: () => void;
 }) {
   return (
-    <div className={styles.choices} role="group" aria-label={`Pause ${name}`}>
-      {options.map((option) => (
-        <div key={option.how}>
-          <button type="button" className={page.action} disabled={busy} onClick={() => onPause(option.how)}>
-            {PAUSE_WORD[option.how]}
-          </button>
-          <p className={styles.note}>{pauseCost(option)}</p>
-        </div>
-      ))}
+    <div className={parts.box} role="group" aria-label={`Pause ${name}`}>
+      <h3 className={styles.boxTitle}>How should it pause?</h3>
+      <div className={parts.rows}>
+        {options.map((option, index) => (
+          <Row key={option.how} title={PAUSE_WORD[option.how]} detail={pauseCost(option)}>
+            <button
+              type="button"
+              className={option.how === "NOW" ? parts.stop : index === 0 ? parts.go : parts.pill}
+              disabled={busy}
+              aria-label={`${PAUSE_BUTTON[option.how]}: ${PAUSE_WORD[option.how]}`}
+              onClick={() => onPause(option.how)}
+            >
+              {PAUSE_BUTTON[option.how]}
+            </button>
+          </Row>
+        ))}
+      </div>
       <div>
-        <button type="button" className={page.action} onClick={onClose}>Do not pause</button>
+        <button type="button" className={parts.link} onClick={onClose}>Keep it running</button>
       </div>
     </div>
   );
 }
 
 /** Something only the owner can decide. Until then nothing changes. */
-export function Question({ question, about, busy, onAnswer }: {
+export function Question({ question, title, about, busy, onAnswer }: {
   question: JobQuestion;
+  title: string;
   /** The Job or the model it is about. */
   about: string;
   busy: boolean;
@@ -44,14 +56,15 @@ export function Question({ question, about, busy, onAnswer }: {
 }) {
   const [ending, setEnding] = useState(false);
   return (
-    <div className={styles.question} role="group" aria-label={`Question about ${about}`}>
-      {question.text.map((text, index) => <p key={text} className={index === 0 ? styles.reason : styles.note}>{text}</p>)}
-      <div className={styles.actions}>
-        {question.answers.map((answer) => (
+    <div className={parts.box} data-ask role="group" aria-label={`Question about ${about}`}>
+      <h3 className={styles.boxTitle}>{title}</h3>
+      {question.text.map((text) => <p key={text}>{text}</p>)}
+      <div className={parts.tools}>
+        {question.answers.map((answer, index) => (
           <button
             key={answer}
             type="button"
-            className={page.action}
+            className={answer === "END" ? parts.stop : index === 0 ? parts.go : parts.pill}
             disabled={busy}
             onClick={() => (answer === "END" ? setEnding(true) : onAnswer(answer))}
           >

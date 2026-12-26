@@ -10,7 +10,7 @@ import type { SessionOrigin } from "../../protocol/SessionOrigin";
 import { GpuUseCard, PauseChecksCard } from "./GpuUseCards";
 import styles from "./MachinePanel.module.css";
 import { gigabytes, since } from "./machineText";
-import { MachineUseLine } from "./jobs/MachineUseLine";
+import { MachineLine } from "./jobs/MachineLine";
 import { useJobs } from "./jobs/useJobs";
 import { MetricsChart } from "./MetricsChart";
 import { useNewSession } from "./NewSession";
@@ -214,7 +214,7 @@ export function MachinePanel({ machine, sessions }: { machine: Machine; sessions
       {jobs && (
         <section className={styles.card} aria-label="Use this Machine">
           <h2 className={styles.cardTitle}>Use this Machine</h2>
-          <MachineUseLine list={jobs} machine={machine.name} busy={busy} onChange={(request) => change(machine.id, request)} />
+          <MachineLine list={jobs} machine={machine.name} now={now} busy={busy} onChange={(request) => change(machine.id, request)} />
           {jobs.jobs.some((job) => job.question) && <p><Link to="/app/jobs">A job waits for your answer</Link></p>}
           {jobsError && <p className={styles.notice} role="alert">{jobsError}</p>}
         </section>

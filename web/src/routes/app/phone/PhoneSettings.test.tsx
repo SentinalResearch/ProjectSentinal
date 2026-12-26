@@ -30,15 +30,16 @@ describe("E2–E4 · phone settings", () => {
     expect(await screen.findByRole("heading", { name: "Settings" }, { timeout: 5000 })).toBeInTheDocument();
   });
 
-  it("E3: toggles per-Session rules with wrapping chips and rolls back a refusal", async () => {
+  it("E3: a Session's own rules as wrapping chips, rolled back when refused", async () => {
     const setRule = vi.spyOn(dataAdapter.notifications, "setRule").mockRejectedValueOnce(new Error("Machine offline"));
     renderAt("/app/settings/notifications", routes);
     const user = userEvent.setup();
     expect(await screen.findByRole("button", { name: "Back to Settings" }, { timeout: 5000 })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Enable notifications on this device" })).toBeInTheDocument();
-    const row = await screen.findByRole("group", { name: "Qwen Training on RTX-PC" }, { timeout: 5000 });
+    expect(await screen.findByRole("button", { name: "Turn on here" })).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Another Session"), "qwen");
+    const row = screen.getByRole("group", { name: "Qwen Training on RTX-PC" });
     expect(within(row).getAllByRole("button").map((chip) => chip.textContent)).toEqual([
-      "Finished", "Error", "Stalled", "Waiting", "Checkpoint", "Progress",
+      "Finished", "Failed", "Waiting for you", "Stalled", "Checkpoint saved", "Progress",
     ]);
     const stalled = within(row).getByRole("button", { name: "Stalled" });
     expect(stalled).toHaveAttribute("aria-pressed", "true");
@@ -48,27 +49,27 @@ describe("E2–E4 · phone settings", () => {
     expect(setRule).toHaveBeenCalledWith("qwen", expect.objectContaining({ stalled: false }));
   });
 
-  it("E2: shows Machine cards with role and status, and revokes only through the sheet", async () => {
+  it("E2: shows the Machines with role and status, and revokes only through the sheet", async () => {
     const revoke = vi.spyOn(dataAdapter.registry, "revoke");
     renderAt("/app/settings/machines", routes);
     const user = userEvent.setup();
-    const card = await screen.findByRole("article", { name: "RTX-PC" }, { timeout: 5000 });
-    expect(within(card).getByText("WORKER")).toBeInTheDocument();
-    expect(screen.getByRole("article", { name: "Mac Mini" })).toHaveTextContent("CONTROL");
-    await user.click(within(card).getByRole("button", { name: "Revoke…" }));
+    const radio = () => screen.findByRole("radio", { name: /^RTX-PC\s*Worker/ }, { timeout: 5000 });
+    expect(await screen.findByRole("radio", { name: /^Mac Mini\s*Control/ }, { timeout: 5000 })).toBeInTheDocument();
+    await user.click(await radio());
+    await user.click(screen.getByRole("button", { name: "Revoke…" }));
     const sheet = screen.getByRole("dialog", { name: "Revoke RTX-PC?" });
     await user.click(within(sheet).getByRole("button", { name: "Cancel" }));
     expect(revoke).not.toHaveBeenCalled();
-    await user.click(within(card).getByRole("button", { name: "Revoke…" }));
+    await user.click(screen.getByRole("button", { name: "Revoke…" }));
     await user.click(screen.getByRole("button", { name: "Revoke" }));
     expect(revoke).toHaveBeenCalledWith("rtx");
     // Once revoked it can be deleted, again only through the sheet.
     const remove = vi.spyOn(dataAdapter.registry, "remove");
-    await user.click(await within(card).findByRole("button", { name: "Delete…" }, { timeout: 5000 }));
+    await user.click(await screen.findByRole("button", { name: "Delete…" }, { timeout: 5000 }));
     expect(screen.getByRole("dialog", { name: "Delete RTX-PC?" })).toHaveTextContent("Nothing on the Machine itself is deleted");
     expect(remove).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(screen.queryByRole("article", { name: "RTX-PC" })).not.toBeInTheDocument(), { timeout: 5000 });
+    await waitFor(() => expect(screen.queryByRole("radio", { name: /^RTX-PC/ })).not.toBeInTheDocument(), { timeout: 5000 });
   });
 
   it("E4: password change and sign-out on this browser", async () => {

@@ -56,28 +56,29 @@ describe.each([1440, 390])("pausing at %d px", (width) => {
       { how: "FREEZE", loses_ms: 0, ready_in_ms: null, keeps_bytes: 19 * GIB },
     ] })]);
     const user = userEvent.setup();
-    const running = await region("Running now");
+    const running = await region("Now");
     await user.click(running.getByRole("button", { name: "Pause: train" }));
     expect(change).not.toHaveBeenCalled();
     expect(running.getByText("Frees the GPU. Ready in about 6 min.")).toBeInTheDocument();
     expect(running.getByText("Frees the GPU. Loses 25 min of work.")).toBeInTheDocument();
     expect(running.getByText(/keeps 19 GB of GPU memory, so nothing else starts/)).toBeInTheDocument();
-    await user.click(running.getByRole("button", { name: "Freeze it" }));
+    await user.click(running.getByRole("button", { name: "Freeze: Freeze it" }));
     expect(change).toHaveBeenLastCalledWith("rtx", { type: "PAUSE_JOB", job_id: 1, how: "FREEZE" });
-    await waitFor(() => expect(running.queryByRole("button", { name: "Freeze it" })).not.toBeInTheDocument());
+    await waitFor(() => expect(running.queryByRole("button", { name: "Freeze: Freeze it" })).not.toBeInTheDocument());
   });
 
   it("offers no pause where there is no way to pause", async () => {
     show([job()]);
-    expect((await region("Running now")).queryByRole("button", { name: /^Pause/ })).not.toBeInTheDocument();
+    expect((await region("Now")).queryByRole("button", { name: /^Pause/ })).not.toBeInTheDocument();
   });
 
   it("lets a paused Job go on, and starts nothing beside a frozen one", async () => {
     const change = show([paused("FREEZE"), job({ id: 2, spec: { ...job().spec, name: "next" }, state: "QUEUED", started_at: null, sessionId: undefined })]);
     const user = userEvent.setup();
     const section = await region("Paused");
-    expect(section.getByText("Paused for 1h 0m")).toBeInTheDocument();
+    expect(section.getByText("Paused for").nextSibling).toHaveTextContent("1h 0m");
     expect(section.getByText("Frozen. It keeps 19 GB of GPU memory.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "next" }));
     expect(screen.getByRole("button", { name: "Start: next" })).toBeDisabled();
     await user.click(section.getByRole("button", { name: "Go on: train" }));
     expect(change).toHaveBeenLastCalledWith("rtx", { type: "RESUME_JOB", job_id: 1 });
@@ -86,6 +87,7 @@ describe.each([1440, 390])("pausing at %d px", (width) => {
   it("starts another Job beside one that was stopped to go on later", async () => {
     show([paused("NOW"), job({ id: 2, spec: { ...job().spec, name: "next" }, state: "QUEUED", started_at: null, sessionId: undefined })]);
     expect((await region("Paused")).getByText("Goes on from step-1200.pt.")).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "next" }));
     expect(screen.getByRole("button", { name: "Start: next" })).toBeEnabled();
   });
 
@@ -95,6 +97,7 @@ describe.each([1440, 390])("pausing at %d px", (width) => {
     } })]);
     const user = userEvent.setup();
     const question = within(await screen.findByRole("group", { name: "Question about train" }, { timeout: 5000 }));
+    expect(screen.getByRole("region", { name: "Needs you" })).toBeInTheDocument();
     await user.click(question.getByRole("button", { name: "End it with force" }));
     expect(change).not.toHaveBeenCalled();
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "End it" }));
@@ -107,7 +110,7 @@ describe.each([1440, 390])("pausing at %d px", (width) => {
   it("chooses the owner's model, then takes the Machine", async () => {
     const change = show([]);
     const user = userEvent.setup();
-    const line = within(await screen.findByRole("group", { name: "Use RTX-PC" }, { timeout: 5000 }));
+    const line = within(await screen.findByRole("group", { name: "Jobs on RTX-PC" }, { timeout: 5000 }));
     await user.click(line.getByRole("button", { name: "Choose your model: RTX-PC" }));
     const form = within(screen.getByRole("form", { name: "Your model on RTX-PC" }));
     await user.click(await form.findByRole("button", { name: "Coder" }));
@@ -138,7 +141,7 @@ describe.each([1440, 390])("pausing at %d px", (width) => {
 
   it("does not offer it on a Machine with an older release", async () => {
     show([], { use_settings: null });
-    await region("Ready");
+    await region("Next");
     expect(screen.queryByRole("button", { name: /^I'm using/ })).not.toBeInTheDocument();
   });
 });

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -80,18 +80,18 @@ describe("real-data feature availability", () => {
     expect(await screen.findByText(/This daemon is not a control Machine/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Machines" })).toBeInTheDocument();
     expect(screen.getByText("Development Mac")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Add Machine" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add a Machine" })).not.toBeInTheDocument();
   });
 
   it("loads real notification rules, status, and journal", async () => {
     const user = userEvent.setup();
     renderRoute("/app/settings/notifications");
 
-    expect(await screen.findByRole("heading", { name: "Notifications" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Where" })).toBeInTheDocument();
     expect(apiCalls.getNotificationRules).toHaveBeenCalledOnce();
-    expect(apiCalls.getNotificationJournal).toHaveBeenCalledOnce();
-    expect(apiCalls.getNotificationStatus).toHaveBeenCalledOnce();
-    await user.click(screen.getByTitle("Default for new sessions: waiting"));
+    await waitFor(() => expect(apiCalls.getNotificationJournal).toHaveBeenCalledOnce());
+    await waitFor(() => expect(apiCalls.getNotificationStatus).toHaveBeenCalledOnce());
+    await user.click(screen.getByRole("switch", { name: "Waiting for you" }));
     expect(apiCalls.setNotificationRule).toHaveBeenCalledWith(
       "local-machine:default",
       expect.objectContaining({ waiting: false }),

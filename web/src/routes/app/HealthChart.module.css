@@ -1,0 +1,79 @@
+/* A measured value over time: numbers at the left, times below, the highest point named. */
+.chart {
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+.plot {
+  position: relative;
+  height: 180px;
+  margin: 10px 0 26px 56px;
+}
+.plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.grid {
+  stroke: var(--line);
+}
+.y,
+.x {
+  position: absolute;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.y {
+  right: 100%;
+  padding-right: 10px;
+  transform: translateY(-50%);
+}
+.x {
+  top: calc(100% + 6px);
+  transform: translateX(-50%);
+}
+.x[data-edge="first"] {
+  transform: none;
+}
+.x[data-edge="last"] {
+  transform: translateX(-100%);
+}
+.peak {
+  position: absolute;
+  padding: 0 6px;
+  background: var(--bg-app);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  white-space: nowrap;
+  transform: translate(8px, -50%);
+}
+.peak[data-left] {
+  transform: translate(calc(-100% - 8px), -50%);
+}
+.peakDot {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--text-1);
+  transform: translate(-50%, -50%);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+.swatch {
+  display: inline-block;
+  width: 18px;
+  height: 3px;
+  margin-right: 8px;
+  vertical-align: middle;
+}

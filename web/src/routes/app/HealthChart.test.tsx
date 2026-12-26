@@ -1,38 +1,30 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { HealthChart } from "./HealthChart";
+import { HealthChart, scaleTop } from "./HealthChart";
 
 describe("HealthChart", () => {
-  it("draws a marker for every sample, so a single-sample series is visible instead of an empty box", () => {
-    const { container } = render(
-      <HealthChart metric="TYPING_ECHO_MS" title="Typing delay on mini" points={[{ at: 1000, p50: 8, p95: 69, count: 3 }]} />,
-    );
-    const svg = container.querySelector("svg");
-    expect(svg).not.toBeNull();
-    // A one-point polyline renders nothing; the marker circle is what carries the sample.
-    expect(svg!.querySelectorAll("circle").length).toBe(1);
-    expect(screen.queryByText("No samples in this range yet.")).not.toBeInTheDocument();
-  });
-
-  it("draws one marker per sample across a range", () => {
-    const { container } = render(
+  it("names the highest point and ends the scale at a round number", () => {
+    render(
       <HealthChart
-        metric="DAEMON_RSS_BYTES"
-        title="sentinald memory on mini"
+        metric="TYPING_ECHO_MS"
+        title="Typing delay on mini"
         points={[
-          { at: 0, p50: 20, p95: 24, count: 1440 },
-          { at: 60_000, p50: 21, p95: 25, count: 1440 },
-          { at: 120_000, p50: 24, p95: 25, count: 1440 },
+          { at: new Date(2026, 11, 26, 8, 0).getTime(), p50: 8, p95: 12, count: 9 },
+          { at: new Date(2026, 11, 26, 9, 0).getTime(), p50: 9, p95: 31, count: 9 },
+          { at: new Date(2026, 11, 26, 10, 0).getTime(), p50: 8, p95: 11, count: 9 },
         ]}
       />,
     );
-    expect(container.querySelectorAll("svg circle").length).toBe(3);
+    expect(screen.getByRole("img", { name: "Typing delay on mini: highest 31 ms at 09:00" })).toBeInTheDocument();
+    expect(screen.getByText("50 ms")).toBeInTheDocument();
+    expect(screen.getByText("Usual, now 8 ms")).toBeInTheDocument();
+    expect([scaleTop(31), scaleTop(0.7), scaleTop(1_100), scaleTop(24 * 1024 ** 2, 1024 ** 2)]).toEqual([50, 1, 2_000, 50 * 1024 ** 2]);
   });
 
   it("draws a single sample as a level line across the plot, not a lone point", () => {
     render(<HealthChart metric="TYPING_ECHO_MS" title="Typing delay" points={[{ at: 1000, p50: 8, p95: 69, count: 1 }]} />);
-    const lines = Array.from(screen.getByRole("img", { name: "Typing delay" }).querySelectorAll("polyline"));
+    const lines = Array.from(screen.getByRole("img", { name: /^Typing delay/ }).querySelectorAll("polyline"));
     for (const line of lines) {
       const coords = line.getAttribute("points")!.split(" ");
       expect(coords).toHaveLength(2);

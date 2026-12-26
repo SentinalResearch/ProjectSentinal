@@ -329,6 +329,11 @@ class FakeSocket implements ApiSocket {
       payload = { type: "ERROR", message: "invalid request: unknown variant `LIST_JOBS`, expected one of" };
     } else if (request.type === "LIST_JOBS" || request.type === "START_JOB") {
       payload = { type: "JOBS", jobs: [WIRE_JOB] };
+    } else if (request.type === "GET_LOCAL_MODEL" && this.machineId === "worker-machine") {
+      payload = { type: "ERROR", message: "invalid request: unknown variant `GET_LOCAL_MODEL`, expected one of" };
+    } else if (request.type === "GET_LOCAL_MODEL" || request.type === "SET_LOCAL_MODEL") {
+      const on = request.type === "SET_LOCAL_MODEL" && request.choice !== null;
+      payload = { type: "LOCAL_MODEL", local_model: { on, model: null, engine: null, running: false, waiting: 0, problem: null, models: [], engines: [], tries: [] } };
     } else if (request.type === "GET_MACHINE_DETAILS") {
       payload = {
         type: "MACHINE_DETAILS",
@@ -1085,6 +1090,17 @@ describe("apiAdapter multi-Machine routing", () => {
     });
     await expect(adapter.changeJobs("test-machine", { type: "START_JOB", job_id: 4 })).resolves.toMatchObject({ machineId: "test-machine", jobs: [{ id: 4 }], queue: null });
     await expect(adapter.changeJobs("no-such-machine", { type: "CHECK_JOBS" })).rejects.toThrow("unknown Machine");
+  });
+
+  it("reads and sets a Machine's local model, and says when a Machine is too old for it", async () => {
+    const { adapter, server } = setup();
+    server.registryMachines = [workerRegistry()];
+    await adapter.auth.login("correct horse battery staple");
+    await adapter.getMachines();
+    await expect(adapter.localModel("test-machine")).resolves.toMatchObject({ on: false });
+    await expect(adapter.localModel("test-machine", { type: "SET_LOCAL_MODEL", choice: { model: "a", engine: "SENTINAL" } })).resolves.toMatchObject({ on: true });
+    await expect(adapter.localModel("worker-machine")).rejects.toThrow("runs an older Sentinal");
+    await expect(adapter.localModel("no-such-machine")).rejects.toThrow("unknown Machine");
   });
 
   it("starts a new Session on the chosen worker through the control", async () => {

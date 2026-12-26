@@ -149,7 +149,7 @@ describe("ControlReleaseCard", () => {
     render(<ControlReleaseCard pollMs={20} />);
     const card = await screen.findByRole("region", { name: "Control release" });
     const user = userEvent.setup();
-    await user.click(within(card).getByRole("radio", { name: "Automatic when idle" }));
+    await user.click(within(card).getByRole("radio", { name: "Install when idle" }));
     await waitFor(() =>
       expect(calls.find((call) => call.method === "PUT")?.body).toEqual({ policy: "AUTOMATIC_WHEN_IDLE", channel: "STABLE" }),
     );

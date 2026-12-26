@@ -5,7 +5,7 @@ import { limitsText, type JobView } from "../../../data/jobs";
 import { since } from "../machineText";
 import page from "../page/Page.module.css";
 import styles from "./Jobs.module.css";
-import { dayClock } from "./JobRow";
+import { dayClock } from "./jobText";
 
 /** What will run, in its order, and the one press that approves it (J3). */
 export function ListForm({
@@ -37,12 +37,13 @@ export function ListForm({
   return (
     <form
       className={styles.form}
-      aria-label={`Run a list on ${machine}`}
+      aria-label={`Approve for tonight on ${machine}`}
       onSubmit={(event) => {
         event.preventDefault();
         onApprove(chosen, endsAt);
       }}
     >
+      <h2 className={styles.formTitle}>Approve for tonight on {machine}</h2>
       <ol className={styles.list}>
         {jobs.map((job) => (
           <li key={job.id}>
@@ -67,7 +68,7 @@ export function ListForm({
       </p>
       <div className={styles.actions}>
         <button type="submit" className={styles.primary} disabled={busy || chosen.length === 0}>
-          {busy ? "Checking…" : "Start this list"}
+          {busy ? "Checking…" : "Approve and start"}
         </button>
         <button type="button" className={page.action} onClick={onClose}>Not now</button>
       </div>

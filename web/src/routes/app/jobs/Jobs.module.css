@@ -1,6 +1,6 @@
-/* Jobs: names in the site's bold type, commands in mono, no boxes. */
+/* Jobs: names in bold type, commands in mono, a box only around what asks something. */
 .top {
-  max-width: 860px;
+  max-width: 980px;
   display: grid;
   gap: 12px;
 }
@@ -67,16 +67,15 @@ a.name:hover {
   text-decoration-thickness: 2px;
   text-underline-offset: 4px;
 }
-.time {
-  margin-left: auto;
-  color: var(--text-2);
-  font-size: 14px;
+.job {
+  display: grid;
+  gap: 10px;
 }
-.job[data-state="FAILED"] .time {
-  color: var(--s-failed-fg);
-}
-.job p {
+:is(.job, .summary, .machine) p {
   margin: 0;
+}
+.dots {
+  max-width: 385px;
 }
 .command,
 .folder {
@@ -88,11 +87,12 @@ a.name:hover {
 .folder {
   color: var(--text-2);
 }
-.job .reason {
-  padding-top: 8px;
+.reason {
+  margin: 0;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.job .note,
 .note,
 .aside {
   margin: 0;
@@ -108,22 +108,8 @@ a.name:hover {
 }
 
 /* The approved list: what the queue does by itself. */
-.queue {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 20px;
-}
-.queue p {
-  margin: 0;
-}
 .queueState {
   font-weight: 700;
-}
-.job .place {
-  padding-top: 8px;
-  color: var(--text-2);
-  font-size: 14px;
 }
 .list {
   margin: 0;
@@ -162,17 +148,6 @@ a.name:hover {
   white-space: nowrap;
 }
 
-/* The ways to pause a Job, and a question only the owner can answer. */
-.choices,
-.question {
-  max-width: 60ch;
-  padding-top: 8px;
-}
-.choices {
-  display: grid;
-  gap: 8px;
-}
-
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -194,6 +169,181 @@ a.name:hover {
   color: var(--text-2);
 }
 :is(.primary, .name):focus-visible {
+  outline: 2px solid var(--accent-fg);
+  outline-offset: 3px;
+}
+
+.formTitle,
+.boxTitle,
+.machineName {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+/* What waits, in its order. */
+.next + .next {
+  padding-top: 40px;
+}
+.queue {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 2px solid var(--text-1);
+}
+.queued + .queued {
+  border-top: 1px solid var(--line);
+}
+.queued h3 {
+  font: inherit;
+}
+.opener {
+  width: 100%;
+  min-height: 44px;
+  padding: 12px 0 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 20px;
+  align-items: baseline;
+  text-align: left;
+}
+.opener:hover .queuedName {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.number,
+.mark {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.mark {
+  text-align: right;
+  font-size: 18px;
+}
+.queuedName {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+.summary {
+  padding: 2px 0 14px 28px;
+  display: grid;
+  gap: 6px;
+}
+.summary .actions {
+  padding-top: 4px;
+}
+.time {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+.time strong {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+/* The same as a line of time, to scale. */
+.night {
+  position: relative;
+  height: 40px;
+  margin: 4px 0 36px;
+  border-bottom: 1px solid var(--line-strong);
+}
+.block {
+  position: absolute;
+  bottom: 0;
+  height: 34px;
+  padding: 0 8px;
+  overflow: hidden;
+  background: var(--bg-2);
+  border-left: 3px solid var(--text-1);
+  color: var(--text-1);
+  font-size: 13px;
+  line-height: 34px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.block[data-running] {
+  background: var(--text-1);
+  color: var(--bg-0);
+}
+/* Its end is not known, so it has none. */
+.block[data-open] {
+  background: linear-gradient(90deg, var(--bg-2), transparent);
+}
+.block[data-running][data-open] {
+  background: linear-gradient(90deg, var(--text-1) 60%, transparent);
+}
+.night em {
+  position: absolute;
+  bottom: -24px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-style: normal;
+  transform: translateX(-50%);
+}
+.night em[data-edge="first"] {
+  transform: none;
+}
+.night em[data-edge="last"] {
+  transform: translateX(-100%);
+}
+
+.machine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding: 16px 0;
+}
+.machineText {
+  min-width: 0;
+  flex: 1 1 320px;
+  display: grid;
+  gap: 2px;
+}
+
+.plain {
+  color: inherit;
+  text-decoration: none;
+}
+.plain:hover {
+  text-decoration: underline;
+}
+.on {
+  color: var(--text-2);
+  font-weight: 400;
+}
+.ends {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 20px;
+}
+@media (max-width: 760px) {
+  .ends {
+    justify-content: flex-start;
+  }
+}
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.opener:focus-visible {
   outline: 2px solid var(--accent-fg);
   outline-offset: 3px;
 }

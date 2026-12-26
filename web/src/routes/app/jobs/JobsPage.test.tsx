@@ -6,7 +6,7 @@ import { dataAdapter } from "../../../data";
 import type { JobView, MachineJobs, QueueView } from "../../../data/jobs";
 import { resetViewport, setViewport } from "../../../test-viewport";
 import { renderAt } from "../phone/harness";
-import { jobTime } from "./JobRow";
+import { clock, tookText } from "./jobText";
 import { JobsPage } from "./JobsPage";
 
 const HOUR = 3_600_000;
@@ -31,6 +31,11 @@ function show(lists: MachineJobs[]) {
   return change;
 }
 
+/** A waiting Job's actions are behind its name. */
+async function openAll(region: ReturnType<typeof within>, user: ReturnType<typeof userEvent.setup>) {
+  for (const button of region.getAllByRole("button", { expanded: false })) await user.click(button);
+}
+
 const section = (name: string) => screen.findByRole("region", { name }, { timeout: 5000 });
 
 describe.each([1440, 390])("the Jobs page at %d px", (width) => {
@@ -48,14 +53,16 @@ describe.each([1440, 390])("the Jobs page at %d px", (width) => {
       job(4, "stuck", { state: "BLOCKED", reasons: ["Input not found: data"] }),
       job(5, "old", { state: "FAILED", reasons: ["It exited with code 2."], started_at: 1, ended_at: 2 }),
     ] }]);
-    const running = within(await section("Running now"));
+    const running = within(await section("Now"));
     expect(running.getByRole("link", { name: "now" })).toHaveAttribute("href", "/app/sessions/qwen");
-    expect(running.getByText("Running for 2h 0m, usually 6h 0m")).toBeInTheDocument();
-    const ready = within(await section("Ready"));
-    expect(ready.getByText("Usually takes 1h 0m")).toBeInTheDocument();
-    expect(ready.getByText("Time not known")).toBeInTheDocument();
-    expect(within(await section("Needs attention")).getByText("Input not found: data")).toBeInTheDocument();
-    expect(within(await section("Finished")).getByText("It exited with code 2.")).toBeInTheDocument();
+    expect(running.getByText("Running for").nextSibling).toHaveTextContent("2h 0m");
+    expect(running.getByText("Usually").nextSibling).toHaveTextContent("6h 0m");
+    const ready = within(await section("Next"));
+    expect(ready.getByText("usually 1h 0m")).toBeInTheDocument();
+    expect(ready.getByText("time not known")).toBeInTheDocument();
+    expect(within(await section("Needs you")).getByText("Input not found: data")).toBeInTheDocument();
+    expect(within(await section("Finished")).getByText("Failed: It exited with code 2.")).toBeInTheDocument();
+    await openAll(ready, userEvent.setup());
     for (const start of ready.getAllByRole("button", { name: /^Start/ })) expect(start).toBeDisabled();
   });
 
@@ -65,7 +72,8 @@ describe.each([1440, 390])("the Jobs page at %d px", (width) => {
       { machineId: "mini", jobs: [job(1, "far")] },
     ]);
     const user = userEvent.setup();
-    const ready = within(await section("Ready"));
+    const ready = within(await section("Next"));
+    await openAll(ready, user);
     const press = async (name: string) => {
       await waitFor(() => expect(ready.getByRole("button", { name })).toBeEnabled());
       await user.click(ready.getByRole("button", { name }));
@@ -90,8 +98,8 @@ describe.each([1440, 390])("the Jobs page at %d px", (width) => {
       job(1, "a", { usual_ms: HOUR }), job(2, "b"), job(3, "c"), job(4, "stuck", { state: "BLOCKED" }),
     ] }]);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Run a list" }, { timeout: 5000 }));
-    const form = within(screen.getByRole("form", { name: "Run a list on RTX-PC" }));
+    await user.click(await screen.findByRole("button", { name: "Approve for tonight" }, { timeout: 5000 }));
+    const form = within(screen.getByRole("form", { name: "Approve for tonight on RTX-PC" }));
     expect(change).not.toHaveBeenCalled();
     expect(form.queryByText("stuck")).not.toBeInTheDocument();
     expect(form.getByText("run a")).toBeInTheDocument();
@@ -99,9 +107,9 @@ describe.each([1440, 390])("the Jobs page at %d px", (width) => {
     await user.click(form.getByRole("checkbox", { name: /^b/ }));
     expect(form.getByText(/About 1h 0m, and 1 job of unknown length.*Nothing starts after \w+ 08:00/)).toBeInTheDocument();
     change.mockRejectedValueOnce(new Error("daemon request failed: the Jobs changed since you saw them"));
-    await user.click(form.getByRole("button", { name: "Start this list" }));
+    await user.click(form.getByRole("button", { name: "Approve and start" }));
     expect(await screen.findByText("The Jobs changed since you saw them")).toBeInTheDocument();
-    await user.click(form.getByRole("button", { name: "Start this list" }));
+    await user.click(form.getByRole("button", { name: "Approve and start" }));
     expect(change).toHaveBeenLastCalledWith("rtx", {
       type: "APPROVE_JOB_LIST", ends_at: expect.any(Number),
       jobs: [{ job_id: 1, fingerprint: "print-1" }, { job_id: 3, fingerprint: "print-3" }],
@@ -109,10 +117,10 @@ describe.each([1440, 390])("the Jobs page at %d px", (width) => {
     await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
   });
 
-  it("has no line for a Machine whose queue has nothing to do", async () => {
+  it("offers nothing to end or approve where nothing waits", async () => {
     show([{ machineId: "rtx", queue: queue(), jobs: [] }]);
-    await section("Ready");
-    expect(screen.queryByRole("group", { name: /^Queue/ })).not.toBeInTheDocument();
+    await section("Next");
+    expect(screen.queryByRole("button", { name: /^(Hands off|End the list|Approve)/ })).not.toBeInTheDocument();
   });
 
   it("tells what the queue does, and stops it", async () => {
@@ -121,16 +129,16 @@ describe.each([1440, 390])("the Jobs page at %d px", (width) => {
       job(9, "now", { state: "RUNNING", started_at: 1, sessionId: "qwen" }), job(1, "a"), job(2, "b"), job(3, "c"),
     ] }]);
     const user = userEvent.setup();
-    const ready = within(await section("Ready"));
+    const ready = within(await section("Next"));
     expect(ready.getByText("In the approved list")).toBeInTheDocument();
     expect(ready.getByText("Changed since you approved the list")).toBeInTheDocument();
     expect(ready.getByText("Not in the approved list")).toBeInTheDocument();
     expect(screen.getByText(/^2 of 2 approved jobs left/)).toBeInTheDocument();
     expect(screen.getByText("This Machine may fall asleep.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Hands off" }));
+    await user.click(screen.getByRole("button", { name: "Hands off: RTX-PC" }));
     expect(change).toHaveBeenLastCalledWith("rtx", { type: "SET_HANDS_OFF", on: true });
-    await waitFor(() => expect(screen.getByRole("button", { name: "End the list" })).toBeEnabled());
-    await user.click(screen.getByRole("button", { name: "End the list" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "End the list: RTX-PC" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "End the list: RTX-PC" }));
     expect(change).toHaveBeenLastCalledWith("rtx", { type: "END_JOB_LIST" });
     await user.click(screen.getByRole("button", { name: "Stop: now" }));
     expect(screen.getByRole("dialog")).toHaveTextContent("The next job of the approved list starts after it");
@@ -139,7 +147,7 @@ describe.each([1440, 390])("the Jobs page at %d px", (width) => {
   it("asks before it stops a running Job", async () => {
     const change = show([{ machineId: "rtx", jobs: [job(1, "now", { state: "RUNNING", started_at: 1, sessionId: "qwen" })] }]);
     const user = userEvent.setup();
-    await user.click(within(await section("Running now")).getByRole("button", { name: "Stop: now" }));
+    await user.click(within(await section("Now")).getByRole("button", { name: "Stop: now" }));
     expect(change).not.toHaveBeenCalled();
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Stop the job" }));
     expect(change).toHaveBeenCalledWith("rtx", { type: "CANCEL_JOB", job_id: 1 });
@@ -151,7 +159,7 @@ describe.each([1440, 390])("the Jobs page at %d px", (width) => {
       job(2, "stuck", { state: "BLOCKED", reasons: ["Input not found: data"] }),
     ] }]);
     const user = userEvent.setup();
-    const held = within(await section("Needs attention"));
+    const held = within(await section("Needs you"));
     expect(held.getAllByRole("button", { name: /Use it as it is now/ })).toHaveLength(1);
     await user.click(held.getByRole("button", { name: "Use it as it is now: moved" }));
     expect(change).toHaveBeenLastCalledWith("rtx", { type: "ACCEPT_JOB", job_id: 1 });
@@ -188,7 +196,7 @@ describe.each([1440, 390])("the Jobs page at %d px", (width) => {
       { machineId: "mini", jobs: [] },
     ]);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Run a list on RTX-PC" }, { timeout: 5000 }));
+    await user.click(await screen.findByRole("button", { name: "Approve for tonight on RTX-PC" }, { timeout: 5000 }));
     expect(within(screen.getByRole("form")).getByText("Tried again up to 2 times if it fails. Stopped after 12h.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Not now" }));
 
@@ -205,6 +213,36 @@ describe.each([1440, 390])("the Jobs page at %d px", (width) => {
     expect(change).toHaveBeenLastCalledWith("rtx", { type: "ADD_JOB", spec: expect.objectContaining({ retries: 3, time_limit_ms: 1.5 * HOUR }) });
   });
 
+  it("draws when each Job would run, and gives no time after one of unknown length", async () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 26, 20, 0), toFake: ["Date"] });
+    try {
+      show([{ machineId: "rtx", jobs: [job(1, "a", { usual_ms: HOUR }), job(2, "b"), job(3, "c", { usual_ms: HOUR })] }]);
+      const next = within(await section("Next"));
+      expect(next.getByRole("img", { name: "Plan for RTX-PC: a 20:00 to 21:00, b after 21:00" })).toBeInTheDocument();
+      expect(next.getByText("20:00 to 21:00")).toBeInTheDocument();
+      expect(next.getAllByText(/^(\d\d:\d\d to|after)/)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows how far the running Job is, from its Session", async () => {
+    show([{ machineId: "rtx", jobs: [job(1, "now", { state: "RUNNING", started_at: Date.now() - HOUR, sessionId: "qwen" })] }]);
+    const running = within(await section("Now"));
+    expect(await running.findByRole("img", { name: /% done$/ })).toBeInTheDocument();
+    expect(running.getByText("Progress")).toBeInTheDocument();
+  });
+
+  it("shows the newest finished Jobs first, and the rest when asked", async () => {
+    show([{ machineId: "rtx", jobs: Array.from({ length: 12 }, (_, at) => job(at + 1, `old ${at + 1}`, { state: "DONE", started_at: 1, ended_at: at + 2 })) }]);
+    const done = within(await section("Finished"));
+    const names = () => done.getAllByRole("rowheader").map((cell) => cell.textContent);
+    expect(names()).toHaveLength(10);
+    expect(names()[0]).toBe("old 12");
+    await userEvent.setup().click(done.getByRole("button", { name: "Show all 12" }));
+    expect(names()).toHaveLength(12);
+  });
+
   it("links the runs before this one", async () => {
     const at = Date.now() - 5 * HOUR;
     const run = { started_at: at, ended_at: at + HOUR, exit_code: 3, reason: "It exited with code 3.", sessionId: "first" };
@@ -212,7 +250,9 @@ describe.each([1440, 390])("the Jobs page at %d px", (width) => {
       job(1, "again", { runs: [run], retry_at: at + HOUR }),
       job(2, "once", { state: "FAILED", started_at: at, ended_at: at + HOUR, runs: [run] }),
     ] }]);
-    const link = within(await section("Ready")).getByRole("link", { name: /^Earlier run .*, 1h 0m$/ });
+    const ready = within(await section("Next"));
+    await openAll(ready, userEvent.setup());
+    const link = ready.getByRole("link", { name: /^Earlier run .*, 1h 0m$/ });
     expect(link).toHaveAttribute("href", "/app/sessions/first");
     expect(within(await section("Finished")).queryByText(/Earlier run/)).not.toBeInTheDocument();
   });
@@ -232,9 +272,9 @@ describe.each([1440, 390])("the Jobs page at %d px", (width) => {
   });
 });
 
-it("dates a Job that finished on another day", () => {
+it("dates a Job that finished on another day, and counts only the time it ran", () => {
   const now = new Date(2026, 11, 25, 9, 0).getTime();
-  const done = (at: Date) => jobTime(job(1, "a", { state: "DONE", started_at: at.getTime() - HOUR, ended_at: at.getTime() }), now);
-  expect(done(new Date(2026, 11, 25, 7, 48))).toBe("Done 07:48, took 1h 0m");
-  expect(done(new Date(2026, 11, 24, 17, 48))).toBe("Done 24 Dec 17:48, took 1h 0m");
+  expect(clock(new Date(2026, 11, 25, 7, 48).getTime(), now)).toBe("07:48");
+  expect(clock(new Date(2026, 11, 24, 17, 48).getTime(), now)).toBe("24 Dec 17:48");
+  expect(tookText(job(1, "a", { state: "DONE", started_at: 0, ended_at: 3 * HOUR, paused_ms: HOUR }))).toBe("2h 0m");
 });

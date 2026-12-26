@@ -189,6 +189,20 @@ owning live worker. Setting the top-level daemon option
 and owner snapshot/live resources without deleting the disposable projection
 tables. The PWA then uses the bounded direct-query compatibility path.
 
+### What Diagnostics calls good
+
+These limits are suggestions, not measurements of what people notice, and the
+owner may change them: `LIMITS` in `web/src/routes/app/health-view.ts`. They
+apply to the median. The page shows the first as "Good is".
+
+| Check | Good is under | Marked as bad from |
+|---|---:|---:|
+| Typing delay | 50 ms | 100 ms |
+| Opening a terminal | 500 ms | 1.5 s |
+| News reaching this page | 3 s | 10 s |
+| Link to the control | 60 ms | 120 ms |
+| Memory Sentinal uses | 300 MB | 1 GB |
+
 ## Native notification flow
 
 Eligible stored Events become closed, privacy-safe notification intents. An

@@ -1,13 +1,18 @@
-/* Settings → Machines action cards: pairing approvals and worker updates (4.E). Square, Swiss: no radius. */
+/* Settings → Machines action cards: pairing approvals and worker updates (4.E). */
 
 .card {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-bottom: 24px;
-  padding: 16px;
-  background: var(--bg-1);
-  box-shadow: inset 0 0 0 1px var(--s-waiting-fg);
+  padding: 22px;
+  border: 2px solid var(--accent);
+}
+.card[data-plain] {
+  padding: 0;
+  border: 0;
+}
+.card[data-plain] .request {
+  padding: 0;
 }
 
 .overline {
@@ -35,8 +40,8 @@
 
 .identity {
   overflow-wrap: anywhere;
-  color: var(--text-3);
-  font-size: 13px;
+  color: var(--text-2);
+  font-size: 14px;
 }
 
 .words {
@@ -63,9 +68,10 @@
 .primary,
 .secondary {
   min-height: 44px;
-  padding: 0 16px;
-  font-size: 14px;
-  font-weight: 700;
+  padding: 0 20px;
+  border-radius: var(--radius-pill);
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .primary {
@@ -89,7 +95,7 @@
 .muted,
 .problem {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.45;
 }
 
@@ -98,7 +104,7 @@
 }
 
 .muted {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .problem {

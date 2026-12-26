@@ -97,7 +97,7 @@ export function SetupGuideTab({ origin = window.location.origin }: SetupGuideTab
           Here, under Settings → Machines, press <strong>Approve</strong> on the request with the same words.
         </p>
         <p className={styles.note}>
-          Or use a one-time code: Settings → Machines → <strong>Add Machine</strong> shows a code and the command to
+          Or use a one-time code: Settings → Machines → <strong>Add a Machine</strong> shows a code and the command to
           run.
         </p>
       </Step>

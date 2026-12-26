@@ -1,5 +1,3 @@
-
-
 .main {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 9fr);
@@ -16,11 +14,6 @@
 .main > .tabHeader {
   grid-column: 1;
   grid-row: 1 / span 30;
-}
-
-.tabLoading {
-  color: var(--text-3);
-  font-size: 14px;
 }
 
 .tabHeader {
@@ -58,40 +51,6 @@
   max-width: 280px;
   font-size: 15px;
   color: var(--text-2);
-}
-
-.unavailablePanel {
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  color: var(--text-2);
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.unavailablePanel h2 {
-  margin: 0;
-  color: var(--text-1);
-  font-size: 24px;
-  line-height: 28px;
-}
-
-.unavailablePanel strong {
-  color: var(--text-1);
-}
-
-.connectedMachineList {
-  display: flex;
-  flex-direction: column;
-}
-
-.connectedMachine {
-  display: grid;
-  grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) 120px;
-  align-items: center;
-  gap: 20px;
-  padding: 16px 0;
 }
 
 .primaryBtn {
@@ -187,41 +146,6 @@
   color: var(--text-2);
 }
 
-/* Machines & tokens table */
-
-.tableScroll {
-  display: flex;
-  flex-direction: column;
-  overflow-x: auto;
-}
-
-.machineHeadRow {
-  min-width: 820px;
-  display: grid;
-  grid-template-columns: minmax(170px, 1.6fr) 76px minmax(120px, 1fr) 140px 236px;
-  gap: 16px;
-  padding-bottom: 8px;
-  font-size: 14px;
-  color: var(--text-2);
-}
-
-.machineRow {
-  min-width: 820px;
-  display: grid;
-  grid-template-columns: minmax(170px, 1.6fr) 76px minmax(120px, 1fr) 140px 236px;
-  gap: 16px;
-  align-items: center;
-  min-height: 60px;
-  padding: 12px 0;
-}
-
-.machineNameCol {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
 .machineName {
   font-size: 18px;
   letter-spacing: -0.025em;
@@ -235,73 +159,7 @@
   color: var(--text-3);
 }
 
-.machineHw {
-  font-size: 13px;
-  color: var(--text-2);
-}
-
-.machineStatus {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-}
-
-.statusDot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  flex: none;
-}
-
-.machineToken {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-  color: var(--text-2);
-}
-
-.machineStatusText {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.machineStatusDetail {
-  font-size: 12px;
-  color: var(--text-3);
-}
-
-.machineActions {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 20px;
-  justify-content: flex-end;
-  white-space: nowrap;
-}
-
-.revokeConfirmLabel {
-  font-size: 12px;
-  font-weight: 600;
-  align-self: center;
-  color: var(--s-failed-fg);
-}
-
-.revokeBtn {
-  height: 36px;
-  padding: 0 16px;
-  border-radius: var(--radius-pill);
-  border: 0;
-  background: var(--s-failed);
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-:is(.keepBtn, .rotateBtn) {
+.rotateBtn {
   min-height: 44px;
   padding: 0;
   border: 0;
@@ -310,7 +168,7 @@
   font-size: 14px;
   font-weight: 600;
 }
-:is(.keepBtn, .rotateBtn, .revokeEntry, .smallBtn):enabled:hover {
+:is(.rotateBtn, .revokeEntry, .smallBtn):enabled:hover {
   text-decoration: underline;
   text-decoration-thickness: 2px;
   text-underline-offset: 4px;
@@ -324,96 +182,6 @@
   color: var(--s-failed-fg);
   font-size: 14px;
   font-weight: 600;
-}
-
-/* Notifications matrix */
-
-.notifHeadRow {
-  min-width: 660px;
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) repeat(6, 78px);
-  gap: 8px;
-  padding-bottom: 8px;
-  font-size: 14px;
-  color: var(--text-2);
-}
-
-.notifHeadCell {
-  text-align: center;
-}
-
-.notifRow {
-  min-width: 660px;
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) repeat(6, 78px);
-  gap: 8px;
-  align-items: center;
-  min-height: 52px;
-}
-
-.notifNameCol {
-  display: flex;
-  flex-direction: column;
-}
-
-.notifCell {
-  justify-self: center;
-  width: 44px;
-  height: 44px;
-  border: 0;
-  background: transparent;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.notifMark {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--bg-0);
-  font-size: 13px;
-  font-weight: 800;
-}
-
-.previewWrap {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.notificationEnableButton {
-  border-radius: var(--radius-pill);
-  align-self: flex-start;
-  min-width: 260px;
-}
-
-.previewGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 12px;
-}
-
-.previewCard {
-  border-radius: var(--radius);
-  background: var(--bg-1);
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.previewSender {
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.previewText {
-  font-size: 13px;
-  line-height: 18px;
 }
 
 /* Account */
@@ -530,45 +298,5 @@
   .main > .tabHeader {
     grid-column: 1;
     grid-row: auto;
-  }
-}
-@media (max-width: 640px) {
-  .notificationEnableButton {
-    width: 100%;
-    min-width: 0;
-  }
-}
-
-.renameInput {
-  height: 30px;
-  padding: 0 8px;
-  margin-right: 6px;
-  font: inherit;
-  color: var(--text-1);
-  background: var(--bg-0);
-  border: 0;
-  box-shadow: inset 0 0 0 1.5px var(--line-strong);
-}
-
-.rowError {
-  font-size: 13px;
-  color: var(--s-failed-fg);
-}
-
-/* Narrower windows (UX pass): the five-column table was cut off behind a
-   hidden sideways scroll. Each Machine becomes a small two-column card and
-   its buttons get their own line. */
-@media (max-width: 1180px) {
-  .machineHeadRow {
-    display: none;
-  }
-  .machineRow {
-    min-width: 0;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 8px 16px;
-  }
-  .machineRow > :last-child {
-    grid-column: 1 / -1;
-    justify-self: start;
   }
 }

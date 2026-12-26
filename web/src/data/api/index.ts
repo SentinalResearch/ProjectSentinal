@@ -15,6 +15,7 @@ import type { MachinePing } from "../../protocol/MachinePing";
 import type { Job } from "../../protocol/Job";
 import type { JobQueue } from "../../protocol/JobQueue";
 import type { JobView, MachineJobs, QueueView } from "../jobs";
+import { OlderMachineError } from "../localModel";
 import type { Recipe as WireRecipe } from "../../protocol/Recipe";
 import type { RegistryMachine } from "../../protocol/RegistryMachine";
 import type { Session as WireSession } from "../../protocol/Session";
@@ -455,7 +456,7 @@ class DaemonTransport {
     this.machine = machine;
   }
 
-  async request(request: ClientRequest, accepts: (message: DaemonMessage) => boolean): Promise<DaemonMessage> {
+  async request(request: ClientRequest, accepts: (message: DaemonMessage) => boolean, timeoutMs = 10_000): Promise<DaemonMessage> {
     const socket = await this.connect();
     return new Promise((resolve, reject) => {
       const pending: PendingReply = {
@@ -466,8 +467,8 @@ class DaemonTransport {
           const index = this.pending.indexOf(pending);
           if (index >= 0) this.pending.splice(index, 1);
           health.count("ERRORS", this.machine === "control" ? null : this.machine, "ERROR_TIMEOUT");
-          reject(daemonError(`Machine '${this.machine}' did not answer within 10 seconds`));
-        }, 10_000),
+          reject(daemonError(`Machine '${this.machine}' did not answer within ${timeoutMs / 1000} seconds`));
+        }, timeoutMs),
       };
       this.pending.push(pending);
       const envelope: Envelope<ClientRequest> = { version: PROTOCOL_VERSION, payload: request };
@@ -625,6 +626,8 @@ const PROMPT_RETRY_MS = 5_000;
 /** The live stream is silent while nothing changes, so after this long ask the control whether it is there. */
 const SILENCE_MS = 20_000;
 const SILENCE_CHECK_MS = 5_000;
+/** Reading model files for the first time takes some seconds each. */
+const MODEL_TIMEOUT_MS = 60_000;
 const PROBE_TIMEOUT_MS = 5_000;
 
 export function createApiAdapter(options: ApiAdapterOptions = {}): DataAdapter {
@@ -1661,6 +1664,20 @@ export function createApiAdapter(options: ApiAdapterOptions = {}): DataAdapter {
       }
       const reply = await connection.transport.request(change, (message) => message.type === "JOBS");
       return mapJobs(targetMachineId, reply);
+    },
+    async localModel(targetMachineId, change) {
+      await ensureInitialized();
+      const connection = connections.get(targetMachineId);
+      if (!connection) throw daemonError(`unknown Machine '${targetMachineId}'`);
+      const request = change ?? { type: "GET_LOCAL_MODEL" as const };
+      try {
+        const reply = await connection.transport.request(request, (message) => message.type === "LOCAL_MODEL", MODEL_TIMEOUT_MS);
+        if (reply.type !== "LOCAL_MODEL") throw daemonError(`Machine '${targetMachineId}' sent no local model`);
+        return reply.local_model;
+      } catch (error) {
+        if (error instanceof Error && error.message.includes(`unknown variant \`${request.type}\``)) throw new OlderMachineError();
+        throw error;
+      }
     },
     registry,
     agents,
