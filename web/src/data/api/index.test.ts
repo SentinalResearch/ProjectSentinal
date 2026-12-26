@@ -78,7 +78,7 @@ const WIRE_JOB: Job = {
   id: 4,
   spec: { name: "train", cwd: "~/work", command: "make", inputs: [], after: [], gpu_memory_bytes: null, proof: null },
   state: "RUNNING", reasons: [], notes: [], code: null, needs_accept: false, session_id: 128, exit_code: null,
-  added_at: 1, started_at: 2, ended_at: null, usual_ms: null,
+  added_at: 1, started_at: 2, ended_at: null, usual_ms: null, fingerprint: null, runs: [], list_id: null, retry_at: null, stopping_at: null,
 };
 
 class MemoryStorage {
@@ -434,7 +434,7 @@ function json(value: unknown, status = 200): Response {
 }
 
 function failure(code: string, message: string, status: number, attemptsRemaining: number | null = null) {
-  return json({ code, message, attempts_remaining: attemptsRemaining, retry_at: null }, status);
+  return json({ code, message, attempts_remaining: attemptsRemaining, list_id: null, retry_at: null }, status);
 }
 
 function setup(password: string | null = "correct horse battery staple") {
@@ -1015,7 +1015,7 @@ describe("apiAdapter multi-Machine routing", () => {
     expect(lists.find((list) => list.machineId === "worker-machine")).toEqual({
       machineId: "worker-machine", jobs: [], problem: "OLDER",
     });
-    await expect(adapter.changeJobs("test-machine", { type: "START_JOB", job_id: 4 })).resolves.toHaveLength(1);
+    await expect(adapter.changeJobs("test-machine", { type: "START_JOB", job_id: 4 })).resolves.toMatchObject({ machineId: "test-machine", jobs: [{ id: 4 }], queue: null });
     await expect(adapter.changeJobs("no-such-machine", { type: "CHECK_JOBS" })).rejects.toThrow("unknown Machine");
   });
 

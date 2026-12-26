@@ -1,8 +1,8 @@
 # Job queue: decide what runs next, and step aside when you need the Machine
 
 Status: **approved 2026-12-24** with the six recommended decisions (at the
-end). **J1 and J2 are built** and wait for a try on the owner's PC; nothing
-else is. J3 to J5 in detail (approved 2026-12-26):
+end). **J1, J2, J3.1 and J3.2 are built** and wait for daily use on the owner's PC;
+nothing else is. J3 to J5 in detail (approved 2026-12-26):
 `docs/JOB_QUEUE_J3_J5_DESIGN.md`.
 Milestone 4.J in `docs/ROADMAP.md`. Points
 marked *(agreed)* came from the owner directly in the design conversation.

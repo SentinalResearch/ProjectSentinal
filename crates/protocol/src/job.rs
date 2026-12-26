@@ -10,6 +10,10 @@ pub const MAX_JOB_COMMAND_BYTES: usize = 800;
 /// Most inputs, and most Jobs waited for, that one Job may name.
 pub const MAX_JOB_LIST: usize = 32;
 const MAX_JOB_PATH_BYTES: usize = 4_096;
+/// Most times a failed Job is tried again.
+pub const MAX_JOB_RETRIES: u32 = 5;
+/// Shortest and longest time limit of a Job, in milliseconds: a minute and 30 days.
+pub const JOB_TIME_LIMIT_MS: std::ops::RangeInclusive<i64> = 60_000..=30 * 24 * 60 * 60 * 1_000;
 
 /// What the owner asked for. Once added it stays as it is, except that
 /// accepting a Job drops the Jobs it waited for that failed.
@@ -35,6 +39,33 @@ pub struct JobSpec {
     /// A file that must exist when it ends for the Job to count as done.
     #[serde(default)]
     pub proof: Option<String>,
+    /// How many times it is tried again when it fails; left out for never.
+    /// This and later fields are absent when unset: an approval stands for
+    /// this JSON, so a new `null` would void every approved list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub retries: Option<u32>,
+    /// Sentinal stops it after this many milliseconds; left out for no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional, type = "number"))]
+    pub time_limit_ms: Option<i64>,
+}
+
+/// One time a Job ran, once it is over (J3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct JobRun {
+    /// The Session it ran in.
+    pub session_id: Option<SessionId>,
+    /// When it started.
+    pub started_at: Timestamp,
+    /// When it was over.
+    pub ended_at: Timestamp,
+    /// Exit code of its command, if it is known.
+    pub exit_code: Option<i32>,
+    /// Why it did not count as done; `None` when it did.
+    pub reason: Option<String>,
 }
 
 /// Where a Job is. There is no paused state until Sentinal can pause (J4).
@@ -149,6 +180,27 @@ pub struct Job {
     /// How long the same command last took here, in milliseconds.
     #[serde(default)]
     pub usual_ms: Option<i64>,
+    /// Stands for the command, folder, inputs and code shown here. An approval
+    /// sends it back, so that nothing else can be started in its name (J3).
+    /// `None` from a daemon without a queue.
+    #[serde(default)]
+    pub fingerprint: Option<String>,
+    /// Every time it ran and is over, oldest first. `session_id`, `exit_code`
+    /// and the times above are those of the newest.
+    #[serde(default)]
+    pub runs: Vec<JobRun>,
+    /// The approved list that started its newest run; `None` when the owner
+    /// pressed Start. A run is followed by another only while that list is open.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub list_id: Option<u64>,
+    /// It failed and is tried again, not before this time. It waits like any
+    /// `QUEUED` Job until then.
+    #[serde(default)]
+    pub retry_at: Option<Timestamp>,
+    /// It reached its time limit, and Sentinal is stopping it since then.
+    #[serde(default)]
+    pub stopping_at: Option<Timestamp>,
 }
 
 impl JobSpec {
@@ -187,6 +239,23 @@ impl JobSpec {
                 "GPU memory is more than zero, or left out",
             ));
         }
+        // Zero would be a second way to say "never", with another fingerprint.
+        if self
+            .retries
+            .is_some_and(|retries| !(1..=MAX_JOB_RETRIES).contains(&retries))
+        {
+            return Err(ProtocolError::InvalidJob(
+                "a Job is tried again 1 to 5 times, or leave it out",
+            ));
+        }
+        if self
+            .time_limit_ms
+            .is_some_and(|limit| !JOB_TIME_LIMIT_MS.contains(&limit))
+        {
+            return Err(ProtocolError::InvalidJob(
+                "a time limit is 1 minute to 30 days, or left out",
+            ));
+        }
         self.after.iter().try_for_each(|id| validate_id(*id))
     }
 }
@@ -199,7 +268,7 @@ pub(crate) fn validate_id(id: JobId) -> Result<(), ProtocolError> {
     Ok(())
 }
 
-fn text(field: &'static str, value: &str, maximum: usize) -> Result<(), ProtocolError> {
+pub(crate) fn text(field: &'static str, value: &str, maximum: usize) -> Result<(), ProtocolError> {
     if value.trim().is_empty() {
         return Err(ProtocolError::EmptyField { field });
     }
@@ -231,6 +300,8 @@ mod tests {
             after: vec![JobId(3)],
             gpu_memory_bytes: Some(20 << 30),
             proof: Some("out/model.safetensors".into()),
+            retries: Some(2),
+            time_limit_ms: Some(12 * 3_600_000),
         }
     }
 
@@ -254,12 +325,28 @@ mod tests {
             |job| job.after = vec![JobId(0)],
             |job| job.gpu_memory_bytes = Some(0),
             |job| job.proof = Some(String::new()),
+            |job| job.retries = Some(0),
+            |job| job.retries = Some(MAX_JOB_RETRIES + 1),
+            |job| job.time_limit_ms = Some(59_999),
+            |job| job.time_limit_ms = Some(i64::MAX),
         ];
         for (index, change) in broken.into_iter().enumerate() {
             let mut job = spec();
             change(&mut job);
             assert!(job.validate().is_err(), "case {index}: {job:?}");
         }
+    }
+
+    #[test]
+    fn a_job_without_the_new_fields_keeps_its_json_and_so_its_approval() {
+        let mut job = spec();
+        (job.retries, job.time_limit_ms) = (None, None);
+        assert_eq!(
+            serde_json::to_string(&job).ok().as_deref(),
+            Some(
+                r#"{"name":"train-qwen","cwd":"~/work/qwen","command":"python train.py | tee log.txt","inputs":["data"],"after":[3],"gpu_memory_bytes":21474836480,"proof":"out/model.safetensors"}"#
+            )
+        );
     }
 
     #[test]

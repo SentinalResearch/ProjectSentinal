@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { MockBadge } from "../../../components/MockBadge";
+import { approval, placeInList } from "../../../data/jobQueue";
 import { draftOf, isActive, isFinished, type JobDraft, type JobView } from "../../../data/jobs";
 import { useLiveData } from "../../../data/LiveDataContext";
 import { Page, PageHeading, PageSection } from "../page/Page";
@@ -9,6 +10,8 @@ import page from "../page/Page.module.css";
 import { JobForm } from "./JobForm";
 import { JobRow } from "./JobRow";
 import styles from "./Jobs.module.css";
+import { ListForm } from "./ListForm";
+import { QueueLine } from "./QueueLine";
 import { useJobs } from "./useJobs";
 
 interface Placed {
@@ -18,12 +21,14 @@ interface Placed {
 
 /**
  * The Job queue (J2, docs/JOB_QUEUE_DESIGN.md): what is ready, what needs
- * attention, and what runs, on every Machine. The owner starts each Job.
+ * attention, and what runs, on every Machine. The owner starts a Job, or
+ * approves a list that then runs by itself (J3).
  */
 export function JobsPage() {
   const { machines } = useLiveData();
   const { lists, error, busy, change } = useJobs();
   const [form, setForm] = useState<{ key: number; machineId: string; draft?: JobDraft } | null>(null);
+  const [list, setList] = useState<{ machineId: string; jobs: JobView[] } | null>(null);
   const [stopping, setStopping] = useState<Placed | null>(null);
 
   const nameOf = (id: string) => machines.find((machine) => machine.id === id)?.name ?? id;
@@ -31,13 +36,15 @@ export function JobsPage() {
 
   const now = Date.now();
   const usable = lists.filter((list) => !list.problem);
-  const targets = usable.map((list) => ({ id: list.machineId, name: nameOf(list.machineId), jobs: list.jobs }));
+  const targets = usable.map((list) => ({ id: list.machineId, name: nameOf(list.machineId), jobs: list.jobs, limits: Boolean(list.queue) }));
   const all: Placed[] = usable.flatMap((list) => list.jobs.map((job) => ({ job, machineId: list.machineId })));
   const running = all.filter(({ job }) => isActive(job));
   const ready = all.filter(({ job }) => job.state === "QUEUED");
   const attention = all.filter(({ job }) => job.state === "BLOCKED");
   const finished = all.filter(({ job }) => isFinished(job));
 
+  const queueOf = (id: string) => lists.find((entry) => entry.machineId === id)?.queue;
+  const listRuns = (id: string) => queueOf(id)?.list?.ended === null;
   const open = (machineId: string, draft?: JobDraft) => setForm({ key: Date.now(), machineId, draft });
   const act = (label: string, { job, machineId }: Placed, onClick: () => void, disabled = false) => (
     <button
@@ -75,6 +82,7 @@ export function JobsPage() {
           key={`${placed.machineId}:${placed.job.id}`}
           job={placed.job}
           machine={targets.length > 1 ? nameOf(placed.machineId) : undefined}
+          place={placeInList(placed.job, queueOf(placed.machineId))}
           now={now}
         >
           {actions(placed)}
@@ -105,15 +113,40 @@ export function JobsPage() {
             }
             onClose={() => setForm(null)}
           />
+        ) : list ? (
+          <ListForm
+            jobs={list.jobs}
+            machine={nameOf(list.machineId)}
+            busy={busy}
+            onApprove={(jobs, endsAt) =>
+              void change(list.machineId, approval(jobs, endsAt)).then((approved) => approved && setList(null))
+            }
+            onClose={() => setList(null)}
+          />
         ) : (
           <div className={styles.actions}>
             <button type="button" className={styles.primary} disabled={targets.length === 0} onClick={() => open(targets[0].id)}>
               Add a job
             </button>
-            <span className={styles.aside}>Each job runs only when you press Start.</span>
+            <span className={styles.aside}>A job runs when you press Start, or when you approve a list.</span>
             <MockBadge />
           </div>
         )}
+        {!form && !list && usable.map((entry) => (
+          <QueueLine
+            key={entry.machineId}
+            list={entry}
+            machine={targets.length > 1 ? nameOf(entry.machineId) : undefined}
+            ready={ready.filter((placed) => placed.machineId === entry.machineId).map(({ job }) => job)}
+            now={now}
+            busy={busy}
+            onChange={(request) => void change(entry.machineId, request)}
+            onOpen={(jobs) => {
+              setList({ machineId: entry.machineId, jobs });
+              window.scrollTo({ top: 0 });
+            }}
+          />
+        ))}
         {error && <p className={styles.problem} role="alert">{error}</p>}
         {older.length > 0 && <p className={styles.note}>Update Sentinal on {older.join(", ")} to use jobs there.</p>}
         {away.length > 0 && <p className={styles.note}>Not online now, so its jobs are not shown: {away.join(", ")}.</p>}
@@ -187,7 +220,9 @@ export function JobsPage() {
         open={stopping !== null}
         overline={`Stop · ${stopping ? nameOf(stopping.machineId) : ""}`}
         question={`Stop ${stopping?.job.spec.name ?? ""}?`}
-        consequence="Its terminal ends now. Work since its last save is lost. What it printed stays in its Session."
+        consequence={`Its terminal ends now. Work since its last save is lost. What it printed stays in its Session.${
+          stopping && listRuns(stopping.machineId) ? " The next job of the approved list starts after it. Press Hands off first if you need the Machine." : ""
+        }`}
         confirmLabel="Stop the job"
         focusCancel
         onConfirm={() => {

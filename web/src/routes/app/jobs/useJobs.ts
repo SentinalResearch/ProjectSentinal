@@ -44,8 +44,8 @@ export function useJobs() {
     setError(null);
     changes.current += 1;
     try {
-      const jobs = await dataAdapter.changeJobs(machineId, request);
-      setLists((shown) => (shown ?? []).map((list) => (list.machineId === machineId ? { ...list, jobs } : list)));
+      const changed = await dataAdapter.changeJobs(machineId, request);
+      setLists((shown) => (shown ?? []).map((list) => (list.machineId === machineId ? changed : list)));
       return true;
     } catch (failure) {
       setError(reason(failure));

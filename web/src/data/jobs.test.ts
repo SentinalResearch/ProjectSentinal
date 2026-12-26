@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { draftOf, EMPTY_DRAFT, specOf } from "./jobs";
+import { draftOf, EMPTY_DRAFT, limitsText, specOf } from "./jobs";
 
 const draft = { ...EMPTY_DRAFT, cwd: "~/work", command: "python train.py" };
 
@@ -25,8 +25,27 @@ describe("a Job's form", () => {
     expect(specOf({ ...draft, gpu: "0" })).toEqual({ problem: expect.stringContaining("GPU") });
   });
 
+  it("takes a time with its unit, and leaves both limits out when they are not set", () => {
+    const specFor = (retries: string, limit: string) => specOf({ ...draft, retries, limit });
+    for (const [limit, minutes] of [["90m", 90], ["12 h", 720], ["2D", 2880]] as const) {
+      expect(specFor("2", limit)).toMatchObject({ spec: { retries: 2, time_limit_ms: minutes * 60_000 } });
+    }
+    for (const unset of [specFor("", ""), specFor("0", " ")]) {
+      if (!("spec" in unset)) throw new Error("no spec");
+      expect(Object.keys(unset.spec)).not.toEqual(expect.arrayContaining(["retries"]));
+      expect(Object.keys(unset.spec)).not.toEqual(expect.arrayContaining(["time_limit_ms"]));
+      expect(limitsText(unset.spec)).toBeNull();
+    }
+    for (const wrong of ["12", "0m", "31d", "1.5h", "soon"]) {
+      expect(specFor("", wrong)).toEqual({ problem: expect.stringContaining("time limit") });
+    }
+    for (const wrong of ["6", "-1", "1.5", "x"]) {
+      expect(specFor(wrong, "")).toEqual({ problem: expect.stringContaining("again") });
+    }
+  });
+
   it("is filled in again from a Job that ran, without what it waited for", () => {
-    const made = specOf({ ...draft, name: "train", gpu: "7.5", inputs: "a, b", after: [1] });
+    const made = specOf({ ...draft, name: "train", gpu: "7.5", inputs: "a, b", retries: "1", limit: "36h", after: [1] });
     if (!("spec" in made)) throw new Error("no spec");
     expect(specOf(draftOf(made.spec))).toEqual({ spec: { ...made.spec, after: [] } });
   });

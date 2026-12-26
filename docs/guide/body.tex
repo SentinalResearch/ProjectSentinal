@@ -436,7 +436,7 @@ On the control, a second loopback-only listener serves verified releases and the
 \texttt{metrics.\allowbreak{}rs}, \texttt{gpu\_\allowbreak{}smi.\allowbreak{}rs} & Sample system resources; debounce the ResourceHigh Event. \\
 \texttt{insights.\allowbreak{}rs} & Facts for the Machine page: host, daemon, latest processes. \\
 \texttt{projects.\allowbreak{}rs}, \texttt{recipes.\allowbreak{}rs} & Load Projects (longest root wins) and Recipes (rendered safely on the daemon). \\
-\texttt{jobs/\allowbreak{}} & The Job list: checks, order, one start at a time on the owner's press, and how each Job ended. \\
+\texttt{jobs/\allowbreak{}} & The Job list: checks, order, one start at a time on the owner's press or from an approved list, retries, time limits, and how each Job ended. \\
 \texttt{search.\allowbreak{}rs}, \texttt{search\_\allowbreak{}output.\allowbreak{}rs}, \texttt{complete.\allowbreak{}rs} & One Machine's search, opt-in output search, and completion (Chapter 11). \\
 \texttt{storage.\allowbreak{}rs}, \texttt{scrollback.\allowbreak{}rs} & Retention for compressed logs; bounded in-memory scrollback. \\
 \texttt{identity.\allowbreak{}rs} & The immutable Machine ID, created once and never silently replaced. \\
@@ -507,6 +507,8 @@ Migrations are numbered SQL files in \texttt{crates/\allowbreak{}store/\allowbre
 \texttt{017\_\allowbreak{}history\_\allowbreak{}retention} & Indexes that keep the age limit's deletes fast. \\
 \texttt{018\_\allowbreak{}apns\_\allowbreak{}devices} & iPhone app devices beside browser push subscriptions. \\
 \texttt{019\_\allowbreak{}jobs} & \texttt{jobs}: a Machine's Jobs and their order. \\
+\texttt{020\_\allowbreak{}machine\_\allowbreak{}removal} & \texttt{registry\_\allowbreak{}machines.\allowbreak{}removed\_\allowbreak{}at}: when the owner deleted a revoked Machine. \\
+\texttt{021\_\allowbreak{}job\_\allowbreak{}lists} & \texttt{job\_\allowbreak{}lists}, \texttt{job\_\allowbreak{}queue}: the approved lists, and whether the queue is told to start nothing. \\
 \bottomrule
 \end{longtable}
 \end{small}

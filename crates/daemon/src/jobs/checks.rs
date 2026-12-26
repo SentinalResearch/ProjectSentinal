@@ -64,7 +64,7 @@ pub fn check(spec: &JobSpec, place: &Place<'_>) -> Checked {
             .push(format!("Folder not found: {}", spec.cwd));
         return found;
     }
-    if let Err(problem) = argv(&spec.command, place.shell) {
+    if let Err(problem) = argv(&spec.command, place.shell, spec.gpu_memory_bytes.map(|_| 0)) {
         found.problems.push(problem);
     }
     for input in &spec.inputs {
@@ -93,11 +93,22 @@ pub fn check(spec: &JobSpec, place: &Place<'_>) -> Checked {
 
 /// The command as a Session's initial Command. The Job's line replaces the
 /// interactive shell, so the Session ends with it and keeps its exit code; a
-/// failure anywhere in a pipeline counts.
-pub fn argv(command: &str, shell: &str) -> Result<Vec<String>, String> {
+/// failure anywhere in a pipeline counts. `gpu` is the only one it sees.
+pub fn argv(command: &str, shell: &str, gpu: Option<u32>) -> Result<Vec<String>, String> {
     let dialect = ShellDialect::from_shell_path(shell)
         .ok_or_else(|| format!("Jobs need bash, zsh or fish; this Machine uses {shell}."))?;
-    let mut argv = vec!["exec".to_string(), shell.to_string()];
+    let mut argv = vec!["exec".to_string()];
+    if let Some(gpu) = gpu {
+        // In the command, not the Session's environment: the owner's shell
+        // files run in between and may set these. CUDA counts the fastest GPU
+        // first unless told to count as `nvidia-smi` does.
+        argv.extend([
+            "env".to_string(),
+            "CUDA_DEVICE_ORDER=PCI_BUS_ID".to_string(),
+            format!("CUDA_VISIBLE_DEVICES={gpu}"),
+        ]);
+    }
+    argv.push(shell.to_string());
     match dialect {
         ShellDialect::Bash | ShellDialect::Zsh => {
             argv.extend(["-o".to_string(), "pipefail".to_string()]);
@@ -276,6 +287,8 @@ mod tests {
             after: Vec::new(),
             gpu_memory_bytes: None,
             proof: None,
+            retries: None,
+            time_limit_ms: None,
         }
     }
 
@@ -353,15 +366,15 @@ mod tests {
     fn a_pipeline_reports_its_failure_or_is_refused() {
         let line = "python train.py | tee log.txt";
         assert_eq!(
-            argv(line, "/bin/zsh").unwrap(),
+            argv(line, "/bin/zsh", None).unwrap(),
             ["exec", "/bin/zsh", "-o", "pipefail", "-c", line]
         );
-        assert!(argv(line, "/usr/bin/fish")
+        assert!(argv(line, "/usr/bin/fish", None)
             .unwrap_err()
             .contains("pipeline"));
-        assert!(argv("a || b", "/usr/bin/fish").is_ok());
-        assert!(argv("ls", "/bin/tcsh").is_err());
-        assert!(argv(&"'".repeat(700), "/bin/zsh").is_err());
+        assert!(argv("a || b", "/usr/bin/fish", None).is_ok());
+        assert!(argv("ls", "/bin/tcsh", None).is_err());
+        assert!(argv(&"'".repeat(700), "/bin/zsh", None).is_err());
     }
 
     #[test]

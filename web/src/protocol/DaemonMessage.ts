@@ -4,6 +4,7 @@ import type { Command } from "./Command";
 import type { Completion } from "./Completion";
 import type { Event } from "./Event";
 import type { Job } from "./Job";
+import type { JobQueue } from "./JobQueue";
 import type { Machine } from "./Machine";
 import type { MachineDetails } from "./MachineDetails";
 import type { MachineMetricPoint } from "./MachineMetricPoint";
@@ -40,6 +41,10 @@ export type DaemonMessage = {
    * The Jobs.
    */
   jobs: Array<Job>;
+  /**
+   * What the queue does by itself; absent from a daemon without one.
+   */
+  queue?: JobQueue;
 } | {
   "type": "SESSIONS_DELETED";
   /**

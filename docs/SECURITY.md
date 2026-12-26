@@ -88,6 +88,17 @@ checkbox are complete. The live remediation status is in `AUDIT_TRACKER.md`.
   change is written to `job-audit.jsonl` with the Job's ID and who asked,
   never its command. A Job's command is stored on its own Machine and is not
   projected to the control's read model.
+- An approved list (J3) can start only what the owner saw: each Job's command,
+  folder, inputs and code version have a fingerprint, and any difference
+  refuses the approval or holds the Job. It ends by itself, after 7 days at the
+  latest. Approving, ending and "hands off" are owner requests like the others
+  and are audited; a start by the queue names its list. A script that the
+  command calls is covered only as far as git tracks it.
+- A retry needs the same approval as the run before it: the same command and
+  code, within an approved list that is still open, or within 12 hours of the
+  run that the owner started. At its time limit a Job's processes are sent
+  signals: those in its shell's terminal session, and those whose environment
+  names both its Session and this daemon's socket. No other process is.
 - `sentinal job` uses that same API with this Machine's token, or the owner's
   sign-in for another Machine. It refuses changes without a terminal. This
   stops mistakes by scripts and agents, not a program that runs as the owner.

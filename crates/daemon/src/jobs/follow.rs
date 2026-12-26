@@ -1,15 +1,31 @@
 //! What became of a started Job: its Session says whether the command began
 //! and how it ended.
 
-use super::{checks, rules::hold, JobError, Jobs};
+use super::{
+    checks,
+    rules::hold,
+    runs::{self, Stop},
+    JobError, Jobs,
+};
 use protocol::{Job, JobState, Session, SessionState};
 
 /// How long after a restart a Job's shell has to report the command it began.
 const REPORT_MS: i64 = 10_000;
 
 impl Jobs {
-    /// Catch up with started Jobs. Cheap when there is none.
+    /// Catch up with started Jobs, then take the approved list one step
+    /// further. Cheap when there is neither.
     pub async fn tick(&self) -> Result<(), JobError> {
+        self.follow().await?;
+        let advanced = self.advance().await;
+        let busy = self.store.has_active_job()?
+            || ((self.open_list()?.is_some() || self.store.has_job_retry()?)
+                && !self.store.jobs_hands_off()?);
+        self.awake.keep(busy, &self.host.keep_awake);
+        advanced
+    }
+
+    async fn follow(&self) -> Result<(), JobError> {
         if !self.store.has_active_job()? {
             return Ok(());
         }
@@ -44,18 +60,81 @@ impl Jobs {
             if job.state == JobState::Finishing {
                 self.finish(&mut job);
             }
+            self.keep_to_limit(&mut job)?;
             if job.state.is_finished() {
-                job.ended_at = Some((self.host.clock)());
-                let kind = if job.state == JobState::Done {
-                    "DONE"
-                } else {
-                    "FAILED"
-                };
-                self.record(kind, job.id, None);
+                self.over(&mut job)?;
             }
             if job != before {
                 self.store.update_job(&job)?;
             }
+        }
+        Ok(())
+    }
+
+    /// The run is over: write it down, and let the Job wait for another if the
+    /// owner allowed one.
+    fn over(&self, job: &mut Job) -> Result<(), JobError> {
+        let now = (self.host.clock)();
+        // Not when Sentinal stopped it, somebody closed its terminal, or the
+        // Machine restarted: only when the command itself failed.
+        let own_failure = job.stopping_at.is_none()
+            && self.session(job)?.is_some_and(|session| {
+                matches!(
+                    session.state,
+                    SessionState::Failed | SessionState::Completed
+                )
+            });
+        runs::over(job, now);
+        if let Ok(mut told) = self.told.lock() {
+            told.remove(&job.id);
+        }
+        let kind = if job.state == JobState::Done {
+            "DONE"
+        } else {
+            "FAILED"
+        };
+        self.record(kind, job.id, None);
+        if own_failure && runs::may_retry(job, self.open_list()?.as_ref()) {
+            runs::retry(job, now);
+            self.record("WILL_RETRY", job.id, None);
+        }
+        Ok(())
+    }
+
+    /// Stop a Job that has reached its time limit, one step at a time. Hands
+    /// off holds it back; a stop that has begun goes on.
+    fn keep_to_limit(&self, job: &mut Job) -> Result<(), JobError> {
+        let now = (self.host.clock)();
+        let Some(stop) = runs::stop(job, now) else {
+            return Ok(());
+        };
+        if job.stopping_at.is_none() {
+            if self.store.jobs_hands_off()? {
+                return Ok(());
+            }
+            job.stopping_at = Some(now);
+            if job.state == JobState::Running {
+                job.reasons = vec!["It reached its time limit and is being stopped.".into()];
+            }
+            // Written first, so that a restart goes on from here.
+            self.store.update_job(job)?;
+            self.record("TIME_LIMIT", job.id, None);
+        } else {
+            // After a restart the first signal counts as sent.
+            let Ok(told) = self.told.lock() else {
+                return Ok(());
+            };
+            let last = told.get(&job.id).copied().unwrap_or(Stop::Ask);
+            if stop <= last && stop != Stop::Force {
+                return Ok(());
+            }
+        }
+        if let (Some(id), Some(session)) = (job.session_id, self.session(job)?) {
+            let shell_runs = !session.state.is_finished();
+            (self.host.signal)(id, session.pid, shell_runs, stop);
+        }
+        if let Ok(mut told) = self.told.lock() {
+            told.insert(job.id, stop);
         }
         Ok(())
     }
@@ -83,7 +162,7 @@ impl Jobs {
         Ok(())
     }
 
-    /// The command exited with 0: is anything left, and is the proof there?
+    /// The command exited with 0, or was stopped at its limit: is anything left, and is the proof there?
     fn finish(&self, job: &mut Job) {
         let pid = self
             .session(job)
@@ -96,6 +175,11 @@ impl Jobs {
             .unwrap_or_default();
         if !left.is_empty() {
             job.reasons = vec![format!("Still running: {}.", left.join(", "))];
+            return;
+        }
+        if job.stopping_at.is_some() {
+            job.state = JobState::Failed;
+            job.reasons = vec![runs::at_limit(job)];
             return;
         }
         job.reasons = Vec::new();
@@ -138,7 +222,7 @@ impl Jobs {
 fn ended(job: &mut Job, session: Option<&Session>) {
     job.exit_code = session.and_then(|session| session.exit_code);
     let completed = session.is_some_and(|session| session.state == SessionState::Completed);
-    if completed && job.exit_code == Some(0) {
+    if job.stopping_at.is_some() || (completed && job.exit_code == Some(0)) {
         job.state = JobState::Finishing;
         return;
     }

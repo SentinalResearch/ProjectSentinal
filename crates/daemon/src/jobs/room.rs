@@ -59,6 +59,21 @@ pub fn lack(needed: u64, memory: &Memory) -> Option<String> {
     ))
 }
 
+/// The GPU a Job that needs `needed` bytes gets, where there is a choice: the
+/// one with the most free memory. Programs take the first one unless told.
+pub fn choose(needed: u64, memory: &Memory) -> Option<u32> {
+    if memory.shared || memory.gpus.len() < 2 {
+        return None;
+    }
+    let free = |gpu: &GpuUse| gpu.vram_total_bytes.saturating_sub(gpu.vram_used_bytes);
+    memory
+        .gpus
+        .iter()
+        .filter(|gpu| free(gpu) >= needed)
+        .max_by_key(|gpu| (free(gpu), std::cmp::Reverse(gpu.index)))
+        .map(|gpu| gpu.index)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,6 +110,24 @@ mod tests {
     #[test]
     fn free_memory_on_any_gpu_is_enough() {
         assert_eq!(lack(20 * GB, &on(vec![gpu(23, None), gpu(1, None)])), None);
+    }
+
+    #[test]
+    fn the_freest_gpu_is_chosen_and_only_where_there_is_a_choice() {
+        let two = |first, second| {
+            on(vec![
+                gpu(first, None),
+                GpuUse {
+                    index: 1,
+                    ..gpu(second, None)
+                },
+            ])
+        };
+        assert_eq!(choose(8 * GB, &two(14, 2)), Some(1));
+        assert_eq!(choose(8 * GB, &two(2, 14)), Some(0));
+        assert_eq!(choose(8 * GB, &two(2, 2)), Some(0), "the first of equals");
+        assert_eq!(choose(8 * GB, &two(20, 20)), None);
+        assert_eq!(choose(8 * GB, &on(vec![gpu(0, None)])), None);
     }
 
     #[test]

@@ -16,10 +16,11 @@ use cli::{
     args::{Cli, Command},
     job_args::{JobAction, JobArgs},
     job_command::{self, Place},
-    job_text,
+    job_list, job_text,
 };
 use protocol::{
-    ClientRequest, DaemonMessage, Envelope, Job, JobId, JobSpec, JobState, SessionId, Timestamp,
+    ClientRequest, DaemonMessage, Envelope, Job, JobId, JobList, JobListEnd, JobListEndReason,
+    JobQueue, JobSpec, JobState, ListedJob, SessionId, Timestamp,
 };
 use serde_json::json;
 use std::{
@@ -55,6 +56,8 @@ fn job(id: u64, name: &str, state: JobState) -> Job {
             after: vec![],
             gpu_memory_bytes: None,
             proof: None,
+            retries: None,
+            time_limit_ms: None,
         },
         state,
         reasons: vec![],
@@ -67,6 +70,11 @@ fn job(id: u64, name: &str, state: JobState) -> Job {
         started_at: None,
         ended_at: None,
         usual_ms: None,
+        fingerprint: None,
+        runs: Vec::new(),
+        list_id: None,
+        retry_at: None,
+        stopping_at: None,
     }
 }
 
@@ -97,8 +105,27 @@ fn words_stay_words_and_one_argument_is_a_shell_line() {
 fn every_option_reaches_the_job() {
     let spec = spec_of(
         &[
-            "add", "-n", "train", "--cwd", "runs", "--gpu", "1.5", "--needs", "a", "--needs", "b",
-            "--after", "2", "--proof", "out.pt", "--", "make",
+            "add",
+            "-n",
+            "train",
+            "--cwd",
+            "runs",
+            "--gpu",
+            "1.5",
+            "--needs",
+            "a",
+            "--needs",
+            "b",
+            "--after",
+            "2",
+            "--proof",
+            "out.pt",
+            "--retries",
+            "2",
+            "--time-limit",
+            "12h",
+            "--",
+            "make",
         ],
         Some("/work"),
     )
@@ -113,6 +140,8 @@ fn every_option_reaches_the_job() {
             after: vec![JobId(2)],
             gpu_memory_bytes: Some(1_610_612_736),
             proof: Some("out.pt".into()),
+            retries: Some(2),
+            time_limit_ms: Some(12 * 3_600_000),
         }
     );
 }
@@ -135,6 +164,55 @@ fn a_wrong_gpu_size_or_a_second_line_is_refused() {
         );
     }
     assert!(spec_of(&["add", "--", "make\nrm x"], Some("/w")).is_err());
+}
+
+#[test]
+fn a_time_limit_needs_a_unit_and_retries_have_an_end() {
+    for (text, minutes) in [("1m", 1), ("90m", 90), ("12h", 720), ("30d", 43_200)] {
+        let parsed = spec_of(&["add", "--time-limit", text, "--", "make"], Some("/w")).unwrap();
+        assert_eq!(parsed.time_limit_ms, Some(minutes * 60_000));
+    }
+    for wrong in [
+        "12",
+        "0m",
+        "31d",
+        "-1h",
+        "1.5h",
+        "h",
+        "",
+        "12é",
+        "9999999999h",
+    ] {
+        let limit = format!("--time-limit={wrong}");
+        assert!(parse(&["add", &limit, "--", "make"]).is_err(), "{wrong}");
+    }
+    for wrong in ["0", "6"] {
+        assert!(parse(&["add", "--retries", wrong, "--", "make"]).is_err());
+    }
+}
+
+#[test]
+fn a_job_that_ran_more_than_once_shows_each_run() {
+    let mut twice = job(1, "train", JobState::Done);
+    let run = |session, exit_code, reason: Option<&str>| protocol::JobRun {
+        session_id: Some(protocol::SessionId(session)),
+        started_at: Timestamp(0),
+        ended_at: Timestamp(3_600_000),
+        exit_code: Some(exit_code),
+        reason: reason.map(Into::into),
+    };
+    twice.runs = vec![run(4, 3, Some("It exited with code 3."))];
+    assert!(!job_text::status(&twice, None, Timestamp(0)).contains("Run 1"));
+    twice.state = JobState::Running;
+    assert!(job_text::status(&twice, None, Timestamp(0)).contains("Run 1"));
+    twice.state = JobState::Done;
+    twice.runs.push(run(5, 0, None));
+    let text = job_text::status(&twice, None, Timestamp(0));
+    assert!(
+        text.contains("Run 1     1h 0m, Session 4: It exited with code 3."),
+        "{text}"
+    );
+    assert!(text.contains("Run 2     1h 0m, Session 5: Done."), "{text}");
 }
 
 #[test]
@@ -191,9 +269,12 @@ async fn fake(name: &str, mut answers: Vec<Result<Vec<Job>, String>>) -> Fake {
                             .pop()
                             .expect("an unexpected request")
                         {
-                            Ok(jobs) => Envelope::new(DaemonMessage::Jobs { jobs })
-                                .encode()
-                                .unwrap(),
+                            Ok(jobs) => Envelope::new(DaemonMessage::Jobs {
+                                jobs,
+                                queue: Some(JobQueue::default()),
+                            })
+                            .encode()
+                            .unwrap(),
                             Err(message) if message.is_empty() => return,
                             Err(message) => Envelope::new(DaemonMessage::Error {
                                 message,
@@ -301,6 +382,9 @@ async fn without_a_terminal_it_only_reads() {
         &["check"],
         &["cancel", "1"],
         &["rm", "1"],
+        &["run", "1", "--yes"],
+        &["end"],
+        &["hands-off", "on"],
     ] {
         let (code, _, err) = fake.run(words, false).await;
         assert_eq!(code, ExitCode::from(2), "{words:?}");
@@ -377,4 +461,87 @@ async fn waiting_ends_when_a_cut_short_start_is_held() {
     let (code, out, _) = fake.run(&["wait", "6"], false).await;
     assert_eq!(code, ExitCode::FAILURE);
     assert!(out.contains("Sentinal stopped"), "{out}");
+}
+
+#[tokio::test]
+async fn running_a_list_shows_it_first_and_sends_what_was_shown() {
+    let ready = |id, name| {
+        let mut job = job(id, name, JobState::Queued);
+        job.fingerprint = Some(format!("print-{id}"));
+        job
+    };
+    let jobs = || {
+        vec![
+            ready(4, "train"),
+            ready(6, "eval"),
+            job(7, "stuck", JobState::Blocked),
+        ]
+    };
+    let fake = fake("run", vec![Ok(jobs()), Ok(jobs()), Ok(jobs()), Ok(jobs())]).await;
+    let (code, out, err) = fake.run(&["run"], true).await;
+    assert_eq!(code, ExitCode::SUCCESS, "{err}");
+    assert!(out.contains("1. train") && out.contains("2. eval"), "{out}");
+    assert!(!out.contains("stuck"), "{out}");
+    assert!(out.contains("Nothing was started"), "{out}");
+    assert!(
+        out.contains("sentinal job run 4 6 --hours 12 --yes"),
+        "{out}"
+    );
+
+    let (code, _, err) = fake.run(&["run", "7", "--yes"], true).await;
+    assert_eq!(code, ExitCode::FAILURE);
+    assert!(err.contains("Job 7 is not ready"), "{err}");
+    let approve = ["run", "6", "4", "--hours", "2", "--yes"];
+    let (code, _, err) = fake.run(&approve, true).await;
+    assert_eq!(code, ExitCode::SUCCESS, "{err}");
+    let asked = fake.asked.lock().unwrap();
+    let listed = |id| ListedJob {
+        job_id: JobId(id),
+        fingerprint: format!("print-{id}"),
+    };
+    assert_eq!(asked.len(), 4, "a refused run asks for nothing");
+    assert_eq!(
+        asked[3].1,
+        ClientRequest::ApproveJobList {
+            jobs: vec![listed(6), listed(4)],
+            ends_at: Timestamp(NOW.0 + 7_200_000),
+        }
+    );
+}
+
+#[test]
+fn the_queue_is_told_in_a_line_or_two() {
+    let list = |ended| JobList {
+        id: 1,
+        jobs: [1, 2]
+            .map(|id| ListedJob {
+                job_id: JobId(id),
+                fingerprint: "f".into(),
+            })
+            .to_vec(),
+        approved_at: Timestamp(1),
+        ends_at: Timestamp(NOW.0 + 3_600_000),
+        ended,
+    };
+    let jobs = [job(1, "a", JobState::Done), job(2, "b", JobState::Queued)];
+    let queue = |ended, hands_off| JobQueue {
+        list: Some(list(ended)),
+        hands_off,
+        notes: vec!["A note.".into()],
+    };
+    let text = job_list::text(Some(&queue(None, true)), &jobs, NOW);
+    assert!(text.contains("1 of 2 left; it ends in 1h 0m"), "{text}");
+    assert!(
+        text.contains("Hands off is on") && text.contains("A note."),
+        "{text}"
+    );
+    let end = |ago| JobListEnd {
+        at: Timestamp(NOW.0 - ago),
+        reason: JobListEndReason::Unsure,
+    };
+    let text = job_list::text(Some(&queue(Some(end(5)), false)), &jobs, NOW);
+    assert!(text.contains("which may be running"), "{text}");
+    let text = job_list::text(Some(&queue(Some(end(90_000_000)), false)), &jobs, NOW);
+    assert_eq!(text, "A note.\n", "an old end is no news");
+    assert_eq!(job_list::text(None, &jobs, NOW), "");
 }

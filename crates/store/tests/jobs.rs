@@ -2,7 +2,9 @@
 
 #![allow(clippy::unwrap_used)]
 
-use protocol::{Job, JobId, JobSpec, JobState, Timestamp};
+use protocol::{
+    Job, JobId, JobList, JobListEnd, JobListEndReason, JobSpec, JobState, ListedJob, Timestamp,
+};
 use store::Store;
 
 fn job(name: &str) -> Job {
@@ -16,6 +18,8 @@ fn job(name: &str) -> Job {
             after: Vec::new(),
             gpu_memory_bytes: None,
             proof: None,
+            retries: None,
+            time_limit_ms: None,
         },
         state: JobState::Queued,
         reasons: Vec::new(),
@@ -28,6 +32,11 @@ fn job(name: &str) -> Job {
         started_at: None,
         ended_at: None,
         usual_ms: None,
+        fingerprint: None,
+        runs: Vec::new(),
+        list_id: None,
+        retry_at: None,
+        stopping_at: None,
     }
 }
 
@@ -76,4 +85,35 @@ fn changing_a_job_that_is_gone_says_so_and_leaves_the_order() {
     assert_eq!(names(&store), ["a", "b"]);
     assert!(store.delete_job(JobId(99)).is_err());
     assert_eq!(store.job(JobId(99)).unwrap(), None);
+}
+
+#[test]
+fn the_newest_approved_list_counts_and_hands_off_is_kept() {
+    let store = Store::open_in_memory().unwrap();
+    assert_eq!(store.last_job_list().unwrap(), None);
+    let list = JobList {
+        id: 0,
+        jobs: vec![ListedJob {
+            job_id: JobId(3),
+            fingerprint: "f".into(),
+        }],
+        approved_at: Timestamp(1),
+        ends_at: Timestamp(2),
+        ended: None,
+    };
+    let first = store.insert_job_list(&list).unwrap();
+    let mut second = store.insert_job_list(&list).unwrap();
+    assert!(second.id > first.id);
+    second.ended = Some(JobListEnd {
+        at: Timestamp(2),
+        reason: JobListEndReason::Time,
+    });
+    store.update_job_list(&second).unwrap();
+    assert_eq!(store.last_job_list().unwrap(), Some(second));
+
+    assert!(!store.jobs_hands_off().unwrap());
+    for on in [true, false, true] {
+        store.set_jobs_hands_off(on).unwrap();
+        assert_eq!(store.jobs_hands_off().unwrap(), on);
+    }
 }

@@ -76,6 +76,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (18, include_str!("../migrations/018_apns_devices.sql")),
     (19, include_str!("../migrations/019_jobs.sql")),
     (20, include_str!("../migrations/020_machine_removal.sql")),
+    (21, include_str!("../migrations/021_job_lists.sql")),
 ];
 
 /// The first Event ID never used, even by a deleted Session's Events.

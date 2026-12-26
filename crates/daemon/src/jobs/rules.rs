@@ -14,12 +14,17 @@ pub(super) fn hold(job: &mut Job) {
     job.reasons = vec![UNSURE.into()];
 }
 
+/// Whether nobody knows if this Job ran: only a start that was cut short
+/// leaves a start time on a waiting Job.
+pub(super) fn unsure(job: &Job) -> bool {
+    job.state.is_waiting() && job.started_at.is_some()
+}
+
 /// Set a waiting Job's state from its checks and the code it was added with.
 pub(super) fn judge(job: &mut Job, checked: Checked) {
     job.reasons = checked.problems;
     job.notes = checked.notes;
-    // Only a start that was cut short leaves a start time on a waiting Job.
-    let unsure = job.started_at.is_some();
+    let unsure = unsure(job);
     // Code that could not be read just now is a note, not a change.
     let changed = match (&job.code, &checked.code) {
         (Some(then), Some(now)) if then != now => Some(format!(

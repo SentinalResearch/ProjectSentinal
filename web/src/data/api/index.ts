@@ -240,8 +240,22 @@ function mapRegistryMachine(row: RegistryMachine, now: number): Machine {
   };
 }
 
+function mapJobs(machineId: string, reply: DaemonMessage): MachineJobs {
+  if (reply.type !== "JOBS") return { machineId, jobs: [] };
+  return { machineId, jobs: reply.jobs.map((job) => mapJob(machineId, job)), queue: reply.queue ?? null };
+}
+
 function mapJob(machineId: string, { session_id, ...job }: Job): JobView {
-  return { ...job, sessionId: session_id === null ? undefined : compositeId(machineId, session_id) };
+  const named = (id: number | null) => (id === null ? undefined : compositeId(machineId, id));
+  return {
+    ...job,
+    sessionId: named(session_id),
+    // A Machine on an older release sends none of these.
+    runs: (job.runs ?? []).map(({ session_id: id, ...run }) => ({ ...run, sessionId: named(id) })),
+    list_id: job.list_id ?? null,
+    retry_at: job.retry_at ?? null,
+    stopping_at: job.stopping_at ?? null,
+  };
 }
 
 export function mapSession(session: WireSession): Session {
@@ -1531,8 +1545,7 @@ export function createApiAdapter(options: ApiAdapterOptions = {}): DataAdapter {
       return mapConcurrent(targets, QUERY_CONCURRENCY, async (connection): Promise<MachineJobs> => {
         try {
           const reply = await connection.transport.request({ type: "LIST_JOBS" }, (message) => message.type === "JOBS");
-          const jobs = reply.type === "JOBS" ? reply.jobs.map((job) => mapJob(connection.id, job)) : [];
-          return { machineId: connection.id, jobs };
+          return mapJobs(connection.id, reply);
         } catch (error) {
           const older = error instanceof Error && error.message.includes("unknown variant `LIST_JOBS`");
           return { machineId: connection.id, jobs: [], problem: older ? "OLDER" : "UNREACHABLE" };
@@ -1547,7 +1560,7 @@ export function createApiAdapter(options: ApiAdapterOptions = {}): DataAdapter {
         throw daemonError(`Machine '${targetMachineId}' is not live; its Jobs were not changed`);
       }
       const reply = await connection.transport.request(change, (message) => message.type === "JOBS");
-      return reply.type === "JOBS" ? reply.jobs.map((job) => mapJob(targetMachineId, job)) : [];
+      return mapJobs(targetMachineId, reply);
     },
     registry,
     agents,
