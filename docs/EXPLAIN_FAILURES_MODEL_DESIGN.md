@@ -88,8 +88,9 @@ happens and the page keeps saying "The output does not say why".
 ### Running the model
 
 - One command per Machine: `sentinal think on --model FILE`, `off`, `status`.
-- It needs `llama-server` (llama.cpp) on the Machine; Sentinal does not download
-  it or the model. `on` checks the file against a known SHA-256.
+- It needed `llama-server` (llama.cpp) and a model file copied by hand. Since
+  `docs/MODEL_ENGINE_DESIGN.md` (E3) Sentinal brings its own program, and `on`
+  without `--model` asks and downloads the signed model. `on` checks the file against a known SHA-256.
 - The model loads for the first unexplained failure and unloads after five quiet
   minutes, so the 2 GB are used only while failures come in.
 - On a Machine with an NVIDIA card it uses the processor, so it never takes GPU

@@ -2,8 +2,9 @@
 
 Status: **all five decisions approved by the owner on 2026-12-26.** E0, E1
 and E2 are built and measured (see "Built"). The first
-half of E3 is too: the package and the installer carry the engine. Not built: the
-signed model download, E4 and E5.
+half of E3 is too: the package and the installer carry the engine. Its second half,
+the model download, is built and waits for the owner to publish the model. Not
+built: E4 and E5.
 
 ## Goal
 
@@ -101,7 +102,7 @@ model's word list is most of its size), and send fewer lines of a long output.
   repeated.
 - A new dependency in C++ in a separate process, not in the daemon.
 - Both models come from others (Qwen, and Gemma under Google's own terms).
-  Their licences must be read before a model file goes into a public release.
+  Qwen's is read (E3, below); Gemma's must be before E4 publishes anything.
 
 ## Built (2026-12-26)
 
@@ -158,13 +159,30 @@ each is then one static file that runs on any distribution:
   refused a file too large for the memory. Of three made-up failures it answered
   two well; for the third it said that the output gives no cause, though a line did.
 - **Not tried:** Linux on ARM. The script has a build for it, never run.
-- The static file holds parts of the GNU C library (LGPL). Our source and build
-  script are public, which should be enough; to be checked in E3.
+- The static file held parts of the GNU C library (LGPL); E3 replaced it.
 
 **E3, first half: the package.** The release workflow builds the engine on each
 platform, `scripts/build-worker-release.sh --engine-dir` packs it with
 llama.cpp's licence, and the installer puts it beside `sentinal`. Going back to
-a release without an engine removes it. The model file is still copied by hand.
+a release without an engine removes it. 
+**E3, second half: the licences and the download (2026-12-26).**
+
+- **The model may be shared.** Qwen3.5-2B is under the Apache License 2.0
+  without further terms and has no NOTICE file; so is Qwen3.8-27B, which wrote
+  part of the examples. The licence asks for its text and a note of what was
+  changed: `packaging/model/LICENSE` and `NOTICE.txt`, published with the file.
+  The training examples were searched for private data: no e-mail or Tailnet
+  addresses of ours; keys in them come from a random generator; the owner's
+  first name stands in some `ls -l` listings, as it does in the public commits.
+- **No glibc.** The Linux programs were linked with glibc (LGPL) and now with
+  musl, by the pinned Zig. Same answers. Median on the PC with 6 threads:
+  268 ms instead of 278 (AVX2), 151 instead of 141 (AVX-512).
+- **Linux on ARM did not compile with Zig's names for processors;** it does now.
+  Nobody has run it.
+- **`sentinal think on`** asks, downloads from the release `model-1` of the
+  public repository, goes on after an interruption, and accepts only the file in
+  `packaging/model/SHA256SUMS`, which is compiled into the signed `sentinal`.
+  The owner signs the same list and publishes with `just ship-model FILE`.
 
 ## With the control on a small cloud VM
 

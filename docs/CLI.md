@@ -321,7 +321,7 @@ sentinal ls
 sentinal top [--once]
 sentinal status <SESSION_ID>
 sentinal why [SESSION_ID]
-sentinal think <on --model FILE | off | status>
+sentinal think <on [--yes | --model FILE] | off | status>
 sentinal new [--cwd DIR]
 sentinal attach <SESSION_ID>
 sentinal kill <SESSION_ID>
@@ -625,15 +625,22 @@ trial, and can be wrong; its line is always marked as a guess and never appears
 in a notification.
 
 ```console
-sentinal think on --model ~/models/s2-r4-Q4_K_M.gguf
+sentinal think on
 sentinal think status
 sentinal think off
 ```
 
 It uses `sentinal-engine`, which is installed beside `sentinal`.
 Otherwise it needs `llama-server` from llama.cpp, found on `PATH` or named with
-`--server FILE`. Sentinal downloads neither that nor the model, and accepts only
-model files it was tested with. The model loads for the first such failure,
+`--server FILE`.
+
+The first `on` asks before it downloads the model: 1.2 GB from this project's
+GitHub releases, into `~/.local/share/sentinal-models` (or `$XDG_DATA_HOME`).
+`--yes` answers for you. An interrupted download goes on where it stopped, and a
+file with another checksum than the signed one is deleted. The folder is in no
+backup and stays when Sentinal is uninstalled. For a Machine without internet,
+copy the file there and use `--model FILE`; only model files Sentinal was tested
+with are accepted. The model loads for the first such failure,
 takes about 2 GB, and leaves memory after five quiet minutes. Away from a Mac it
 uses only the processor. Output never leaves the Machine.
 

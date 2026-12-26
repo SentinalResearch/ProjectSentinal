@@ -397,7 +397,7 @@ Prompt `prompts/11-milestone-4h-observability.md`; measurements in `docs/progres
 - [x] 6.6 step 2, a small local model for what the rules miss, off by default: `sentinal think` (design `docs/EXPLAIN_FAILURES_MODEL_DESIGN.md`)
 - [x] `sentinal-engine` for that model on a Mac, built on llama.cpp: a typical answer in 0.10 s instead of 0.44 s (E0 and E1 of `docs/MODEL_ENGINE_DESIGN.md`, 2026-12-26)
 - [x] `sentinal-engine` on Linux, twice as fast on processors with AVX-512; not loaded when memory is short (E2, 2026-12-26)
-- [ ] `sentinal-engine` in the release, with the model as a signed separate download (E3)
+- [x] `sentinal-engine` in the release, with the model as a signed separate download (E3; the owner still has to publish the model)
 - [ ] 6.6 step 2 judged on 30 of the owner's own "Was this right?" answers: 90 % right, an invented cause at most 1 in 20
 - [x] First small model for explaining failures and seven smaller jobs, trained on the owner's PC; not in the app (`docs/progress/small-model-night-1.md`)
 - [ ] Heartbeat, journal, summaries

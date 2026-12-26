@@ -70,6 +70,7 @@ check:
     bash scripts/tests/release-signature-test.sh
     bash scripts/tests/github-install-test.sh
     bash scripts/tests/ship-release-test.sh
+    bash scripts/tests/ship-model-test.sh
 
 # Start the daemon and web UI on this machine's Tailscale IPv4 address
 network *args:
@@ -179,3 +180,7 @@ colab-bundle:
 # one release (key from .release.local: key=PATH). Re-run to resume.
 ship version:
     bash scripts/ship-release.sh {{version}}
+
+# Owner-only: sign and publish the small model that `sentinal think on` downloads
+ship-model file:
+    bash scripts/ship-model.sh {{file}}

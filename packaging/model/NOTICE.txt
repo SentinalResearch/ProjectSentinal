@@ -1,0 +1,17 @@
+Sentinal's small model, s2-r4-Q4_0.gguf
+
+This is a changed version of Qwen3.5-2B, Copyright 2026 Alibaba Cloud
+(https://huggingface.co/Qwen/Qwen3.5-2B), under the Apache License 2.0. The
+licence is in LICENSE, next to this file.
+
+Changed by Sentinal Research, December 2026:
+- trained further to point at the output line that shows why a command failed;
+- the part that reads pictures left out;
+- the weights stored in 4 bits (Q4_0), as a GGUF file for llama.cpp.
+
+It was trained on failures made for this purpose on our own computers and on
+examples written by programs and by Qwen3.8-27B (Apache License 2.0). Key-like
+text in them was made up at random.
+
+It can be wrong. Sentinal uses only a line number from it. Qwen and Alibaba
+Cloud did not make, check or approve this version.

@@ -3,12 +3,13 @@
 
 use crate::{
     connect_command::{default_socket, failure, local, report_local_error},
+    think_download,
     think_engine::{Engine, PROGRAM},
     think_model::{ModelError, Server},
 };
 use protocol::{LocalRequest, LocalResponse, ThinkSettings, ThinkStatus, UnexplainedFailure};
 use std::{
-    io::Write,
+    io::{IsTerminal, Write},
     path::{Path, PathBuf},
     process::ExitCode,
     time::Duration,
@@ -27,13 +28,16 @@ pub const QUIET: Duration = Duration::from_secs(5 * 60);
 pub enum ThinkAction {
     /// Turn it on for this Machine. Output never leaves it.
     On {
-        /// The model file (.gguf); Sentinal does not download it.
+        /// The model file (.gguf); left out, Sentinal's own is downloaded once.
         #[arg(long, value_name = "FILE")]
-        model: PathBuf,
+        model: Option<PathBuf>,
         /// The program that runs it: Sentinal's own engine when left out, or
         /// llama.cpp's server from PATH where that is not installed.
         #[arg(long, value_name = "FILE")]
         server: Option<PathBuf>,
+        /// Download without asking.
+        #[arg(long, conflicts_with = "model")]
+        yes: bool,
     },
     /// Turn it off.
     Off,
@@ -60,7 +64,10 @@ pub async fn run(action: ThinkAction, out: &mut dyn Write, err: &mut dyn Write) 
                 }
             }
         }
-        ThinkAction::On { model, server } => match settings(&model, server.as_deref()) {
+        ThinkAction::On { model, server, yes } => match program(server)
+            .and_then(|server| Ok((server, model.map_or_else(|| own_model(yes, out), Ok)?)))
+            .and_then(|(server, model)| settings(&model, &server))
+        {
             Ok(settings) => {
                 let _ = writeln!(out, "Checking the model file…");
                 let settings = Some(settings);
@@ -85,25 +92,41 @@ pub async fn run(action: ThinkAction, out: &mut dyn Write, err: &mut dyn Write) 
     u8::try_from(code).map_or(ExitCode::FAILURE, ExitCode::from)
 }
 
-fn settings(model: &Path, server: Option<&Path>) -> Result<ThinkSettings, String> {
+/// Sentinal's own model file, downloaded when it is not here yet.
+fn own_model(yes: bool, out: &mut dyn Write) -> Result<PathBuf, String> {
+    let dir = think_download::folder().ok_or("HOME is not set")?;
+    think_download::PublicModel::current()
+        .get(
+            &dir,
+            yes,
+            std::io::stdin().is_terminal(),
+            &mut std::io::stdin().lock(),
+            out,
+        )
+        .map_err(|error| error.to_string())
+}
+
+/// The program that runs the model; checked before anything is downloaded.
+fn program(named: Option<PathBuf>) -> Result<PathBuf, String> {
+    named
+        .or_else(own_engine)
+        .or_else(|| {
+            std::env::split_paths(&std::env::var_os("PATH")?)
+                .map(|dir| dir.join("llama-server"))
+                .find(|file| file.is_file())
+        })
+        .ok_or_else(|| "llama-server is not installed. Get llama.cpp (on a Mac: brew install llama.cpp), or name it with --server".into())
+}
+
+fn settings(model: &Path, server: &Path) -> Result<ThinkSettings, String> {
     let absolute = |path: &Path| {
         std::path::absolute(path)
             .map(|path| path.to_string_lossy().into_owned())
             .map_err(|error| error.to_string())
     };
-    let server = match server {
-        Some(server) => server.to_path_buf(),
-        None => own_engine()
-            .or_else(|| {
-                std::env::split_paths(&std::env::var_os("PATH")?)
-                    .map(|dir| dir.join("llama-server"))
-                    .find(|file| file.is_file())
-            })
-            .ok_or("llama-server is not installed. Get llama.cpp (on a Mac: brew install llama.cpp), or name it with --server")?,
-    };
     Ok(ThinkSettings {
         model: absolute(model)?,
-        server: absolute(&server)?,
+        server: absolute(server)?,
     })
 }
 

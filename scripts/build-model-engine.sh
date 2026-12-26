@@ -5,7 +5,9 @@
 #
 # Fetches the pinned llama.cpp source into WORK_DIR unless it is there, checks
 # it against the sha256 below, and puts the program and llama.cpp's licence in
-# OUTPUT_DIR. Linux on x86_64 gets a second program, sentinal-engine-avx512, for
+# OUTPUT_DIR. On Linux, ZIG must name the Zig that scripts/fetch-terminal-engine.sh
+# fetched: it links musl (MIT), so no part of glibc (LGPL) is in the program.
+# ENGINE_LINUX_ARCH (x86_64, aarch64) builds for Linux from any computer. Linux on x86_64 gets a second program, sentinal-engine-avx512, for
 # processors with AVX-512 and VNNI: twice as fast there. `sentinal think` picks.
 # Change the version only together with the scores in
 # docs/MODEL_ENGINE_DESIGN.md.
@@ -58,26 +60,50 @@ build() {
   cmake --build "$work/build-$name" --target sentinal-engine \
     --parallel "${ENGINE_BUILD_JOBS:-4}" >/dev/null
   cp "$work/build-$name/sentinal-engine" "$output/$name"
-  strip "$output/$name"
   chmod 755 "$output/$name"
   echo "$output/$name"
 }
 
-case "$(uname -s)-$(uname -m)" in
+# The compiler for Linux on ARCH, as four programs that CMake can call. CPU is
+# Zig's name for the oldest processor that must run the program.
+use_zig() {
+  local arch="$1" cpu="$2" tool
+  : "${ZIG:?ZIG must name the pinned Zig; run scripts/fetch-terminal-engine.sh first}"
+  mkdir -p "$work/zig-$arch"
+  for tool in cc c++ ar ranlib; do
+    case "$tool" in
+      cc | c++) printf '#!/bin/sh\nexec "%s" %s -target %s-linux-musl -mcpu=%s "$@"\n' "$ZIG" "$tool" "$arch" "$cpu" ;;
+      *) printf '#!/bin/sh\nexec "%s" %s "$@"\n' "$ZIG" "$tool" ;;
+    esac >"$work/zig-$arch/$tool"
+    chmod 755 "$work/zig-$arch/$tool"
+  done
+  linux=(-DCMAKE_SYSTEM_NAME=Linux "-DCMAKE_SYSTEM_PROCESSOR=$arch"
+    "-DCMAKE_C_COMPILER=$work/zig-$arch/cc" "-DCMAKE_CXX_COMPILER=$work/zig-$arch/c++"
+    "-DCMAKE_AR=$work/zig-$arch/ar" "-DCMAKE_RANLIB=$work/zig-$arch/ranlib")
+}
+
+platform="$(uname -s)-$(uname -m)"
+[[ -z "${ENGINE_LINUX_ARCH:-}" ]] || platform="Linux-$ENGINE_LINUX_ARCH"
+case "$platform" in
   # The first Apple chip and macOS version Sentinal runs on; Apple's graphics
   # part does the work, so nothing newer is needed on the processor.
   Darwin-arm64)
     build sentinal-engine -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
       -DCMAKE_OSX_ARCHITECTURES=arm64 -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16
+    strip "$output/sentinal-engine"
     ;;
-  # Without options: AVX2, FMA, F16C and BMI2 (Intel since 2013, AMD since 2015).
+  # Intel since 2013, AMD since 2015. Named here: llama.cpp leaves them out
+  # when it builds for another computer, which is ten times slower.
   Linux-x86_64)
-    build sentinal-engine
-    build sentinal-engine-avx512 -DGGML_AVX512=ON -DGGML_AVX512_VNNI=ON
+    use_zig x86_64 baseline
+    linux+=(-DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON)
+    build sentinal-engine "${linux[@]}"
+    build sentinal-engine-avx512 "${linux[@]}" -DGGML_AVX512=ON -DGGML_AVX512_VNNI=ON
     ;;
   Linux-aarch64)
-    build sentinal-engine -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16
+    use_zig aarch64 generic+v8_2a+dotprod+fullfp16
+    build sentinal-engine "${linux[@]}"
     ;;
-  *) die "no engine for $(uname -s) on $(uname -m)" ;;
+  *) die "no engine for $platform" ;;
 esac
-cp "$source/LICENSE" "$output/LICENSE-llama.cpp"
+cat "$source/LICENSE" "$repo/engine/NOTICES.txt" >"$output/LICENSE-llama.cpp"

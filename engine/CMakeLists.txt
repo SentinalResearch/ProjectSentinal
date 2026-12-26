@@ -25,7 +25,8 @@ add_subdirectory("${LLAMA_SOURCE}" llama EXCLUDE_FROM_ALL)
 add_executable(sentinal-engine engine.cpp)
 target_link_libraries(sentinal-engine PRIVATE llama)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  # One file that runs on any distribution, whatever its C library.
-  target_link_options(sentinal-engine PRIVATE -static)
+  # One file that runs on any distribution. musl gives threads a small stack;
+  # llama.cpp expects the usual 8 MB.
+  target_link_options(sentinal-engine PRIVATE -static -s -Wl,-z,stack-size=8388608)
 endif()
 target_compile_options(sentinal-engine PRIVATE -Wall -Wextra)
