@@ -221,3 +221,12 @@ Write one JSON line per example:
 Give the model the functions from `tools.json` and the example's `input`,
 parse its function calls, and score the file. Invalid calls count against
 precision, so a model that writes malformed calls is penalised.
+
+## The assistant model (`assistant/`)
+
+One small model for eight jobs, explaining failures first. `run_failures.py`,
+`write_failures.py` and `make_summaries.py` make the material, `build_data.py`
+builds the sets, `train.py` trains and `evaluate.py` scores a served model.
+`real_failures.jsonl`, `fresh_failures.jsonl` and `nocause_failures.jsonl` are for
+measuring only: never train on them. The `final` set is opened once per
+finished model. Results: `docs/progress/small-model-night-1.md`.
