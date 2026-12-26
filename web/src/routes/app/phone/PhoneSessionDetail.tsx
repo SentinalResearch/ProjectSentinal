@@ -4,6 +4,7 @@ import { StateIcon } from "../../../components/StateIcon";
 import { lifecycle } from "../../../data/lifecycle";
 import { SummaryLine } from "../SummaryLine";
 import { Suggestions } from "../Suggestions";
+import { SessionFailure } from "../FailureExplanation";
 import { SessionRemoveActions } from "../SessionRemoveActions";
 import { DotRow } from "../dashboard/Dots";
 import { useEffect, useState } from "react";
@@ -172,6 +173,7 @@ function SessionScreen({ session, machineName }: { session: Session; machineName
         </div>
 
         {session.summary && <SummaryLine summary={session.summary} />}
+        <SessionFailure session={session} />
         <Suggestions session={session} />
 
         {waiting ? (

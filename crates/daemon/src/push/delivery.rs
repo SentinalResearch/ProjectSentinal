@@ -420,12 +420,13 @@ fn payload_for(delivery: &PushDelivery, machine: &str) -> Result<SafePushPayload
 
 fn facts_text(facts: &NotificationFacts) -> (String, PushPriority) {
     match facts {
-        NotificationFacts::CommandFinished { exit_code: 0 } => {
+        NotificationFacts::CommandFinished { exit_code: 0, .. } => {
             ("completed successfully".into(), PushPriority::Default)
         }
-        NotificationFacts::CommandFinished { exit_code } => {
-            (format!("failed (exit {exit_code})"), PushPriority::High)
-        }
+        NotificationFacts::CommandFinished { exit_code, reason } => (
+            protocol::failed_text(*exit_code, *reason),
+            PushPriority::High,
+        ),
         NotificationFacts::AgentFinished { tool_uses } => (
             crate::notifications::presentation::agent_finished(*tool_uses),
             PushPriority::Default,

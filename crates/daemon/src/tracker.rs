@@ -226,6 +226,7 @@ impl CommandTracker {
             kind: EventKind::CommandFinished {
                 exit_code,
                 duration_ms: command.duration(at),
+                reason: None,
             },
         };
         self.command_text.clear();
@@ -309,7 +310,8 @@ mod tests {
             update.event.unwrap().kind,
             EventKind::CommandFinished {
                 exit_code: 0,
-                duration_ms: DurationMs(31_000)
+                duration_ms: DurationMs(31_000),
+                ..
             }
         ));
     }

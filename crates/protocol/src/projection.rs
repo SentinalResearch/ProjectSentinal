@@ -343,6 +343,10 @@ pub enum ProjectedEventFacts {
         exit_code: i32,
         /// Runtime in milliseconds.
         duration_ms: crate::DurationMs,
+        /// Why it failed, once a rule knows (6.6).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        reason: Option<crate::FailureReason>,
     },
     /// A process appeared; name and PID are deliberately omitted.
     ProcessStarted,
@@ -459,9 +463,11 @@ impl ProjectedEventSummary {
             EventKind::CommandFinished {
                 exit_code,
                 duration_ms,
+                reason,
             } => ProjectedEventFacts::CommandFinished {
                 exit_code: *exit_code,
                 duration_ms: *duration_ms,
+                reason: *reason,
             },
             EventKind::ProcessStarted { .. } => ProjectedEventFacts::ProcessStarted,
             EventKind::ProcessExited { exit_code, .. } => ProjectedEventFacts::ProcessExited {

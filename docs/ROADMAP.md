@@ -384,6 +384,9 @@ Prompt `prompts/11-milestone-4h-observability.md`; measurements in `docs/progres
 - [ ] Guarded translator in the product: daemon trigger, `propose_events`, inferred markers in the UI (needs the agent API)
 - [ ] Fine-tune small model (FunctionGemma 270M / Qwen3-0.6B) for
       NL → tool call routing, then command classification, then triage
+- [x] 6.6 step 1, Explain failures by fixed rules: the reason, its proof line and what changed since the last success (design `docs/EXPLAIN_FAILURES_DESIGN.md`; report `docs/progress/milestone-6.6.md`)
+- [ ] 6.6 seen by the owner on a real failure on the PC; step 2, a local model, needs its own approval
+- [x] First small model for explaining failures and seven smaller jobs, trained on the owner's PC; not in the app (`docs/progress/small-model-night-1.md`)
 - [ ] Heartbeat, journal, summaries
 - [x] 6.4 Agent state over the local socket, sandbox Sessions, agent skill file (`prompts/12-milestone-6d-agent-sandbox-state.md`; design `docs/AGENT_STATE_DESIGN.md`; report `docs/progress/milestone-6.4.md`)
 - [x] 6.5 Agent task progress (task, step N of M, time on task, ETA) and the Agents view (`prompts/14-milestone-6e-agent-progress.md`; needs 6.4; report `docs/progress/milestone-6.5.md`)

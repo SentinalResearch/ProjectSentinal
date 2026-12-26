@@ -67,7 +67,7 @@ pub(super) fn render(
     })
 }
 
-fn details(
+pub(super) fn details(
     kind: &EventKind,
     category: NotificationCategory,
 ) -> (String, &'static str, &'static str) {
@@ -80,9 +80,12 @@ fn details(
             "white_check_mark",
             "default",
         ),
-        (NotificationCategory::Failed, EventKind::CommandFinished { exit_code, .. }) => {
-            (format!("failed (exit {exit_code})"), "x", "high")
-        }
+        (
+            NotificationCategory::Failed,
+            EventKind::CommandFinished {
+                exit_code, reason, ..
+            },
+        ) => (protocol::failed_text(*exit_code, *reason), "x", "high"),
         (NotificationCategory::Error, _) => ("error detected".into(), "rotating_light", "high"),
         (NotificationCategory::Waiting, _) => {
             ("waiting for input".into(), "hourglass_flowing_sand", "high")

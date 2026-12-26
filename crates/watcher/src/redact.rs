@@ -87,7 +87,7 @@ pub fn command_line_shown(arguments: &[String]) -> Option<String> {
 
 /// An option such as `--api-key` whose value is the next word. Model options
 /// like `--max-tokens` and `--tokenizer` are not secrets.
-fn names_a_secret(argument: &str) -> bool {
+pub(crate) fn names_a_secret(argument: &str) -> bool {
     if !argument.starts_with('-') || argument.contains('=') {
         return false;
     }

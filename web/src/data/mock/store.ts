@@ -168,6 +168,14 @@ const HISTORY_ENRICHMENT: Record<string, { machine: string; project?: string; se
     "python train.py": { machine: "rtx", project: "TIM", sessionId: "qwen", daysAgo: 0 },
   };
 
+/** Example explanations (6.6), in the daemon's own shape. */
+const MOCK_FAILURES: Record<string, Pick<HistoryEntry, "exitCode" | "failure">> = {
+  "pytest tests/": {
+    exitCode: 1,
+    failure: { reason: "TEST_FAILED", source: "RULE", proof: "FAILED tests/test_match.py::test_pair - AssertionError: assert 3 == 4" },
+  },
+};
+
 const DAYS_AGO_TO_DATE_LABEL = ["Today", "Yesterday", "3 days ago"];
 
 function dateLabelForDaysAgo(daysAgo: number): string {
@@ -191,6 +199,7 @@ function buildHistory(): HistoryEntry[] {
       ok: h.ok,
       command: h.command,
       duration: h.duration,
+      ...MOCK_FAILURES[h.command],
       machine: enrichment?.machine,
       project: enrichment?.project,
       sessionId: enrichment?.sessionId,

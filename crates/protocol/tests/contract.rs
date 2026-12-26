@@ -107,6 +107,11 @@ fn finished_command_contract() {
 }
 
 #[test]
+fn failed_command_contract() {
+    assert_round_trip::<Command>(&load("command_failed.json"), "command_failed.json");
+}
+
+#[test]
 fn event_contract() {
     assert_each_round_trips::<Event>("events.json");
 }

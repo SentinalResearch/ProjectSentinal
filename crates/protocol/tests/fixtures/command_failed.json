@@ -1,0 +1,20 @@
+{
+  "id": 8194,
+  "session_id": 128,
+  "machine_id": "rtx-pc",
+  "text": "python train.py --batch-size 64",
+  "cwd": "~/MentalAnimAItion",
+  "started_at": 1790000000000,
+  "finished_at": 1790000252000,
+  "exit_code": 1,
+  "class": null,
+  "failure": {
+    "reason": "OUT_OF_GPU_MEMORY",
+    "source": "RULE",
+    "proof": "torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB",
+    "changed": [
+      { "option": "--batch-size", "now": "64", "before": "32" },
+      { "option": "--compile", "now": "", "before": null }
+    ]
+  }
+}

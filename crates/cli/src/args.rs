@@ -54,6 +54,11 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Why the latest failed Command failed.
+    Why {
+        /// Session ID; without one, the latest failure on this Machine.
+        id: Option<u64>,
+    },
     /// Create a new persistent session.
     New {
         /// Initial working directory.

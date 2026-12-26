@@ -116,7 +116,8 @@ mod tests {
         assert!(
             !CaptureLevel::ProcessLog.supports_evidence(&EventKind::CommandFinished {
                 exit_code: 1,
-                duration_ms: DurationMs(1)
+                duration_ms: DurationMs(1),
+                reason: None,
             })
         );
     }

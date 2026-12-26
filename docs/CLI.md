@@ -320,6 +320,7 @@ simulation.
 sentinal ls
 sentinal top [--once]
 sentinal status <SESSION_ID>
+sentinal why [SESSION_ID]
 sentinal new [--cwd DIR]
 sentinal attach <SESSION_ID>
 sentinal kill <SESSION_ID>
@@ -548,6 +549,26 @@ $ sentinal job wait 4 && echo finished
 | 1 | refused; for `wait`, the Job failed, was cancelled, or is held |
 | 2 | wrong use, no terminal, or no such Machine |
 | 3 | Sentinal or the control could not be reached, or not signed in |
+
+### `why`
+
+`sentinal why` prints the latest failed Command on this Machine, or in one
+Session: the reason, the output line that proves it, and which options changed
+since it last worked in that folder.
+
+```text
+✗ python train.py --batch-size 64
+  Exit 1 after 4m · Session 128
+  Out of GPU memory
+  │ torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB
+  Changed since it last worked: --batch-size 64 (was 32)
+```
+
+Fixed rules find the reason; no model is involved. When no rule fits, it says
+"The output does not say why." Ctrl-C (exit 130) is not a failure. Nothing is
+explained for full-screen programs or for Sessions whose output Sentinal cannot
+see, which can still show what changed. Only the last 500 Commands are looked
+through.
 
 ### `hook`
 

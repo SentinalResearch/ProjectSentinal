@@ -93,7 +93,7 @@ fn match_expression(text: &str, long: bool) -> Option<String> {
 }
 
 const COMMAND_COLUMNS: &str =
-    "c.id, c.session_id, c.machine_id, c.text, c.cwd, c.started_at, c.finished_at, c.exit_code, c.class";
+    "c.id, c.session_id, c.machine_id, c.text, c.cwd, c.started_at, c.finished_at, c.exit_code, c.class, c.failure_json";
 
 fn command_candidates(
     connection: &Connection,

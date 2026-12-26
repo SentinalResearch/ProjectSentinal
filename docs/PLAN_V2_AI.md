@@ -286,6 +286,17 @@ Goal: answers and summaries grounded in structured state. Folds in `prompts/08` 
 - [ ] Triage heartbeat: a deterministic pre-filter; a model only for
       "should this notify?", with precision ≥ 0.9 on a frozen set
 
+### Milestone 6.6 — Explain failures: why a Command failed
+
+Design: `docs/EXPLAIN_FAILURES_DESIGN.md`, approved 2026-12-26. Report:
+`docs/progress/milestone-6.6.md`.
+Takes the "Suggestions, rules first" item from 6.3.
+
+- [x] Step 1, no model: the reason, the output line that proves it, and what
+      changed since the Command last worked
+- [ ] The owner has seen a real failure explained on the PC
+- [ ] Step 2, separate approval: a small local model for failures no rule knows
+
 ### Milestone 7.0 — Act with approval (level 3, separate approval)
 
 Goal: an agent may *request* actions; a person approves each on desktop or phone.

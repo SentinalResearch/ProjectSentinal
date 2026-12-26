@@ -2,7 +2,9 @@
 //!
 //! Commands are detected by shell hooks (OSC 133), not by guessing from output.
 
-use crate::{CommandId, DurationMs, MachineId, ProtocolError, SessionId, Timestamp};
+use crate::{
+    CommandFailure, CommandId, DurationMs, MachineId, ProtocolError, SessionId, Timestamp,
+};
 use serde::{Deserialize, Serialize};
 
 /// What kind of work a command is. Filled in later by rules or a small model.
@@ -63,6 +65,11 @@ pub struct Command {
     pub exit_code: Option<i32>,
     /// What kind of work this is, if classified.
     pub class: Option<CommandClass>,
+    /// Why it failed (6.6); absent while running, after success, and from
+    /// older releases.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub failure: Option<CommandFailure>,
 }
 
 impl Command {
@@ -85,6 +92,7 @@ impl Command {
             finished_at: None,
             exit_code: None,
             class: None,
+            failure: None,
         }
     }
 

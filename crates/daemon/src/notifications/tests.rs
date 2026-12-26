@@ -159,6 +159,7 @@ async fn exact_safe_request_uses_structured_event_and_click() {
         EventKind::CommandFinished {
             exit_code: 0,
             duration_ms: DurationMs(20),
+            reason: None,
         },
     );
     store.insert_event(&finished).unwrap();
@@ -260,12 +261,28 @@ fn native_sink_receives_only_closed_structured_facts() {
 }
 
 #[test]
+fn a_failed_command_says_why_in_fixed_words() {
+    let kind = |reason| EventKind::CommandFinished {
+        exit_code: 1,
+        duration_ms: DurationMs(1),
+        reason,
+    };
+    let text = |reason| super::presentation::details(&kind(reason), NotificationCategory::Failed).0;
+    assert_eq!(
+        text(Some(protocol::FailureReason::OutOfGpuMemory)),
+        "failed: out of GPU memory"
+    );
+    assert_eq!(text(None), "failed (exit 1)");
+}
+
+#[test]
 fn every_supported_category_has_stable_appearance() {
     let cases = [
         (
             EventKind::CommandFinished {
                 exit_code: 0,
                 duration_ms: DurationMs(1),
+                reason: None,
             },
             NotificationCategory::Completed,
             "white_check_mark",
@@ -274,6 +291,7 @@ fn every_supported_category_has_stable_appearance() {
             EventKind::CommandFinished {
                 exit_code: 3,
                 duration_ms: DurationMs(1),
+                reason: None,
             },
             NotificationCategory::Failed,
             "x",

@@ -201,7 +201,7 @@ fn time(job: &Job, now: Timestamp) -> String {
     }
 }
 
-fn span(ms: i64) -> String {
+pub(crate) fn span(ms: i64) -> String {
     let seconds = ms.max(0) / 1_000;
     match seconds {
         0..=59 => format!("{seconds}s"),
@@ -212,7 +212,7 @@ fn span(ms: i64) -> String {
 }
 
 /// Names and paths come from another program: no control characters.
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     text.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect()

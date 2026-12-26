@@ -3,6 +3,7 @@ import type { ControlProjectionSnapshot } from "../../protocol/ControlProjection
 import type { ControlProjectedMachine } from "../../protocol/ControlProjectedMachine";
 import type { ProjectedEventFacts } from "../../protocol/ProjectedEventFacts";
 import type { ProjectedEventSummary } from "../../protocol/ProjectedEventSummary";
+import { exitText } from "../failure";
 import type { ProjectedHealth } from "../../protocol/ProjectedHealth";
 import type { ProjectedMetrics } from "../../protocol/ProjectedMetrics";
 import type { ProjectedSession } from "../../protocol/ProjectedSession";
@@ -53,7 +54,7 @@ function mapHealth(health: ProjectedHealth | null): SessionHealth | undefined {
 function eventDetail(facts: ProjectedEventFacts): string {
   switch (facts.category) {
     case "COMMAND_STARTED": return "Command started";
-    case "COMMAND_FINISHED": return `exit ${facts.exit_code} · ${duration(facts.duration_ms)}`;
+    case "COMMAND_FINISHED": return `${exitText(facts.exit_code, facts.reason)} · ${duration(facts.duration_ms)}`;
     case "PROCESS_STARTED": return "Process started";
     case "PROCESS_EXITED": return facts.exit_code === null ? "Process ended · exit unknown" : `exit ${facts.exit_code}`;
     case "PROGRESS": return `${facts.unit.toLowerCase()} ${facts.current}${facts.total === null ? "" : `/${facts.total}`}`;

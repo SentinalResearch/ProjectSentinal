@@ -59,6 +59,10 @@ pub enum EventKind {
         exit_code: i32,
         /// How long it ran.
         duration_ms: DurationMs,
+        /// Why it failed, once a rule knows (6.6).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        reason: Option<crate::FailureReason>,
     },
     /// A process appeared in the session's process tree.
     ProcessStarted {
@@ -258,10 +262,12 @@ mod tests {
         let ok = EventKind::CommandFinished {
             exit_code: 0,
             duration_ms: DurationMs(1),
+            reason: None,
         };
         let failed = EventKind::CommandFinished {
             exit_code: 1,
             duration_ms: DurationMs(1),
+            reason: None,
         };
         assert_eq!(ok.severity(), Severity::Info);
         assert_eq!(failed.severity(), Severity::Error);
@@ -280,6 +286,7 @@ mod tests {
             EventKind::CommandFinished {
                 exit_code: 0,
                 duration_ms: DurationMs(1),
+                reason: None,
             },
             EventKind::WaitingForInput {
                 prompt: None,

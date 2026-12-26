@@ -11,6 +11,7 @@
 //! - [`session`]  — a persistent terminal and its state machine
 //! - [`command`]  — one command typed into a session
 //! - [`session_log`] — log metadata for adopted processes
+//! - [`failure`]  — why a Command failed and the line that proves it
 //! - [`command_line`] — rendering structured Watch argv as quoted shell input
 //! - [`event`]    — structured things that happened (the system's common language)
 //! - [`health`]   — deterministic current Session assessment
@@ -38,6 +39,7 @@ pub mod error;
 pub mod estimate;
 pub mod event;
 pub mod evidence;
+pub mod failure;
 pub mod health;
 pub mod health_report;
 pub mod ids;
@@ -82,6 +84,7 @@ pub use event::{
     Event, EventKind, PromptKind, PromptOption, Resource, SessionPrompt, Severity,
     MAX_SESSION_PROMPT_BYTES,
 };
+pub use failure::{failed_text, ChangedOption, CommandFailure, FailureReason, FailureSource};
 pub use health::{
     Health, HealthLevel, HealthOverall, MAX_HEALTH_EVIDENCE, MAX_HEALTH_EVIDENCE_BYTES,
 };

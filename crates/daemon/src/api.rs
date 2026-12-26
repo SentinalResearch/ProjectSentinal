@@ -412,6 +412,12 @@ impl AppState {
                 Ok(session_ids) => WsAction::Reply(DaemonMessage::SessionsDeleted { session_ids }),
                 Err(error) => error_action(error),
             },
+            ClientRequest::RateFailure { command_id, right } => {
+                match self.sessions.rate_failure(command_id, right) {
+                    Ok(()) => WsAction::Reply(DaemonMessage::FailureRated { command_id }),
+                    Err(error) => error_action(error),
+                }
+            }
             ClientRequest::SetOutputSearch {
                 session_id,
                 enabled,

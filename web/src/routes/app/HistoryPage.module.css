@@ -43,6 +43,11 @@
   align-items: center;
   min-height: 52px;
 }
+/* Why it failed (6.6): its own line, under the Command. */
+.failure {
+  grid-column: 2 / -1;
+  padding-bottom: 14px;
+}
 .command {
   min-width: 0;
   overflow: hidden;

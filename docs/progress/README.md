@@ -12,3 +12,6 @@ prerequisite that prevented a check.
 
 V2 exploration: [`v2-translator-eval.md`](v2-translator-eval.md) records the
 translator benchmark, model comparison, and first fine-tune (2026-10-04).
+[`small-model-night-1.md`](small-model-night-1.md) records the first night of
+training a small model for explaining failures and seven smaller jobs (2026-12-26).
+[`milestone-6.6.md`](milestone-6.6.md) records explaining failures by fixed rules.

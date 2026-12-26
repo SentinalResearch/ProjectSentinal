@@ -12,6 +12,7 @@ import { useShell } from "./shell/ShellContext";
 import type { HistoryEntry } from "../../data/types";
 import { Choices, Page, PageHeading, PageSection } from "./page/Page";
 import page from "./page/Page.module.css";
+import { FailureExplanation } from "./FailureExplanation";
 import styles from "./HistoryPage.module.css";
 import { PhoneHistory } from "./phone/PhoneHistory";
 import { DATE_BUCKETS, historyRowState, RESULT_LABEL, RESULTS, useHistoryQuery } from "./useHistoryQuery";
@@ -144,6 +145,11 @@ function DesktopHistory() {
                 <span className={page.end} data-state={state}>
                   {entry.duration}
                 </span>
+                {entry.failure && (
+                  <div className={styles.failure}>
+                    <FailureExplanation entry={entry} />
+                  </div>
+                )}
               </div>
             );
           })}

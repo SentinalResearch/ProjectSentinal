@@ -20,6 +20,7 @@ fn event(id: u64, at: i64) -> Event {
         kind: EventKind::CommandFinished {
             exit_code: 0,
             duration_ms: DurationMs(10),
+            reason: None,
         },
     }
 }
@@ -46,7 +47,7 @@ fn migration_and_delivery_journal_survive_reopen() {
     ));
     {
         let store = Store::open(&path).unwrap();
-        assert_eq!(store.schema_version().unwrap(), 20);
+        assert_eq!(store.schema_version().unwrap(), 21);
         store.insert_event(&event(1, 1_000)).unwrap();
         let record = store
             .record_notification_delivery(&queued(1, 1_000))

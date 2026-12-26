@@ -169,6 +169,7 @@ impl SessionManager {
             ),
             initial_command: None,
         });
+        super::failures::start(id, &handle.failures);
         rebuild_screen(&handle.screen, &claimed, redraw, &record.osc_nonce);
         if claimed.gap.is_some() {
             // Bytes are missing from the screen: a full-screen program redraws

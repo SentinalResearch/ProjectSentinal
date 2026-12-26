@@ -252,6 +252,10 @@ pub enum NotificationFacts {
     CommandFinished {
         /// Exact shell exit code.
         exit_code: i32,
+        /// Why it failed, once a rule knows (6.6).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        reason: Option<crate::FailureReason>,
     },
     /// An AI coding agent finished its turn (6.1).
     AgentFinished {
@@ -291,7 +295,9 @@ impl NotificationFacts {
     /// Derive the stable delivery category; callers cannot claim a mismatch.
     pub const fn category(&self) -> NotificationCategory {
         match self {
-            NotificationFacts::CommandFinished { exit_code: 0 } => NotificationCategory::Completed,
+            NotificationFacts::CommandFinished { exit_code: 0, .. } => {
+                NotificationCategory::Completed
+            }
             NotificationFacts::CommandFinished { .. } => NotificationCategory::Failed,
             NotificationFacts::AgentFinished { .. } => NotificationCategory::Completed,
             NotificationFacts::Error => NotificationCategory::Error,

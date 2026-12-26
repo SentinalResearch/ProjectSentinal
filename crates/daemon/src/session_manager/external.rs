@@ -327,7 +327,9 @@ impl SessionManager {
     ) -> Result<Command, SessionManagerError> {
         let at = finished_at.max(command.started_at);
         command.finish(exit_code, at)?;
-        let event = Event {
+        let capture = lock_session(handle)?.capture;
+        super::failures::explain(handle, self.inner.store.as_deref(), capture, &mut command);
+        let mut event = Event {
             id: self.inner.tracker_ids.event(),
             session_id: handle.id,
             command_id: Some(command.id),
@@ -335,8 +337,10 @@ impl SessionManager {
             kind: EventKind::CommandFinished {
                 exit_code,
                 duration_ms: command.duration(at),
+                reason: None,
             },
         };
+        super::failures::name_reason(&mut event.kind, &command);
         if let Some(store) = &self.inner.store {
             store.finish_command(&command)?;
             store.insert_event(&event)?;
@@ -481,6 +485,7 @@ impl SessionManager {
             )),
             watcher: Mutex::new(watcher),
             line_framer: Mutex::new(watcher::LineFramer::default()),
+            failures: Mutex::default(),
             screen_sampled_at: std::sync::atomic::AtomicI64::new(0),
             watcher_ids: self.inner.tracker_ids.clone(),
             initial_command: Mutex::new(None),

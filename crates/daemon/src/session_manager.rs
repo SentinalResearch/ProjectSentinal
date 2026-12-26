@@ -10,6 +10,7 @@ mod continuation;
 mod error;
 mod external;
 mod external_lifecycle;
+mod failures;
 mod kept;
 mod lifecycle;
 mod local_dispatch;
@@ -223,6 +224,8 @@ struct SessionHandle {
     watcher: Mutex<watcher::EventEngine>,
     /// ANSI-free bounded line framing shared by PTY and log observations.
     line_framer: Mutex<watcher::LineFramer>,
+    /// The running Command's last lines, for explaining a failure (6.6).
+    failures: Mutex<failures::Failures>,
     /// When the screen was last shown to the watcher.
     screen_sampled_at: std::sync::atomic::AtomicI64,
     /// Shared allocator for watcher-produced Event IDs.

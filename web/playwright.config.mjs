@@ -119,9 +119,11 @@ export default defineConfig({
     { name: "agent-state", testMatch: "agent-state.spec.ts", dependencies: ["agents"] },
     // Milestone 4.J: a Job is added, started and stopped on the Jobs page.
     { name: "jobs", testMatch: "jobs.spec.ts", dependencies: ["agent-state"] },
+    // Milestone 6.6: a failed Command says why.
+    { name: "explain-failure", testMatch: "explain-failure.spec.ts", dependencies: ["jobs"] },
     // Milestone 4.I: an accessibility audit of every page (axe-core). Its tests
     // only look, so they run side by side; every other project runs in order.
-    { name: "accessibility", testMatch: "accessibility.spec.ts", dependencies: ["jobs"], fullyParallel: true },
+    { name: "accessibility", testMatch: "accessibility.spec.ts", dependencies: ["explain-failure"], fullyParallel: true },
     // Milestone 4.D.1 acceptance: disconnects worker B, so it runs last.
     { name: "projection-acceptance", testMatch: "projection-acceptance.spec.ts", dependencies: ["accessibility"] },
   ],

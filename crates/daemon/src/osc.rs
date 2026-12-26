@@ -45,6 +45,8 @@ pub struct ParsedOsc {
     pub output: Vec<u8>,
     /// Recognised shell signals in stream order.
     pub signals: Vec<ShellSignal>,
+    /// For each signal, how many bytes of `output` came before it.
+    pub offsets: Vec<usize>,
 }
 
 /// Incremental parser for nonce-tagged OSC 133 and terminal-agent OSC 7420.
@@ -89,6 +91,7 @@ impl OscParser {
             let payload = &sequence[OSC_PREFIX.len()..payload_end];
             if let Some(signal) = parse_signal(payload, &self.nonce) {
                 parsed.signals.push(signal);
+                parsed.offsets.push(parsed.output.len());
             }
             parsed.output.extend(sequence);
         }
@@ -238,6 +241,16 @@ mod tests {
                 ShellSignal::CommandEnd(130),
             ]
         );
+    }
+
+    #[test]
+    fn offsets_say_how_much_output_came_before_each_signal() {
+        let bytes = format!("one{}two{}", tagged("133;B"), tagged("133;D;1"));
+        let parsed = OscParser::new(NONCE).push(bytes.as_bytes());
+        let first = parsed.offsets[0];
+        assert_eq!(&parsed.output[..first], b"one");
+        let second = &parsed.output[first..parsed.offsets[1]];
+        assert!(second.ends_with(b"two") && !second.starts_with(b"one"));
     }
 
     #[test]

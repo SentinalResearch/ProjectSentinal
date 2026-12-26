@@ -525,6 +525,19 @@ async fn run_with_daemon(
                 message => print_unexpected(err, message),
             }
         }
+        Command::Why { id } => {
+            let session_id = id.map(SessionId);
+            let request = ClientRequest::GetHistory {
+                session_id,
+                limit: crate::why_text::LOOK_BACK,
+            };
+            match client.request(request).await? {
+                DaemonMessage::History { commands } => {
+                    let _ = write!(out, "{}", crate::why_text::why(&commands));
+                }
+                message => print_unexpected(err, message),
+            }
+        }
         Command::Attach { id } => {
             let _ = client.attach(SessionId(id)).await?;
         }

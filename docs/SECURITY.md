@@ -215,7 +215,12 @@ API:
 
 - Only stored structured Events enter notification rules. Delivery never
   scrapes terminal output independently, and presentation omits raw lines,
-  Command text, checkpoint paths, topics, and credentials.
+  Command text, checkpoint paths, topics, and credentials. A failed Command's
+  notification may name its reason, in fixed words only ("out of GPU memory").
+- The proof line of a failure is untrusted output: it is shown as plain text,
+  never as a link. The dashboard projection, and so agents and push, gets the
+  reason only. The one suggested Command comes from the owner's own Commands;
+  its button types it into a new terminal and never presses Enter.
 - `notify.toml` must be a same-user-owned regular file with mode `0600` in an
   owner-only directory. Its token is sent only in the ntfy authorization
   header and is never returned to the browser, journal, audit log, or error.
@@ -242,6 +247,8 @@ API:
 | Terminal output from FULL Sessions | yes | compressed append-only Session log |
 | Exact Command text and cwd | yes | structured SQLite history |
 | Command exit and duration | yes | structured SQLite history |
+| Why a Command failed | yes | with the Command in SQLite: a fixed reason, one output line and the changed options, secrets hidden (best effort); deleted with the Command |
+| Answers to "Was this right?" | only when pressed | the Command, its last 80 lines, the reason and the answer, secrets hidden (best effort), in owner-only `failure-answers.jsonl` on that Machine, at most two 8 MiB files; not removed with the Session |
 | Machine/Session Metrics | yes | raw retention then minute aggregates |
 | Remote input metadata | yes | audit JSONL, without payload bytes |
 | Raw keystroke payload as its own log | no | must remain absent |

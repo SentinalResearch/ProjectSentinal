@@ -425,8 +425,11 @@ fn notification_intent(
     session_label: Option<String>,
 ) -> Result<NotificationIntent, String> {
     let facts = match &event.kind {
-        EventKind::CommandFinished { exit_code, .. } => NotificationFacts::CommandFinished {
+        EventKind::CommandFinished {
+            exit_code, reason, ..
+        } => NotificationFacts::CommandFinished {
             exit_code: *exit_code,
+            reason: *reason,
         },
         EventKind::ErrorDetected { .. } => NotificationFacts::Error,
         EventKind::WaitingForInput { .. } => NotificationFacts::Waiting,

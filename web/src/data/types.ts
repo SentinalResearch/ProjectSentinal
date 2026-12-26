@@ -170,6 +170,9 @@ export interface HistoryEntry {
   project?: string;
   /** Working directory reported when the command started. */
   cwd?: string;
+  exitCode?: number;
+  /** Why it failed (6.6); absent when it worked or nothing is known. */
+  failure?: import("../protocol/CommandFailure").CommandFailure;
   /** Relative display label, e.g. "Today" / "Yesterday" / "3 days ago" — see config.historyRelativeDates. */
   date?: string;
   /** Days since the command started, for the History screen's Today/7 days/30 days/All time filter (SentinalHistory.dc.html's own `dateMax` buckets). */

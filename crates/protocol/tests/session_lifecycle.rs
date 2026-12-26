@@ -79,6 +79,7 @@ fn failed_test_run_produces_a_notifying_error_event() {
         kind: EventKind::CommandFinished {
             exit_code: cmd.exit_code.unwrap(),
             duration_ms: cmd.duration(Timestamp(0)),
+            reason: None,
         },
     };
 

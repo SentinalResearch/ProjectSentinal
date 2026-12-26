@@ -129,10 +129,16 @@ pub(super) fn spawn_reader(
             // sequences, so a snapshot never falls inside one.
             handle.screen.feed(boundary.push(bytes));
             let mut prompt_ready = false;
-            for signal in parsed.signals {
+            // The Command's last lines often share a read with its end, so its
+            // output is recorded in the order it was printed (6.6).
+            let mut recorded = 0;
+            for (signal, at_byte) in parsed.signals.into_iter().zip(parsed.offsets) {
+                super::failures::output(session_id, &handle.failures, &bytes[recorded..at_byte]);
+                recorded = at_byte;
                 prompt_ready |= signal == ShellSignal::PromptStart;
                 let _ = apply_signal(session_id, &handle, store.as_deref(), signal, clock());
             }
+            super::failures::output(session_id, &handle.failures, &bytes[recorded..]);
             apply_output(session_id, &handle, store.as_deref(), bytes, clock());
             if prompt_ready {
                 type_initial_command(session_id, &handle);
@@ -175,19 +181,22 @@ pub(super) fn apply_signal(
     at: protocol::Timestamp,
 ) -> Option<TrackerUpdate> {
     let update = match (handle.tracker.lock(), handle.session.lock()) {
-        (Ok(mut tracker), Ok(mut session)) => match tracker.handle(&mut session, signal, at) {
-            Ok(update) => (update, session.clone()),
-            Err(error) => {
-                tracing::warn!(session = session_id.0, %error, "failed to apply shell signal");
-                return None;
+        (Ok(mut tracker), Ok(mut session)) => {
+            match tracker.handle(&mut session, signal.clone(), at) {
+                Ok(update) => (update, session.clone()),
+                Err(error) => {
+                    tracing::warn!(session = session_id.0, %error, "failed to apply shell signal");
+                    return None;
+                }
             }
-        },
+        }
         _ => {
             tracing::error!(session = session_id.0, "command tracking lock poisoned");
             return None;
         }
     };
-    let (update, session) = update;
+    let (mut update, session) = update;
+    super::failures::after_signal(handle, store, &signal, session.capture, &mut update);
     publish_tracker_update(session_id, handle, store, &update, session, at);
     Some(update)
 }

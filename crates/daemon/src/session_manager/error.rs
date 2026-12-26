@@ -11,6 +11,9 @@ pub enum SessionManagerError {
     /// A session ID is not owned by this daemon.
     #[error("unknown session {0}")]
     UnknownSession(SessionId),
+    /// The Command is unknown or has no explained failure.
+    #[error("Command {0} has no explained failure")]
+    NoFailure(protocol::CommandId),
     /// A terminal dimension was zero.
     #[error("terminal size must be at least 1x1, got {cols}x{rows}")]
     InvalidTerminalSize {

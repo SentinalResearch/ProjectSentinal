@@ -46,6 +46,7 @@ mod update_guard;
 pub mod version;
 pub mod watch;
 pub mod watch_pickup;
+pub mod why_text;
 
 /// The guide printed by `sentinal agent-guide`.
 pub const AGENT_GUIDE: &str = include_str!("../../../docs/AGENT_GUIDE.md");

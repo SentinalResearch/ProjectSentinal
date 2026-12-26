@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+import { FailureExplanation } from "../FailureExplanation";
 import { BottomSheet } from "../../../components/BottomSheet";
 import { StateIcon } from "../../../components/StateIcon";
 import { slugifyProject } from "../../../data/format";
@@ -87,6 +88,7 @@ export function PhoneHistory() {
                   <span className={styles.historyText}>
                     <span className={`${styles.historyCommand} mono`}>{entry.command}</span>
                     <span className={styles.historyMeta}>{meta}</span>
+                    <FailureExplanation entry={entry} />
                   </span>
                   <button
                     type="button"

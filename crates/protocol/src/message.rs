@@ -268,6 +268,14 @@ pub enum ClientRequest {
         /// On or off.
         enabled: bool,
     },
+    /// Say whether a failure's explanation was right (6.6). Saves that failure
+    /// to an owner-only file on this Machine; the reply is `FAILURE_RATED`.
+    RateFailure {
+        /// The failed Command.
+        command_id: crate::CommandId,
+        /// The owner's answer.
+        right: bool,
+    },
     /// Search this Machine's Sessions, Commands, Events, and Recipes (5.S).
     Search {
         /// What the owner typed.
@@ -1049,6 +1057,11 @@ pub enum DaemonMessage {
     CommandUpdated {
         /// The command's new state.
         command: Command,
+    },
+    /// An answer to "Was this right?" was saved (reply to `RATE_FAILURE`).
+    FailureRated {
+        /// The failed Command.
+        command_id: crate::CommandId,
     },
     /// Something happened.
     Event {

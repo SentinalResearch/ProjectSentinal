@@ -43,6 +43,7 @@ import {
 import { createRegistryApi } from "./registry";
 import { createAgentsApi } from "./agents";
 import { applyProjectionMessage, projectionView, type ProjectionView } from "./projection-view";
+import { exitText } from "../failure";
 import { health, type createHealthCollector } from "../health";
 import { agentActionWord, agentFinishedText, formatEventTime, sessionDisplayName, sessionElapsedMs } from "../format";
 import { markLoad } from "../load-timing";
@@ -331,7 +332,7 @@ function mapHealth(health: Health): SessionHealth {
 function eventDetail(kind: EventKind): string {
   switch (kind.type) {
     case "COMMAND_STARTED": return kind.text;
-    case "COMMAND_FINISHED": return `exit ${kind.exit_code} · ${formatDuration(kind.duration_ms)}`;
+    case "COMMAND_FINISHED": return `${exitText(kind.exit_code, kind.reason)} · ${formatDuration(kind.duration_ms)}`;
     case "PROCESS_STARTED": return `${kind.name} · pid ${kind.pid}`;
     case "PROCESS_EXITED": return `pid ${kind.pid} · ${kind.exit_code === null ? "exit unknown" : `exit ${kind.exit_code}`}`;
     case "PROGRESS_UPDATED": return `${kind.unit} ${kind.current}${kind.total === null ? "" : `/${kind.total}`}`;
@@ -378,6 +379,8 @@ function mapCommand(command: Command): HistoryEntry {
   return {
     id: compositeId(command.machine_id, command.id),
     ok: command.exit_code === null ? null : command.exit_code === 0,
+    exitCode: command.exit_code ?? undefined,
+    failure: command.failure ?? undefined,
     command: command.text,
     duration: command.exit_code === null ? "running" : formatDuration(elapsed),
     machine: command.machine_id,
@@ -1310,6 +1313,15 @@ export function createApiAdapter(options: ApiAdapterOptions = {}): DataAdapter {
       const message = await connection.transport.request(
         { type: "SET_OUTPUT_SEARCH", session_id: localId(sessionId), enabled },
         (reply) => reply.type === "SESSION_UPDATED" || reply.type === "ERROR",
+      );
+      if (message.type === "ERROR") throw daemonError(message.message);
+    },
+    async rateFailure(commandId, right) {
+      await ensureInitialized();
+      const connection = owner(commandId);
+      const message = await connection.transport.request(
+        { type: "RATE_FAILURE", command_id: localId(commandId), right },
+        (reply) => reply.type === "FAILURE_RATED" || reply.type === "ERROR",
       );
       if (message.type === "ERROR") throw daemonError(message.message);
     },

@@ -2,16 +2,20 @@
 
 use crate::{to_sql_id, Store, StoreError};
 use protocol::{
-    Command, CommandClass, CommandId, Event, EventId, EventKind, MachineId, SessionId, Timestamp,
+    Command, CommandClass, CommandFailure, CommandId, Event, EventId, EventKind, MachineId,
+    SessionId, Timestamp,
 };
 use rusqlite::{params, Connection, Row};
+
+/// Commands [`Store::successes_in`] looks back over, so one lookup stays quick.
+const LOOK_BACK: i64 = 20_000;
 
 impl Store {
     /// Insert a newly started Command.
     pub fn insert_command(&self, command: &Command) -> Result<(), StoreError> {
         self.lock()?.execute(
-            "INSERT INTO commands(id, session_id, machine_id, text, cwd, started_at, finished_at, exit_code, class)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO commands(id, session_id, machine_id, text, cwd, started_at, finished_at, exit_code, class, failure_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 to_sql_id(command.id.0)?,
                 to_sql_id(command.session_id.0)?,
@@ -22,6 +26,7 @@ impl Store {
                 command.finished_at.map(|value| value.0),
                 command.exit_code,
                 class_json(command.class)?,
+                failure_json(command.failure.as_ref())?,
             ],
         )?;
         Ok(())
@@ -30,13 +35,14 @@ impl Store {
     /// Persist a Command's completion fields and final text.
     pub fn finish_command(&self, command: &Command) -> Result<(), StoreError> {
         let changed = self.lock()?.execute(
-            "UPDATE commands SET text=?1, cwd=?2, finished_at=?3, exit_code=?4, class=?5 WHERE id=?6",
+            "UPDATE commands SET text=?1, cwd=?2, finished_at=?3, exit_code=?4, class=?5, failure_json=?6 WHERE id=?7",
             params![
                 command.text,
                 command.cwd,
                 command.finished_at.map(|value| value.0),
                 command.exit_code,
                 class_json(command.class)?,
+                failure_json(command.failure.as_ref())?,
                 to_sql_id(command.id.0)?,
             ],
         )?;
@@ -58,12 +64,12 @@ impl Store {
         let connection = self.lock()?;
         let (sql, session_id) = match session {
             Some(id) => (
-                "SELECT id, session_id, machine_id, text, cwd, started_at, finished_at, exit_code, class
+                "SELECT id, session_id, machine_id, text, cwd, started_at, finished_at, exit_code, class, failure_json
                  FROM commands WHERE session_id=?1 ORDER BY started_at DESC, id DESC LIMIT ?2",
                 Some(to_sql_id(id.0)?),
             ),
             None => (
-                "SELECT id, session_id, machine_id, text, cwd, started_at, finished_at, exit_code, class
+                "SELECT id, session_id, machine_id, text, cwd, started_at, finished_at, exit_code, class, failure_json
                  FROM commands ORDER BY started_at DESC, id DESC LIMIT ?2",
                 None,
             ),
@@ -81,11 +87,43 @@ impl Store {
         let quoted = format!("\"{}\"", query.trim().replace('"', "\"\""));
         let connection = self.lock()?;
         let mut statement = connection.prepare(
-            "SELECT c.id, c.session_id, c.machine_id, c.text, c.cwd, c.started_at, c.finished_at, c.exit_code, c.class
+            "SELECT c.id, c.session_id, c.machine_id, c.text, c.cwd, c.started_at, c.finished_at, c.exit_code, c.class, c.failure_json
              FROM commands_fts f JOIN commands c ON c.id=f.rowid
              WHERE commands_fts MATCH ?1 ORDER BY c.started_at DESC, c.id DESC LIMIT ?2",
         )?;
         let rows = statement.query_map(params![quoted, limit], command_from_row)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    /// One Command by its ID.
+    pub fn command(&self, id: CommandId) -> Result<Option<Command>, StoreError> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT id, session_id, machine_id, text, cwd, started_at, finished_at, exit_code, class, failure_json
+             FROM commands WHERE id=?1",
+        )?;
+        let mut rows = statement.query_map([to_sql_id(id.0)?], command_from_row)?;
+        Ok(rows.next().transpose()?)
+    }
+
+    /// The texts of successful Commands in `cwd` older than `before`, newest
+    /// first. Only the last [`LOOK_BACK`] Commands are looked at.
+    pub fn successes_in(
+        &self,
+        cwd: &str,
+        before: CommandId,
+        limit: u32,
+    ) -> Result<Vec<String>, StoreError> {
+        let connection = self.lock()?;
+        let before = to_sql_id(before.0)?;
+        let mut statement = connection.prepare(
+            "SELECT text FROM commands
+             WHERE id<?1 AND id>?2 AND cwd=?3 AND exit_code=0 ORDER BY id DESC LIMIT ?4",
+        )?;
+        let rows = statement.query_map(
+            params![before, before.saturating_sub(LOOK_BACK), cwd, limit],
+            |row| row.get(0),
+        )?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
@@ -138,6 +176,10 @@ pub(crate) fn command_from_row(row: &Row<'_>) -> rusqlite::Result<Command> {
     let class = row
         .get::<_, Option<String>>(8)?
         .and_then(|json| serde_json::from_str::<CommandClass>(&json).ok());
+    // The same for an explanation this release cannot read.
+    let failure = row
+        .get::<_, Option<String>>(9)?
+        .and_then(|json| serde_json::from_str::<CommandFailure>(&json).ok());
     Ok(Command {
         id: CommandId(from_sql_id(row.get(0)?)?),
         session_id: SessionId(from_sql_id(row.get(1)?)?),
@@ -148,6 +190,7 @@ pub(crate) fn command_from_row(row: &Row<'_>) -> rusqlite::Result<Command> {
         finished_at: row.get::<_, Option<i64>>(6)?.map(Timestamp),
         exit_code: row.get(7)?,
         class,
+        failure,
     })
 }
 
@@ -171,6 +214,12 @@ pub(crate) fn event_from_row(row: &Row<'_>) -> rusqlite::Result<Event> {
 fn class_json(class: Option<CommandClass>) -> Result<Option<String>, StoreError> {
     class
         .map(|value| serde_json::to_string(&value).map_err(StoreError::from))
+        .transpose()
+}
+
+fn failure_json(failure: Option<&CommandFailure>) -> Result<Option<String>, StoreError> {
+    failure
+        .map(|value| serde_json::to_string(value).map_err(StoreError::from))
         .transpose()
 }
 

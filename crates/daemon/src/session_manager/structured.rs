@@ -466,6 +466,9 @@ impl SessionManager {
         if let Some(store) = &self.inner.store {
             store.insert_event(&event)?;
         }
+        if resource == Resource::Ram {
+            super::failures::memory_high(session_id, &handle.failures, percent);
+        }
         let _ = handle.events.send(event.clone());
         let message = DaemonMessage::Event {
             event: event.clone(),

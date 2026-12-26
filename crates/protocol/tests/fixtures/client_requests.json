@@ -267,6 +267,7 @@
   {"version": 1, "payload": {"type": "GET_CHAT", "session_id": 128}},
   {"version": 1, "payload": {"type": "SET_GROUP", "session_id": 128, "group": null}},
   {"version": 1, "payload": {"type": "RESUME_SESSION", "session_id": 128}},
+  {"version": 1, "payload": {"type": "RATE_FAILURE", "command_id": 8194, "right": true}},
   {"version": 1, "payload": {"type": "LIST_JOBS"}},
   {"version": 1, "payload": {"type": "ADD_JOB", "spec": {"name": "train-qwen", "cwd": "~/work/qwen", "command": "python train.py", "inputs": ["data/train.jsonl"], "after": [3], "gpu_memory_bytes": 21474836480, "proof": "out/model.safetensors"}}},
   {"version": 1, "payload": {"type": "CHECK_JOBS"}},

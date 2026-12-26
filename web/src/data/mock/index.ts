@@ -142,6 +142,10 @@ export const mockAdapter: DataAdapter = {
     updateSession(sessionId, { outputSearch: enabled });
   },
 
+  async rateFailure() {
+    await delay(undefined, 50, 120);
+  },
+
   async complete(_sessionId: string, prefix: string, limit?: number) {
     return delay(mockComplete(prefix, limit));
   },

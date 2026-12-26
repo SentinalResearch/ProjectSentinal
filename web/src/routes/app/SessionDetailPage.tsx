@@ -32,6 +32,7 @@ import { HealthCard } from "./HealthCard";
 import { SessionTopBlock } from "./SessionTopBlock";
 import { SummaryLine } from "./SummaryLine";
 import { Suggestions } from "./Suggestions";
+import { SessionFailure } from "./FailureExplanation";
 import { SessionHistoryTerminals } from "./SessionHistoryTerminals";
 import { AgentChatView } from "../../components/AgentChatView";
 import { useAgentChat } from "../../data/agentChat";
@@ -390,6 +391,7 @@ function DesktopSessionDetail() {
         {continueError && <p className={styles.continueError} role="alert">{continueError}</p>}
 
         {session.summary && <SummaryLine summary={session.summary} />}
+        <SessionFailure session={session} />
         <Suggestions session={session} />
         <SessionTopBlock
           session={session}
