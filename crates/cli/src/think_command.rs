@@ -211,7 +211,10 @@ pub async fn answer_failures(socket: &Path, quiet: Duration) -> Result<(), RunEr
             None => Running::start(&settings).await?,
         };
         // One that takes too long is left without an answer.
+        let asked = std::time::Instant::now();
         let answer = running.ask(&failure).await;
+        let took_ms = u64::try_from(asked.elapsed().as_millis()).ok();
+        let failed = answer.is_err();
         // A program that broke is started again for the next failure.
         if !matches!(answer, Err(ModelError::Server(_))) {
             loaded = Some(running);
@@ -226,6 +229,8 @@ pub async fn answer_failures(socket: &Path, quiet: Duration) -> Result<(), RunEr
         let answer = LocalRequest::AnswerFailure {
             command_id,
             line,
+            failed,
+            took_ms: took_ms.filter(|_| !failed),
             caller_pid: None,
         };
         call(socket, answer).await?;

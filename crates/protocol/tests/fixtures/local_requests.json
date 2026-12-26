@@ -77,5 +77,7 @@
   {"version": 1, "payload": {"type": "SET_THINK", "settings": {"model": "/models/s2.gguf", "server": "/opt/homebrew/bin/llama-server"}}},
   {"version": 1, "payload": {"type": "GET_THINK"}},
   {"version": 1, "payload": {"type": "NEXT_FAILURE"}},
-  {"version": 1, "payload": {"type": "ANSWER_FAILURE", "command_id": 8192, "line": 3}}
+  {"version": 1, "payload": {"type": "ANSWER_FAILURE", "command_id": 8192, "line": 3}},
+  {"version": 1, "payload": {"type": "ANSWER_FAILURE", "command_id": 8192, "line": 3, "took_ms": 200}},
+  {"version": 1, "payload": {"type": "ANSWER_FAILURE", "command_id": 8192, "line": null, "failed": true}}
 ]

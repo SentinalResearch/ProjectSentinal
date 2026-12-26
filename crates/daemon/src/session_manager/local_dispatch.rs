@@ -138,13 +138,22 @@ impl SessionManager {
             LocalRequest::AnswerFailure {
                 command_id,
                 line,
+                failed,
+                took_ms,
                 caller_pid,
             } => self
                 .inner
                 .thinking
                 .started_here(caller_pid)
                 .map_err(SessionManagerError::from)
-                .and_then(|()| self.answer_failure(command_id, line))
+                .and_then(|()| {
+                    let thinking = &self.inner.thinking;
+                    if thinking.answered_try(command_id, line, failed, took_ms) {
+                        Ok(())
+                    } else {
+                        self.answer_failure(command_id, line)
+                    }
+                })
                 .map(|()| LocalResponse::FailureAnswered { command_id }),
             // Machine identity and control links belong to the link manager.
             LocalRequest::GetIdentity

@@ -643,6 +643,8 @@ copy the file there and use `--model FILE`; only model files Sentinal was tested
 with are accepted. The model loads for the first such failure,
 takes about 2 GB, and leaves memory after five quiet minutes. Away from a Mac it
 uses only the processor. Output never leaves the Machine.
+Settings → Local model in the web app turns it on and off too, and chooses
+between the files that are already there.
 
 ### `hook`
 

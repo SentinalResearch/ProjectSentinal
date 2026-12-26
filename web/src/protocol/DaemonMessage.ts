@@ -6,6 +6,7 @@ import type { Completion } from "./Completion";
 import type { Event } from "./Event";
 import type { Job } from "./Job";
 import type { JobQueue } from "./JobQueue";
+import type { LocalModel } from "./LocalModel";
 import type { Machine } from "./Machine";
 import type { MachineDetails } from "./MachineDetails";
 import type { MachineMetricPoint } from "./MachineMetricPoint";
@@ -46,6 +47,12 @@ export type DaemonMessage = {
    * What the queue does by itself; absent from a daemon without one.
    */
   queue?: JobQueue;
+} | {
+  "type": "LOCAL_MODEL";
+  /**
+   * What it is and does.
+   */
+  local_model: LocalModel;
 } | {
   "type": "SESSIONS_DELETED";
   /**

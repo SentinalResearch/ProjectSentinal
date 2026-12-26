@@ -8,6 +8,7 @@ import type { JobSpec } from "./JobSpec";
 import type { ListedJob } from "./ListedJob";
 import type { MachineUseSettings } from "./MachineUseSettings";
 import type { MetricRange } from "./MetricRange";
+import type { ModelChoice } from "./ModelChoice";
 import type { NotificationRuleSet } from "./NotificationRuleSet";
 import type { PauseHow } from "./PauseHow";
 import type { Recipe } from "./Recipe";
@@ -466,6 +467,33 @@ export type ClientRequest =
      * The times.
      */
     messages: JobMessages;
+  }
+  | { "type": "GET_LOCAL_MODEL" }
+  | {
+    "type": "SET_LOCAL_MODEL";
+    /**
+     * The choice; `None` turns it off.
+     */
+    choice: ModelChoice | null;
+  }
+  | {
+    "type": "TRY_LOCAL_MODEL";
+    /**
+     * A number the browser picks, to find the answer by.
+     */
+    id: number;
+    /**
+     * The command that failed.
+     */
+    command: string;
+    /**
+     * Its exit code.
+     */
+    exit_code: number;
+    /**
+     * Its output, oldest line first.
+     */
+    lines: Array<string>;
   }
   | { "type": "GET_NOTIFICATION_RULES" }
   | {

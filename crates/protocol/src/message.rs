@@ -410,6 +410,26 @@ pub enum ClientRequest {
         /// The times.
         messages: crate::JobMessages,
     },
+    /// This Machine's local model. The next two are answered the same way,
+    /// with `LOCAL_MODEL`.
+    GetLocalModel,
+    /// Turn the local model on with something the Machine already has, or off.
+    SetLocalModel {
+        /// The choice; `None` turns it off.
+        choice: Option<crate::ModelChoice>,
+    },
+    /// Ask the local model a test question. Nothing of it is saved.
+    TryLocalModel {
+        /// A number the browser picks, to find the answer by.
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        id: u64,
+        /// The command that failed.
+        command: String,
+        /// Its exit code.
+        exit_code: i32,
+        /// Its output, oldest line first.
+        lines: Vec<String>,
+    },
     /// Read default and per-Session notification rules.
     GetNotificationRules,
     /// Replace the default rule or one Session override.
@@ -795,6 +815,13 @@ pub enum LocalRequest {
         command_id: crate::CommandId,
         /// The line that shows the cause, from 1; `None` when no line does.
         line: Option<u32>,
+        /// The model could not answer, so `line` says nothing.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        failed: bool,
+        /// How long the model took, without loading.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional, type = "number"))]
+        took_ms: Option<u64>,
         /// The calling process as the OS reported it; set by the socket
         /// layer after decoding, never read from the wire.
         #[serde(skip)]
@@ -1168,6 +1195,11 @@ pub enum DaemonMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         queue: Option<crate::JobQueue>,
+    },
+    /// This Machine's local model (reply to its three requests).
+    LocalModel {
+        /// What it is and does.
+        local_model: crate::LocalModel,
     },
     /// These Sessions were permanently erased (reply to `DELETE_SESSION`).
     SessionsDeleted {

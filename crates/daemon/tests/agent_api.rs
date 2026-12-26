@@ -573,3 +573,41 @@ async fn the_owner_sees_each_agents_calls_attributed_to_it() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+/// The status of a real WebSocket request, which `call` cannot make.
+async fn open_socket(address: SocketAddr, path: &str, credential: &str) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    let request = format!(
+        "GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
+         Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+         {credential}\r\n\r\n"
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut head = [0_u8; 12];
+    stream.read_exact(&mut head).await.unwrap();
+    String::from_utf8_lossy(&head).into_owned()
+}
+
+#[tokio::test]
+async fn an_agent_never_reaches_the_local_model() {
+    let daemon = daemon().await;
+    let agent = daemon.create("claude", "SUGGEST").await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let app = daemon.app.clone();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    // Only a Machine's own connection takes `SET_LOCAL_MODEL` and the like,
+    // and no agent opens one, here or to a worker through the control.
+    let token = format!("Authorization: Bearer {}", agent.token.expose());
+    for path in [
+        "/api/v1/ws",
+        "/api/v1/machines/01J9Z3K8V6Q2T7M4X5C0RNB8DA/ws",
+    ] {
+        let status = open_socket(address, path, &token).await;
+        assert_eq!(status, "HTTP/1.1 401", "{path}");
+    }
+    let owner = format!("Authorization: Bearer {}", daemon.owner);
+    let status = open_socket(address, "/api/v1/ws", &owner).await;
+    assert_eq!(status, "HTTP/1.1 101", "the owner's browser does");
+}

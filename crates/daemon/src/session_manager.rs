@@ -337,7 +337,10 @@ impl SessionManager {
         next_command: u64,
         next_event: u64,
     ) -> Self {
-        let thinking = Arc::new(crate::thinking::Thinking::load(&config.data_dir));
+        let thinking = Arc::new(
+            crate::thinking::Thinking::load(&config.data_dir)
+                .with_places(crate::thinking::Places::of_this_machine()),
+        );
         SessionManager {
             inner: Arc::new(SessionManagerInner {
                 thinking,

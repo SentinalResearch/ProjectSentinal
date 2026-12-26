@@ -115,6 +115,17 @@ happens and the page keeps saying "The output does not say why".
 - The model stops after the line number. It was trained to add a sentence, which
   Sentinal never shows. On the 51 failures on the Mac the answers stayed the
   same, 49 right, and the typical answer went from 0.44 to 0.20 seconds.
+- **Settings → Local model chooses it too** (2026-12-26). Until then only the
+  local socket could. A signed-in browser may turn it on or off, and choose
+  between the known model files in `~/.local/share/sentinal-models` (or in
+  `$XDG_DATA_HOME`), the file in use, and the engines on that Machine. It sends a SHA-256 and `SENTINAL`
+  or `LLAMA_SERVER`, never a path, and sees file names but no folders. No agent
+  can ask this. Each change is written to `model-audit.jsonl` with who made it,
+  and `sentinal think` shows the same state. It never downloads a model: only
+  `sentinal think on` does.
+- **Test questions** come from that page: five real failures with known answers,
+  or pasted output. They wait behind real failures, stay in memory, are never
+  logged or saved, and are gone when the model changes or the daemon restarts.
 - One question holds at most 16,000 characters of output; older lines go first.
 
 ## Safety

@@ -522,6 +522,20 @@ impl AppState {
                 },
                 None => error_action("Jobs are not available on this daemon"),
             },
+            request @ (ClientRequest::GetLocalModel
+            | ClientRequest::SetLocalModel { .. }
+            | ClientRequest::TryLocalModel { .. }) => {
+                let thinking = self.sessions.thinking();
+                let by = connection.source();
+                // Reads whole model files, which takes seconds.
+                match tokio::task::spawn_blocking(move || thinking.answer(request, &by)).await {
+                    Ok(Ok(local_model)) => {
+                        WsAction::Reply(DaemonMessage::LocalModel { local_model })
+                    }
+                    Ok(Err(error)) => error_action(error),
+                    Err(error) => error_action(error),
+                }
+            }
             ClientRequest::GetNotificationRules => match &self.notifications {
                 Some(notifications) => WsAction::Reply(DaemonMessage::NotificationRules {
                     rules: notifications.rules(),

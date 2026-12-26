@@ -5,21 +5,27 @@
 //! ends when it is quiet. Nothing here waits for it, and without it nothing
 //! changes (`docs/EXPLAIN_FAILURES_MODEL_DESIGN.md`).
 
-use crate::private_fs;
+mod audit;
+mod browser;
+mod catalog;
+mod tries;
+
+use crate::{audit::InputSource, link_audit::LinkAudit, private_fs};
+use catalog::Catalog;
+pub use catalog::Places;
 use nix::{
     sys::signal::{killpg, Signal},
     unistd::Pid,
 };
 use protocol::{CommandId, ThinkSettings, ThinkStatus, UnexplainedFailure};
-use sha2::{Digest, Sha256};
 use std::{
     collections::VecDeque,
-    io::Read,
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, Mutex, MutexGuard},
 };
 use tokio::sync::{watch, Notify};
+pub use tries::Question;
 
 /// Failures kept for the model; the oldest gives way.
 const MAX_WAITING: usize = 8;
@@ -59,12 +65,14 @@ struct State {
     /// The program asking the model, while it runs.
     program: Option<u32>,
     problem: Option<String>,
+    tries: tries::Tries,
 }
 
 /// The list and the setting, shared by every Session.
 pub struct Thinking {
     data_dir: PathBuf,
-    known_models: Vec<String>,
+    catalog: Catalog,
+    audit: LinkAudit,
     state: Mutex<State>,
     changed: Notify,
 }
@@ -81,7 +89,8 @@ impl Thinking {
         };
         Thinking {
             data_dir: data_dir.to_path_buf(),
-            known_models: KNOWN_MODELS.iter().map(ToString::to_string).collect(),
+            catalog: Catalog::new(KNOWN_MODELS.iter().map(ToString::to_string).collect()),
+            audit: LinkAudit::new(data_dir, audit::FILE),
             state: Mutex::new(State {
                 settings,
                 ..State::default()
@@ -92,12 +101,27 @@ impl Thinking {
 
     /// Accept only these model files (SHA-256, lowercase hex); for tests.
     pub fn with_known_models(mut self, models: Vec<String>) -> Self {
-        self.known_models = models;
+        self.catalog.know(models);
+        self
+    }
+
+    /// Where to look for model files and for what runs them.
+    pub fn with_places(mut self, places: Places) -> Self {
+        self.catalog.look_in(places);
         self
     }
 
     /// Turn it on after checking both files, or off. Reads the whole model file.
     pub fn set(&self, settings: Option<ThinkSettings>) -> Result<ThinkStatus, ThinkingError> {
+        self.set_by(settings, None)
+    }
+
+    /// The same, for a browser when `by` says which. Every change is audited.
+    fn set_by(
+        &self,
+        settings: Option<ThinkSettings>,
+        by: Option<&InputSource>,
+    ) -> Result<ThinkStatus, ThinkingError> {
         let path = self.data_dir.join(SETTINGS_FILE);
         match &settings {
             Some(settings) => {
@@ -118,7 +142,9 @@ impl Thinking {
             state.waiting.clear();
             state.handed = None;
             state.problem = None;
+            state.tries = tries::Tries::default();
         }
+        self.record(by);
         self.changed.notify_one();
         self.status().ok_or(ThinkingError::Lock)
     }
@@ -128,9 +154,9 @@ impl Thinking {
         if !Path::new(model).is_absolute() {
             return Err(refused("is not an absolute path".into()));
         }
-        let hash =
-            hash(Path::new(model)).map_err(|error| refused(format!("cannot be read: {error}")))?;
-        if self.known_models.contains(&hash) {
+        let hash = catalog::hash(Path::new(model))
+            .map_err(|error| refused(format!("cannot be read: {error}")))?;
+        if self.catalog.knows(&hash) {
             Ok(())
         } else {
             Err(refused(
@@ -176,8 +202,22 @@ impl Thinking {
     /// Hand out the next failure. One not answered before this is dropped.
     pub fn next(&self) -> Option<UnexplainedFailure> {
         let mut state = self.lock()?;
+        state.tries.give_up_handed();
         state.handed = state.waiting.pop_front();
-        state.handed.clone()
+        // A real failure goes before a test question.
+        state.handed.clone().or_else(|| state.tries.next())
+    }
+
+    /// Take the answer to a test question; false when it is about a real failure.
+    pub fn answered_try(
+        &self,
+        id: CommandId,
+        line: Option<u32>,
+        failed: bool,
+        took_ms: Option<u64>,
+    ) -> bool {
+        self.lock()
+            .is_some_and(|mut state| state.tries.answer(id, line, failed, took_ms))
     }
 
     /// The failure handed out last, if it is this one; each is answered once.
@@ -195,7 +235,9 @@ impl Thinking {
         mut shutdown: watch::Receiver<bool>,
     ) {
         loop {
-            let wanted = self.lock().is_some_and(|state| !state.waiting.is_empty());
+            let wanted = self
+                .lock()
+                .is_some_and(|state| !state.waiting.is_empty() || state.tries.waiting());
             if !wanted {
                 tokio::select! {
                     () = self.changed.notified() => continue,
@@ -205,11 +247,13 @@ impl Thinking {
             let ended = self.run_once(&program, &socket, &mut shutdown).await;
             if let Some(mut state) = self.lock() {
                 state.program = None;
+                state.tries.give_up_handed();
                 if let Err(problem) = ended {
                     // Not again for the same failures: it would fail again.
                     tracing::warn!(%problem, "the local model stopped");
                     state.waiting.clear();
                     state.handed = None;
+                    state.tries.fail_all();
                     state.problem = Some(problem);
                 }
             }
@@ -327,25 +371,4 @@ fn save(path: &Path, settings: &ThinkSettings) -> std::io::Result<()> {
     file.write_all(&serde_json::to_vec_pretty(settings)?)?;
     file.sync_all()?;
     std::fs::rename(&next, path)
-}
-
-fn hash(path: &Path) -> std::io::Result<String> {
-    let mut file = std::fs::File::open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(std::io::Error::other("not a regular file"));
-    }
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0_u8; 1 << 20];
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-    }
-    Ok(hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
 }

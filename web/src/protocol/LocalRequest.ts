@@ -263,4 +263,12 @@ export type LocalRequest =
      * The line that shows the cause, from 1; `None` when no line does.
      */
     line: number | null;
+    /**
+     * The model could not answer, so `line` says nothing.
+     */
+    failed?: boolean;
+    /**
+     * How long the model took, without loading.
+     */
+    took_ms?: number;
   };

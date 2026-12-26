@@ -88,6 +88,10 @@ checkbox are complete. The live remediation status is in `AUDIT_TRACKER.md`.
   change is written to `job-audit.jsonl` with the Job's ID and who asked,
   never its command. A Job's command is stored on its own Machine and is not
   projected to the control's read model.
+- The local model of a Machine can be turned on, off or changed by the owner's
+  signed-in browser, never by an agent. The browser picks from what the Machine
+  has and never sends a path. Each change is in `model-audit.jsonl` with the
+  file's name and who asked. Test questions are not saved.
 - An approved list (J3) can start only what the owner saw: each Job's command,
   folder, inputs and code version have a fingerprint, and any difference
   refuses the approval or holds the Job. It ends by itself, after 7 days at the

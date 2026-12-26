@@ -139,6 +139,9 @@ pub use session::{
     command_label, CaptureCapabilities, CaptureLevel, Session, SessionOrigin, SessionState,
 };
 pub use session_log::{LogSource, SessionLog};
-pub use think::{ThinkSettings, ThinkStatus, UnexplainedFailure};
+pub use think::{
+    LocalModel, ModelChoice, ModelEngine, ModelFile, ModelTry, ModelTryState, ThinkSettings,
+    ThinkStatus, UnexplainedFailure,
+};
 pub use time::{DurationMs, Timestamp};
 pub use training::{LossTrend, TrainingSummary};

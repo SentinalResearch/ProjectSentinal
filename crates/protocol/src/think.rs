@@ -1,5 +1,9 @@
 //! The optional local model that points at the line causing a failure no rule
-//! knows (`docs/EXPLAIN_FAILURES_MODEL_DESIGN.md`). Private local socket only.
+//! knows (`docs/EXPLAIN_FAILURES_MODEL_DESIGN.md`).
+//!
+//! Paths and the output of Commands stay on the private local socket. A
+//! signed-in browser gets [`LocalModel`]: it may choose between what the
+//! Machine already has, and never names a file or a program.
 
 use crate::CommandId;
 use serde::{Deserialize, Serialize};
@@ -46,4 +50,97 @@ pub struct UnexplainedFailure {
     pub exit_code: i32,
     /// Its kept output lines, oldest first.
     pub lines: Vec<String>,
+}
+
+/// What runs the model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ModelEngine {
+    /// `sentinal-engine`, installed with Sentinal.
+    Sentinal,
+    /// The owner's own `llama-server`.
+    LlamaServer,
+}
+
+/// A model file on the Machine that this release was measured with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct ModelFile {
+    /// Its SHA-256, lowercase hex.
+    pub id: String,
+    /// The file's name, without its folder.
+    pub name: String,
+    /// Its size.
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub size_bytes: u64,
+}
+
+/// Which model the owner wants, and what runs it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct ModelChoice {
+    /// The [`ModelFile::id`] of a file the Machine has.
+    pub model: String,
+    /// What runs it.
+    pub engine: ModelEngine,
+}
+
+/// How far a test question is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ModelTryState {
+    /// The model has not answered yet.
+    Waiting,
+    /// It answered.
+    Answered,
+    /// It could not answer.
+    Failed,
+}
+
+/// A test question and its answer. The question itself is not repeated.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct ModelTry {
+    /// The number the browser gave it.
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub id: u64,
+    /// How far it is.
+    pub state: ModelTryState,
+    /// The line that shows the cause, from 1; `None` when no line does.
+    pub line: Option<u32>,
+    /// How long the model took, without loading.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub took_ms: Option<u64>,
+}
+
+/// The local model of a Machine, as a signed-in browser sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct LocalModel {
+    /// Whether it is on.
+    pub on: bool,
+    /// The [`ModelFile::id`] in use; `None` when off or when the file is gone.
+    pub model: Option<String>,
+    /// What runs it; `None` when off.
+    pub engine: Option<ModelEngine>,
+    /// It is loaded, or loading.
+    pub running: bool,
+    /// Failures waiting for it.
+    pub waiting: u32,
+    /// Why it last stopped, when that was an error.
+    pub problem: Option<String>,
+    /// The known model files on this Machine.
+    pub models: Vec<ModelFile>,
+    /// What can run them on this Machine.
+    pub engines: Vec<ModelEngine>,
+    /// The latest test questions, oldest first.
+    pub tries: Vec<ModelTry>,
 }
