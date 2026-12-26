@@ -99,10 +99,24 @@ test("the health page shows measured typing and the report is anonymous", async 
   await page.keyboard.type(typed.slice(1), { delay: 60 });
   await expect.poll(() => outputFrames - before, { timeout: 15_000 }).toBeGreaterThan(5);
 
-  // The page sends its samples every 30 s (and when it is hidden or unloaded).
-  const flushed = await page.waitForResponse((r) => r.url().includes("/health/samples"), { timeout: 40_000 });
-  expect(flushed.status()).toBe(200);
-  const sent = flushed.request().postData() ?? "";
+  // The page sends its samples when it is hidden, and every 30 s (that timer
+  // is tested in src/data/health.test.ts). Headless pages are never hidden.
+  // Playwright cannot read what a beacon carries, so it is read on its way out.
+  const sending = page.waitForResponse((r) => r.url().includes("/health/samples"), { timeout: 40_000 });
+  const sent = await page.evaluate(async () => {
+    const bodies: Promise<string>[] = [];
+    const send = navigator.sendBeacon.bind(navigator);
+    navigator.sendBeacon = (url, body) => {
+      bodies.push(new Response(body).text());
+      return send(url, body);
+    };
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    Reflect.deleteProperty(document, "visibilityState");
+    Reflect.deleteProperty(navigator, "sendBeacon");
+    return (await Promise.all(bodies)).join("\n");
+  });
+  expect((await sending).status()).toBe(200);
   expect(sent).toContain("TYPING_ECHO_MS");
   expect(sent).not.toContain("sentinal-health-e2e-secret");
   await page.goto("/app/settings/diagnostics");

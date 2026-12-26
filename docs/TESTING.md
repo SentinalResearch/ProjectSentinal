@@ -133,7 +133,9 @@ Playwright is intentionally a separate process-level suite because it starts
 isolated daemon processes and a browser. Milestones that change enrollment,
 Machine routing, terminal control, Recipes, notifications, or mobile behavior
 must record both `just check` and `just test-e2e`; `just acceptance` runs that
-combined gate.
+combined gate. Its projects run in order on the same daemons, because each uses
+what the ones before it made. Only the accessibility tests, which change
+nothing, run side by side.
 
 ## From development to production
 

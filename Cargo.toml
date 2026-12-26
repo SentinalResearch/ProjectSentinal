@@ -43,6 +43,13 @@ insta = "1"
 web-push-native = { version = "0.5.0", default-features = false, features = ["vapid"] }
 base64ct = { version = "1.8.3", features = ["alloc", "std"] }
 
+# Hashing an owner password is slow by design, and unoptimized it takes most of
+# a second each time. Same code and same strength; `release` is not affected.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
