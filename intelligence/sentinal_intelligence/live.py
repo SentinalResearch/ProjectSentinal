@@ -100,9 +100,20 @@ class LiveWatcher:
                 self.emit({"at": self.clock(), "session_id": sid, "title": command, "error": proposal.error,
                            "latency_ms": proposal.latency_ms, "rejected": len(proposal.rejected)})
 
-    def run(self, interval: float, sleep: Callable[[float], None] = time.sleep) -> None:
+    def run(self, interval: float, sleep: Callable[[float], None] = time.sleep,
+            note: Callable[[str], None] = lambda text: print(text, flush=True)) -> None:
+        """Poll until interrupted. A daemon that restarts is waited for, not fatal."""
+        lost = False
         while True:
-            self.poll_once()
+            try:
+                self.poll_once()
+                if lost:
+                    note("The daemon answers again.")
+                lost = False
+            except OSError as error:  # URLError, refused, timeout
+                if not lost:
+                    note(f"The daemon does not answer ({error}); trying again every {interval:g} s.")
+                lost = True
             sleep(interval)
 
 

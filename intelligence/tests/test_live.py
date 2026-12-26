@@ -85,6 +85,25 @@ class LiveWatcherTest(unittest.TestCase):
         self.watcher.poll_once()
         self.assertNotIn(5, self.watcher.buffers)
 
+    def test_a_daemon_that_goes_away_is_waited_for(self):
+        # Seen live: restarting the daemon ended the watcher with a traceback.
+        polls, notes = [], []
+
+        def poll():
+            polls.append(1)
+            if len(polls) < 3:
+                raise ConnectionRefusedError("refused")
+
+        def sleep(_seconds):
+            if len(polls) >= 4:
+                raise KeyboardInterrupt
+
+        self.watcher.poll_once = poll
+        with self.assertRaises(KeyboardInterrupt):
+            self.watcher.run(1, sleep=sleep, note=notes.append)
+        self.assertEqual(len(polls), 4)
+        self.assertEqual(len(notes), 2)  # lost once, back once
+
     def test_a_line_names_the_session_and_never_the_screen(self):
         self.watcher.poll_once()
         line = live.format_line(self.emitted[0])
