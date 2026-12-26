@@ -22,6 +22,7 @@ pub mod redact;
 mod screen_prompt;
 mod server;
 pub mod training;
+mod unittest;
 
 pub use adapter::{AdapterState, WatcherAdapter};
 pub use agent_cli::{agent_of, coding_agent, AgentCliAdapter, AgentCliState};
@@ -34,6 +35,7 @@ pub use health::HealthTracker;
 pub use observation::{MetricsObservation, Observation, ObservationKind, ProcessObservation};
 pub use progress::AgentLine;
 pub use server::is_model_server;
+pub use unittest::UnittestState;
 
 /// The menu on a screen, read the way the watcher reads questions: its
 /// options and the one the selector is on (T3.4). Terminal text is data.

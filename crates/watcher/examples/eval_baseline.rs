@@ -139,6 +139,13 @@ fn translate(input: &Value) -> Vec<Value> {
                 calls.push(json!({"name": "tests_summary", "args": {"passed": passed, "failed": failed, "skipped": 0}}));
             }
         }
+        Some(AdapterState::Unittest(state)) => {
+            if let (Some(passed), Some(failed), Some(skipped)) =
+                (state.passed, state.failed, state.skipped)
+            {
+                calls.push(json!({"name": "tests_summary", "args": {"passed": passed, "failed": failed, "skipped": skipped}}));
+            }
+        }
         Some(AdapterState::Cargo(state)) => {
             if let (Some(passed), Some(failed)) = (state.tests_passed, state.tests_failed) {
                 calls.push(json!({"name": "tests_summary", "args": {"passed": passed, "failed": failed, "skipped": 0}}));

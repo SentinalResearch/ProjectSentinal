@@ -12,6 +12,8 @@ pub enum AdapterState {
     Training(crate::training::TrainingState),
     /// pytest collection and result state.
     Pytest(crate::pytest::PytestState),
+    /// Python `unittest` result counts.
+    Unittest(crate::unittest::UnittestState),
     /// Model-server listening state.
     Server(crate::server::ServerState),
     /// Cargo compile/test state.

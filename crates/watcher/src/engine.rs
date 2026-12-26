@@ -383,6 +383,8 @@ impl EventEngine {
         }
         let builtins: Vec<Box<dyn WatcherAdapter>> = vec![
             Box::new(crate::AgentCliAdapter::new()),
+            // Before training: `python tests/test_training.py` is a test run.
+            Box::new(crate::unittest::UnittestAdapter::new()),
             Box::new(TrainingAdapter::new()),
             Box::new(PytestAdapter::new()),
             Box::new(ServerAdapter::new()),
