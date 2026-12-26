@@ -32,8 +32,9 @@ Read these first, in order:
   `docs/guide/sentinal-guide-overleaf.zip`.
 - **Commit, push, tag, and release only when the owner asks.** Work on the `dev`
   branch. `main` gets work only through `just promote`, and releases only through
-  `just ship X.Y.Z` run by the owner. The latest release is **v2.15.0**; do not
-  release the next one unless the owner asks.
+  `just ship X.Y.Z` run by the owner. The latest release is **v2.15.0** and the
+  next is **v3.0.0** (`docs/releases/v3.0.0.md`); do not release it unless the
+  owner asks.
 - **Do not run commands on the owner's VMs.** Write the command; the owner runs it.
 - The product is spelled **Sentinal** (binaries `sentinal`, `sentinald`,
   variables `SENTINAL_*`). Use the spec's words: Machine, Session, Command,
