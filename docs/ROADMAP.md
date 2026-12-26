@@ -463,8 +463,9 @@ top, and watch the next one take its place without a double tap answering it.
 
 ## Milestone 4.J — Job queue
 Design: `docs/JOB_QUEUE_DESIGN.md`. Approved by the owner on 2026-12-24 with
-the recommended choices. J1 and J2 are built. J3 to J5 each need their own approval,
-and J3 waits for one to two weeks of use of J1. Their detailed design,
+the recommended choices. J1, J2 and the first two parts of J3 are built; the owner
+chose on 2026-12-26 not to wait for the weeks of use of J1. J4 and J5 each need
+their own approval. Their detailed design,
 `docs/JOB_QUEUE_J3_J5_DESIGN.md`, was approved on 2026-12-26.
 - [x] Approve the design and the word Job (2026-12-24)
 - [ ] J1 Watch: which processes hold each GPU's memory, with their arguments and Session (`docs/TASKS.md` F5); checkpoints seen; "can this be paused safely?" with the reason. Controls nothing
@@ -473,6 +474,7 @@ and J3 waits for one to two weeks of use of J1. Their detailed design,
 - [ ] J2 List: Jobs, checks before accepting, order, the evening list; the owner starts each one
       Built (2026-12-25): the Jobs page on web and phone, and `sentinal job` in the terminal. Still open: a try on the owner's PC with a GPU Job
 - [ ] J3 Queue: approved lists run by themselves; states, crash recovery, retries, morning summary, Hands off
+      J3.1 built (2026-12-26): approve and run a list, Hands off, staying awake, recovery. J3.2 built (2026-12-26): retries, time limit, runs, and one GPU for each Job. Still open: J3.3 messages and `ask_first`
 - [ ] J4 Pause: stop after a checkpoint, freeze, and I'm using this
 - [ ] J5 Both Machines on one board
 - [ ] JX Experiment on the owner's PC: GPU memory to RAM, and snapshots to disk; built only if the test Job passes

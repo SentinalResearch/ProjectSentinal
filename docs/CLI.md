@@ -333,10 +333,13 @@ sentinal watch --detach [-t TITLE] -- COMMAND [ARG...]
 sentinal agent-guide
 
 sentinal job [ls] [--all]
-sentinal job add [-n NAME] [--cwd DIR] [--gpu GB] [--needs PATH]... [--after JOB]... [--proof PATH] -- COMMAND [ARG...]
+sentinal job add [-n NAME] [--cwd DIR] [--gpu GB] [--needs PATH]... [--after JOB]... [--proof PATH] [--retries N] [--time-limit TIME] -- COMMAND [ARG...]
 sentinal job status|wait|start|accept|cancel|rm JOB
 sentinal job move JOB (--before JOB | --last)
 sentinal job check
+sentinal job run [JOB...] [--hours N] [--yes]
+sentinal job end
+sentinal job hands-off on|off
 
 sentinal hook zsh|bash|fish
 sentinal hook install [zsh|bash|fish] [--rc PATH]
@@ -535,6 +538,22 @@ $ sentinal job wait 4 && echo finished
   Several words after `--` stay separate words; one quoted argument is a line
   of shell, so a pipeline works: `-- 'python eval.py | tee eval.log'`.
 - `start` starts one Job, if its checks pass and no other Job runs.
+- `run` shows several Jobs, or every ready one, and with `--yes` approves them:
+  they start one at a time without asking again, for at most `--hours` (12).
+  Only exactly what was shown can start; a changed Job is held.
+- `end` starts nothing more from that list. A running Job goes on.
+- `--retries 2` tries a failed Job again up to twice, a minute later, in a new
+  Session. It does not when the Job failed within 30 seconds, when its code
+  changed, when you closed its terminal, or when its approved list is over.
+  `job status` shows every run.
+- `--time-limit 12h` (`90m`, `2d`; 1 minute to 30 days) stops a Job at that
+  time: first as Ctrl-C does, after 30 seconds with TERM, and 10 seconds later
+  with KILL. It is then `Failed`, and is not tried again.
+- With several NVIDIA GPUs, a Job with `--gpu` sees only the one with the most
+  free memory: `CUDA_VISIBLE_DEVICES` is set for it. To use more than one,
+  write `CUDA_VISIBLE_DEVICES=0,1` at the start of the command yourself.
+- `hands-off on` makes the queue start nothing until `hands-off off`. `start`
+  still works.
 - `wait` returns when the Job is over, and outlives a restart of Sentinal.
 - `accept` takes a held Job as it is now, e.g. after its code changed.
 - `--machine NAME` uses another Machine's list through the control, after

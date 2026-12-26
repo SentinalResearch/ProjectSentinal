@@ -34,9 +34,8 @@ Ctrl-C, which are rightly not explained. All as expected.
 
 - A quick Command's last lines arrive together with its end. `OscParser` now
   says where in the output each shell signal was, so they are not lost.
-- Migration `021`. J3's branch (`e4b77b9`) also adds a `021`; it lands later, so
-  its approved Job lists must become `022`. Git shows a conflict in
-  `MIGRATIONS` when the two meet.
+- Migration `021`. The approved Job lists (J3), built at the same time with the
+  same number, became `022` when the two met.
 - `ShellSignal` offsets, `Command.failure`, `reason` on Command-finished Events
   and `RATE_FAILURE` are all optional for older clients; the protocol version
   stays 1.

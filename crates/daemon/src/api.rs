@@ -501,9 +501,15 @@ impl AppState {
             | ClientRequest::AcceptJob { .. }
             | ClientRequest::MoveJob { .. }
             | ClientRequest::CancelJob { .. }
-            | ClientRequest::RemoveJob { .. }) => match &self.jobs {
+            | ClientRequest::RemoveJob { .. }
+            | ClientRequest::ApproveJobList { .. }
+            | ClientRequest::EndJobList
+            | ClientRequest::SetHandsOff { .. }) => match &self.jobs {
                 Some(jobs) => match jobs.answer(request, &connection.source()).await {
-                    Ok(jobs) => WsAction::Reply(DaemonMessage::Jobs { jobs }),
+                    Ok((jobs, queue)) => WsAction::Reply(DaemonMessage::Jobs {
+                        jobs,
+                        queue: Some(queue),
+                    }),
                     Err(error) => error_action(error),
                 },
                 None => error_action("Jobs are not available on this daemon"),

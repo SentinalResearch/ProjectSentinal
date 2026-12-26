@@ -11,6 +11,8 @@ export interface JobTarget {
   id: string;
   name: string;
   jobs: JobView[];
+  /** It can try a Job again and stop it; an older release would ignore both without a word. */
+  limits: boolean;
 }
 
 /** Describe a Job. Adding it checks it and starts nothing. */
@@ -41,7 +43,7 @@ export function JobForm({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const made = specOf(draft);
+    const made = specOf(target?.limits ? draft : { ...draft, retries: "", limit: "" });
     if ("problem" in made) setProblem(made.problem);
     else if (target) {
       setProblem(null);
@@ -73,6 +75,12 @@ export function JobForm({
         <Input label="Files it needs first" hint="Separate them with commas." {...code} {...field("inputs")} />
         <Input label="File that proves it worked" hint="If it is missing at the end, the job failed." {...code} {...field("proof")} />
       </div>
+      {target?.limits && (
+        <div className={styles.pair}>
+          <Input label="Tries again if it fails" placeholder="never" inputMode="numeric" hint="Up to 5 times, a minute later." {...field("retries")} />
+          <Input label="Stop it after" placeholder="no limit" hint="For example 90m, 12h or 2d." {...code} {...field("limit")} />
+        </div>
+      )}
       {before.length > 0 && (
         <fieldset className={styles.after}>
           <legend>Only after</legend>

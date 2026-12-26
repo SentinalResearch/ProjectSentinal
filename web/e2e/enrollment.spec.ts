@@ -158,6 +158,9 @@ test("two workers enroll, rename, and revoke independently with no secret in the
   await first.getByRole("button", { name: "Rename" }).click();
   await first.getByRole("textbox", { name: "Display name" }).fill("RTX 4090 box");
   await first.getByRole("button", { name: "Save" }).click();
+  // The list shows the name once the control has saved it; a reload before
+  // that would cancel the request.
+  await expect(page.getByRole("row").filter({ hasText: "RTX 4090 box" })).toHaveCount(1);
   await page.reload();
   await expect(page.getByRole("row").filter({ hasText: "RTX 4090 box" })).toHaveCount(1);
 

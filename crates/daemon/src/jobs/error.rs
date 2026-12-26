@@ -28,6 +28,9 @@ pub enum JobError {
         /// The Job that waits for it.
         by: String,
     },
+    /// The owner approved something other than what is in the list now.
+    #[error("the Jobs changed since you saw them, so nothing was approved. Look again")]
+    OutOfDate,
     /// The list is as long as it may be.
     #[error("the list holds {0} Jobs already; remove finished ones first")]
     Full(usize),

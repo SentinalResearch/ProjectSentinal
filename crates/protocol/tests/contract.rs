@@ -277,6 +277,9 @@ fn every_client_request_has_a_fixture() {
         "MOVE_JOB",
         "CANCEL_JOB",
         "REMOVE_JOB",
+        "APPROVE_JOB_LIST",
+        "END_JOB_LIST",
+        "SET_HANDS_OFF",
     ];
     let requests = load("client_requests.json");
     let present: Vec<&str> = requests

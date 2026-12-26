@@ -169,7 +169,8 @@ time left, the task and the program's own metrics.
 ## Jobs: the owner's list of work
 
 A Job is work waiting for its turn on a Machine. The owner adds and starts
-Jobs, on the Jobs page or in their own terminal. You can read them:
+Jobs, or approves a list that runs by itself, on the Jobs page or in their own
+terminal. You can read them:
 
 ```sh
 sentinal job ls --json

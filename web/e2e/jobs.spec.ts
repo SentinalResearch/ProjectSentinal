@@ -4,7 +4,7 @@ import { currentPage, expectSignedIn } from "./support/shell";
 // The Jobs page against real daemons (J2). Their terminals are fake, so a Job
 // runs until it is stopped; how Jobs end is tested in crates/daemon/tests/jobs.rs.
 
-test("a Job is checked, starts only on a press, and is stopped", async ({ page }) => {
+test("a Job is checked, runs in an approved list, and is stopped", async ({ page }) => {
   await page.goto("/login");
   await page.getByLabel("Password", { exact: true }).fill("test-password-for-playwright");
   await page.getByRole("button", { name: /Sign in/ }).click();
@@ -29,9 +29,16 @@ test("a Job is checked, starts only on a press, and is stopped", async ({ page }
   await expect(ready).toContainText("e2e list");
   await expect(jobs.getByRole("region", { name: "Running now" })).toHaveCount(0);
 
-  await ready.getByRole("button", { name: /^Start: e2e list/ }).click();
+  // An approved list runs by itself (J3): what runs is shown before it is approved.
+  await jobs.getByRole("button", { name: /^Run a list/ }).first().click();
+  const list = jobs.getByRole("form", { name: /^Run a list on/ });
+  await expect(list).toContainText("ls -la | cat");
+  await expect(list).not.toContainText("e2e lost");
+  await list.getByRole("button", { name: "Start this list" }).click();
+  await expect(list).toHaveCount(0);
   const running = jobs.getByRole("region", { name: "Running now" });
-  await expect(running.getByRole("link", { name: "e2e list" })).toHaveAttribute("href", /\/app\/sessions\//);
+  await expect(running.getByRole("link", { name: "e2e list" })).toHaveAttribute("href", /\/app\/sessions\//, { timeout: 15_000 });
+  await expect(jobs.getByText(/^1 of 1 approved job left/)).toBeVisible();
   await running.getByRole("button", { name: /^Stop: e2e list/ }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Stop the job" }).click();
   const finished = jobs.getByRole("region", { name: "Finished" });

@@ -34,4 +34,14 @@ export type JobSpec = {
    * A file that must exist when it ends for the Job to count as done.
    */
   proof: string | null;
+  /**
+   * How many times it is tried again when it fails; left out for never.
+   * This and later fields are absent when unset: an approval stands for
+   * this JSON, so a new `null` would void every approved list.
+   */
+  retries?: number;
+  /**
+   * Sentinal stops it after this many milliseconds; left out for no limit.
+   */
+  time_limit_ms?: number;
 };

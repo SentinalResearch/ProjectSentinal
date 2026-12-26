@@ -5,9 +5,9 @@
 use crate::{
     client::{ClientError, DaemonClient},
     job_args::{JobAction, JobArgs},
-    job_text, login,
+    job_list, job_text, login,
 };
-use protocol::{ClientRequest, DaemonMessage, Job, JobId, JobState, Timestamp};
+use protocol::{ClientRequest, DaemonMessage, Job, JobId, JobQueue, JobState, Timestamp};
 use std::{io::Write, path::Path, process::ExitCode, time::Duration};
 
 /// How often `wait` looks, and how many failed looks in a row end it.
@@ -99,8 +99,23 @@ async fn act(
     let now = (place.now)();
     let id = match action {
         JobAction::List { all } => {
-            let jobs = ask(&mut client, ClientRequest::ListJobs).await?;
-            print(out, json, &jobs, || job_text::list(&jobs, all, now));
+            let (jobs, queue) = ask_all(&mut client, ClientRequest::ListJobs).await?;
+            print(out, json, &jobs, || {
+                let queue = job_list::text(queue.as_ref(), &jobs, now);
+                queue + job_text::list(&jobs, all, now).as_str()
+            });
+            return Ok(ExitCode::SUCCESS);
+        }
+        JobAction::Run { ids, hours, yes } => {
+            let how = target.command("run", None);
+            return job_list::run(&mut client, &ids, hours, yes, &how, now, out).await;
+        }
+        JobAction::End => {
+            job_list::end(&mut client, out).await?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        JobAction::HandsOff { switch } => {
+            job_list::hands_off(&mut client, switch, out).await?;
             return Ok(ExitCode::SUCCESS);
         }
         JobAction::Check => {
@@ -145,7 +160,11 @@ async fn act(
             };
             print(out, json, &job, || job_text::summary(&job, now));
             if !json && job.state == JobState::Queued {
-                let _ = writeln!(out, "Start it with: {}", target.command("start", job.id));
+                let _ = writeln!(
+                    out,
+                    "Start it with: {}",
+                    target.command("start", Some(job.id))
+                );
             }
             return Ok(ExitCode::SUCCESS);
         }
@@ -258,11 +277,12 @@ impl Target {
         })
     }
 
-    fn command(&self, action: &str, id: JobId) -> String {
+    fn command(&self, action: &str, id: Option<JobId>) -> String {
+        let id = id.map_or(String::new(), |id| format!(" {id}"));
         match self {
-            Target::Here => format!("sentinal job {action} {id}"),
+            Target::Here => format!("sentinal job {action}{id}"),
             Target::Other { name, .. } => format!(
-                "sentinal job {action} {id} --machine {}",
+                "sentinal job {action}{id} --machine {}",
                 protocol::recipe::shell_quote(name)
             ),
         }
@@ -331,8 +351,16 @@ async fn ask(
     client: &mut DaemonClient,
     request: ClientRequest,
 ) -> Result<Vec<Job>, JobCommandError> {
+    Ok(ask_all(client, request).await?.0)
+}
+
+/// The Jobs, and what the queue does; `None` from a daemon without one.
+pub(crate) async fn ask_all(
+    client: &mut DaemonClient,
+    request: ClientRequest,
+) -> Result<(Vec<Job>, Option<JobQueue>), JobCommandError> {
     match client.request(request).await? {
-        DaemonMessage::Jobs { jobs } => Ok(jobs),
+        DaemonMessage::Jobs { jobs, queue } => Ok((jobs, queue)),
         DaemonMessage::Error { message, .. } if message.contains("unknown variant") => {
             Err(JobCommandError::Refused(
                 "the Sentinal on that Machine is too old for Jobs; update it first".into(),

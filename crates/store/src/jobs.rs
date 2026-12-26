@@ -1,8 +1,11 @@
 //! A Machine's Jobs (J2). The list's order is the table's `position`.
 
 use crate::{to_sql_id, Store, StoreError};
-use protocol::{Job, JobId, JobState};
+use protocol::{Job, JobId, JobList, JobState};
 use rusqlite::{params, OptionalExtension};
+
+/// Approved lists kept; older ones are deleted.
+const KEPT_JOB_LISTS: i64 = 100;
 
 impl Store {
     /// Add a Job at the end of the list; `job.id` is ignored and the stored one returned.
@@ -82,6 +85,16 @@ impl Store {
         )?)
     }
 
+    /// Whether a failed Job waits to be tried again.
+    pub fn has_job_retry(&self) -> Result<bool, StoreError> {
+        Ok(self.lock()?.query_row(
+            "SELECT EXISTS(SELECT 1 FROM jobs WHERE state IN ('QUEUED', 'BLOCKED')
+                           AND json_extract(json, '$.retry_at') IS NOT NULL)",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Store a new order; every Job must be named.
     pub fn order_jobs(&self, ids: &[JobId]) -> Result<(), StoreError> {
         let mut connection = self.lock()?;
@@ -94,6 +107,83 @@ impl Store {
             found(changed, *id)?;
         }
         transaction.commit()?;
+        Ok(())
+    }
+
+    /// Store a newly approved list; `list.id` is ignored and the stored one returned.
+    pub fn insert_job_list(&self, list: &JobList) -> Result<JobList, StoreError> {
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction()?;
+        transaction.execute("INSERT INTO job_lists(json) VALUES ('')", [])?;
+        let id = transaction.last_insert_rowid();
+        let stored = JobList {
+            id: u64::try_from(id).map_err(|_| StoreError::IdRange { value: 0 })?,
+            ..list.clone()
+        };
+        transaction.execute(
+            "UPDATE job_lists SET json = ?1 WHERE id = ?2",
+            params![serde_json::to_string(&stored)?, id],
+        )?;
+        transaction.execute(
+            "DELETE FROM job_lists WHERE id <= ?1",
+            [id - KEPT_JOB_LISTS],
+        )?;
+        transaction.commit()?;
+        Ok(stored)
+    }
+
+    /// Replace a stored list, such as when it is over.
+    pub fn update_job_list(&self, list: &JobList) -> Result<(), StoreError> {
+        let changed = self.lock()?.execute(
+            "UPDATE job_lists SET json = ?1 WHERE id = ?2",
+            params![serde_json::to_string(list)?, to_sql_id(list.id)?],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::Missing {
+                kind: "job list",
+                id: list.id,
+            });
+        }
+        Ok(())
+    }
+
+    /// The list approved last. One this build cannot read starts nothing.
+    pub fn last_job_list(&self) -> Result<Option<JobList>, StoreError> {
+        let json: Option<String> = self
+            .lock()?
+            .query_row(
+                "SELECT json FROM job_lists ORDER BY id DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(json.and_then(|json| {
+            serde_json::from_str(&json)
+                .inspect_err(|error| {
+                    tracing::warn!(%error, "ignored an approved list this build cannot read");
+                })
+                .ok()
+        }))
+    }
+
+    /// Whether the owner told the queue to start nothing.
+    pub fn jobs_hands_off(&self) -> Result<bool, StoreError> {
+        Ok(self
+            .lock()?
+            .query_row("SELECT hands_off FROM job_queue WHERE id = 1", [], |row| {
+                row.get(0)
+            })
+            .optional()?
+            .unwrap_or(false))
+    }
+
+    /// Keep what the owner told the queue.
+    pub fn set_jobs_hands_off(&self, on: bool) -> Result<(), StoreError> {
+        self.lock()?.execute(
+            "INSERT INTO job_queue(id, hands_off) VALUES (1, ?1)
+             ON CONFLICT(id) DO UPDATE SET hands_off = excluded.hands_off",
+            [on],
+        )?;
         Ok(())
     }
 

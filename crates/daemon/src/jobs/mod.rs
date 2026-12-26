@@ -1,33 +1,33 @@
 //! The Jobs of this Machine (J2, `docs/JOB_QUEUE_DESIGN.md`): a list the owner
-//! orders and starts by hand, one Job at a time. Nothing here starts a Job
-//! unless the owner asked for that one.
+//! orders, one Job at a time. A Job starts only because the owner asked for that
+//! one, or approved a list with it (J3, `docs/JOB_QUEUE_J3_J5_DESIGN.md`).
 
 mod audit;
+mod awake;
 pub mod checks;
 mod error;
 mod follow;
 pub mod host;
+mod plan;
+mod queue;
 pub mod room;
 mod rules;
+mod runs;
+mod start;
 
+pub use awake::{KeepAwake, StayAwake};
 pub use error::JobError;
 pub use host::JobHost;
+pub use runs::Stop;
 
-use crate::{
-    audit::InputSource,
-    link_audit::LinkAudit,
-    session_manager::{CreateSession, SessionManager},
-};
-use checks::{Checked, Place};
-use protocol::{ClientRequest, Job, JobId, JobSpec, JobState, SessionOrigin};
+use crate::{audit::InputSource, link_audit::LinkAudit, session_manager::SessionManager};
+use protocol::{ClientRequest, Job, JobId, JobQueue, JobSpec, JobState};
 use rules::{ended_badly, failed_before, hold, judge, usual_ms, waits_for};
 use std::sync::Arc;
 use store::Store;
 
 /// Most Jobs kept, finished ones included.
 const MAX_JOBS: usize = 500;
-/// Most Jobs checked at the same time.
-const CHECKS_AT_ONCE: usize = 8;
 
 /// This Machine's Jobs, cheap to clone.
 #[derive(Clone)]
@@ -42,6 +42,11 @@ pub struct Jobs {
     since: protocol::Timestamp,
     /// One change at a time, so that no Job starts twice.
     changing: Arc<tokio::sync::Mutex<()>>,
+    /// Before this time the queue does not check its Jobs again.
+    next_look: Arc<std::sync::Mutex<i64>>,
+    /// How firmly each Job over its time limit was told to stop.
+    told: Arc<std::sync::Mutex<std::collections::HashMap<JobId, Stop>>>,
+    awake: awake::Awake,
 }
 
 impl Jobs {
@@ -60,6 +65,9 @@ impl Jobs {
             host,
             audit,
             changing: Arc::default(),
+            next_look: Arc::default(),
+            told: Arc::default(),
+            awake: awake::Awake::default(),
         }
     }
 
@@ -76,12 +84,12 @@ impl Jobs {
         Ok(())
     }
 
-    /// Do what a client asked and return the list as it is then.
+    /// Do what a client asked and return the Jobs and the queue as they are then.
     pub async fn answer(
         &self,
         request: ClientRequest,
         by: &InputSource,
-    ) -> Result<Vec<Job>, JobError> {
+    ) -> Result<(Vec<Job>, JobQueue), JobError> {
         match request {
             ClientRequest::AddJob { spec } => self.add(spec, by).await?,
             ClientRequest::CheckJobs => self.check_all().await?,
@@ -90,9 +98,14 @@ impl Jobs {
             ClientRequest::MoveJob { job_id, before } => self.move_before(job_id, before).await?,
             ClientRequest::CancelJob { job_id } => self.cancel(job_id, by).await?,
             ClientRequest::RemoveJob { job_id } => self.remove(job_id, by).await?,
+            ClientRequest::ApproveJobList { jobs, ends_at } => {
+                self.approve_list(jobs, ends_at, by).await?;
+            }
+            ClientRequest::EndJobList => self.end_list(by).await?,
+            ClientRequest::SetHandsOff { on } => self.set_hands_off(on, by).await?,
             _ => {}
         }
-        self.list()
+        Ok((self.list()?, self.queue()?))
     }
 
     /// Started and waiting Jobs in their order, then finished ones, newest first.
@@ -102,10 +115,12 @@ impl Jobs {
             .iter()
             .any(|job| job.state == JobState::Queued && job.spec.gpu_memory_bytes.is_some())
             .then(|| (self.host.memory)());
+        let now = (self.host.clock)();
         let mut shown: Vec<Job> = all
             .iter()
             .map(|job| {
                 let mut job = job.clone();
+                job.fingerprint = Some(plan::fingerprint(&job));
                 if !job.state.is_finished() {
                     job.usual_ms = usual_ms(&job.spec, &all);
                 }
@@ -118,7 +133,8 @@ impl Jobs {
                     }
                 }
                 if job.state == JobState::Queued {
-                    job.reasons = waits_for(&job, &all);
+                    job.reasons = runs::retry_text(&job).into_iter().collect();
+                    job.reasons.extend(waits_for(&job, &all));
                     job.reasons.extend(
                         job.spec
                             .gpu_memory_bytes
@@ -126,6 +142,7 @@ impl Jobs {
                             .and_then(|(needed, memory)| room::lack(needed, memory)),
                     );
                 }
+                job.notes.extend(runs::long_text(&job, now));
                 job
             })
             .collect();
@@ -166,6 +183,11 @@ impl Jobs {
             started_at: None,
             ended_at: None,
             usual_ms: None,
+            fingerprint: None,
+            runs: Vec::new(),
+            list_id: None,
+            retry_at: None,
+            stopping_at: None,
         };
         if let Some(checked) = checked {
             judge(&mut job, checked);
@@ -180,80 +202,9 @@ impl Jobs {
         let _one = self.changing.lock().await;
         let mut waiting: Vec<Job> = self.store.jobs()?;
         waiting.retain(|job| job.state.is_waiting());
-        let specs = waiting.iter().map(|job| job.spec.clone()).collect();
-        for (mut job, checked) in waiting.into_iter().zip(self.look(specs).await?) {
-            judge(&mut job, checked);
-            self.store.update_job(&job)?;
-        }
+        self.check_again(waiting).await?;
+        self.look_now();
         Ok(())
-    }
-
-    /// Start one waiting Job, after checking everything again.
-    pub async fn start(&self, id: JobId, by: &InputSource) -> Result<(), JobError> {
-        let _one = self.changing.lock().await;
-        self.settle()?;
-        let mut job = self.waiting(id)?;
-        if let Some(checked) = self.look(vec![job.spec.clone()]).await?.pop() {
-            judge(&mut job, checked);
-            self.store.update_job(&job)?;
-        }
-        let all = self.store.jobs()?;
-        let mut stops = failed_before(&job.spec, &all);
-        if job.state == JobState::Blocked {
-            stops.append(&mut job.reasons);
-        }
-        stops.extend(waits_for(&job, &all));
-        if let Some(running) = all.iter().find(|other| other.state.is_active()) {
-            stops.push(format!(
-                "\"{}\" is still running. One Job runs at a time.",
-                running.spec.name
-            ));
-        }
-        if let Some(needed) = job.spec.gpu_memory_bytes {
-            stops.extend(room::lack(needed, &(self.host.memory)()));
-        }
-        if !stops.is_empty() {
-            return Err(JobError::NotReady(stops.join(" ")));
-        }
-        let command =
-            checks::argv(&job.spec.command, &self.host.shell).map_err(JobError::NotReady)?;
-
-        // Written first: a stop between here and the last line is seen at startup.
-        job.state = JobState::Starting;
-        job.started_at = Some((self.host.clock)());
-        self.store.update_job(&job)?;
-        self.record("STARTED", id, Some(by));
-        let started = self
-            .sessions
-            .create(CreateSession {
-                shell: Some(self.host.shell.clone()),
-                cwd: Some(checks::expand(&job.spec.cwd, &self.host.home)),
-                cols: 120,
-                rows: 40,
-                origin: SessionOrigin::Watch,
-                title: Some(job.spec.name.clone()),
-                command: Some(command),
-                env: None,
-                sandbox: false,
-            })
-            .await;
-        match started {
-            Ok(session) => {
-                // `RUNNING` only once its shell says the command began.
-                job.session_id = Some(session.id);
-                if let Ok(mut own) = self.own.lock() {
-                    own.insert(id);
-                }
-                self.store.update_job(&job)?;
-                Ok(())
-            }
-            Err(error) => {
-                job.state = JobState::Queued;
-                job.started_at = None;
-                self.store.update_job(&job)?;
-                Err(error.into())
-            }
-        }
     }
 
     /// The owner takes a held Job as it is now: today's code, no longer
@@ -269,10 +220,13 @@ impl Jobs {
         if let Some(checked) = self.look(vec![job.spec.clone()]).await?.pop() {
             job.code.clone_from(&checked.code);
             job.started_at = None;
+            // Accepting starts nothing, so it does not let a retry go on either.
+            job.retry_at = None;
             judge(&mut job, checked);
         }
         self.store.update_job(&job)?;
         self.record("ACCEPTED", id, Some(by));
+        self.look_now();
         Ok(())
     }
 
@@ -313,10 +267,17 @@ impl Jobs {
             let left = std::mem::take(&mut job.reasons);
             job.notes.extend(left);
         }
+        let now = (self.host.clock)();
+        let ran = job.state.is_active();
         job.state = JobState::Cancelled;
         job.reasons = Vec::new();
         job.needs_accept = false;
-        job.ended_at = Some((self.host.clock)());
+        job.retry_at = None;
+        if ran {
+            runs::over(&mut job, now);
+        } else {
+            job.ended_at = Some(now);
+        }
         self.store.update_job(&job)?;
         self.record("CANCELLED", id, Some(by));
         Ok(())
@@ -343,38 +304,6 @@ impl Jobs {
         self.store.delete_job(id)?;
         self.record("REMOVED", id, Some(by));
         Ok(())
-    }
-
-    /// Run the checks away from the async threads; `git` and a login shell
-    /// may take seconds.
-    async fn look(&self, specs: Vec<JobSpec>) -> Result<Vec<Checked>, JobError> {
-        let host = self.host.clone();
-        Ok(tokio::task::spawn_blocking(move || {
-            let search_path = (!specs.is_empty()).then(|| (host.search_path)()).flatten();
-            let place = Place {
-                home: &host.home,
-                shell: &host.shell,
-                search_path: search_path.as_deref(),
-                free_disk: &*host.free_disk,
-            };
-            // A few at a time: the app waits ten seconds for its answer.
-            specs
-                .chunks(CHECKS_AT_ONCE)
-                .flat_map(|some| {
-                    std::thread::scope(|scope| {
-                        let running: Vec<_> = some
-                            .iter()
-                            .map(|spec| scope.spawn(|| checks::check(spec, &place)))
-                            .collect();
-                        running
-                            .into_iter()
-                            .map(|check| check.join().unwrap_or_else(|_| Checked::stopped()))
-                            .collect::<Vec<_>>()
-                    })
-                })
-                .collect()
-        })
-        .await?)
     }
 
     fn get(&self, id: JobId) -> Result<Job, JobError> {

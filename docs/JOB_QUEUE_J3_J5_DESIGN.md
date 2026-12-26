@@ -1,13 +1,13 @@
 # Job queue, steps J3 to J5: run the list, step aside, one board
 
 Status: **approved by the owner 2026-12-26**, with all seven recommended
-decisions (at the end). J3 to J5 are not built. This fills in the steps that
+decisions (at the end). **J3.1 and J3.2 are built;** J3.3, J4 and J5 are not. This fills in the steps that
 `docs/JOB_QUEUE_DESIGN.md` (approved 2026-12-24) only outlines. Its principles and its six decisions stay as they are. Where the
 code asked for a different way than that document says, this one says so.
 
-Each step still needs its own approval, and J3 still waits for one to two
-weeks of use of J1. A design can be ready before that; the numbers marked
-*(measure)* come from that use.
+J4 and J5 still need their own approval. The owner started J3 on 2026-12-26
+without waiting for the weeks of use of J1, so the numbers marked *(measure)*
+are careful guesses until use corrects them.
 
 ## In short
 
@@ -77,6 +77,10 @@ There is at most one approved list on a Machine; a new one replaces it.
 If the page you press on is out of date, the daemon refuses, shows the list as
 it is now, and starts nothing.
 
+In the terminal, `sentinal job run` shows the list and `--yes` approves it. It
+ends after `--hours`, 12 without it; the web page uses the next 8:00 that
+leaves at least two hours.
+
 ### Which Job is next
 
 The first one in the order that can start now. The queue looks again when a
@@ -88,7 +92,7 @@ Job ends, and every 30 seconds while it waits.
 | It waits for a Job that is not done yet | Waits |
 | A Job it depends on failed | Held; independent Jobs go on |
 | Code, folder or input changed | Held for you |
-| Less than 5 GB of disk free | **The whole list waits**, because the next Job would meet the same |
+| Less than 5 GB of disk free | Waits; every Job on that disk meets the same |
 
 A Job is not started right after another one ends, but once the GPU memory has
 stayed free for 10 seconds *(measure)*.
@@ -106,6 +110,21 @@ Three new optional fields in a Job: `retries` (0 to 5, normally 0),
   that limit yourself, so it is not a question.
 - A Job without a limit that takes more than three times its usual time is
   mentioned once. It is not stopped.
+
+As built (J3.2):
+
+- `retries` is 1 to 5 or left out, and `time_limit_ms` is 1 minute to 30 days.
+  `ask_first` moves to J3.3, because it needs the messages.
+- Only a failure of the command itself is tried again: not a run stopped at
+  its limit, one whose terminal somebody closed, or one a restart ended.
+- While a Job waits for its next run, the others of the list go on.
+- A retry belongs to the approval that allowed it. When the list is over, its
+  waiting retries are too. After a **Start** by hand a retry is kept 12 hours.
+- The limit counts until nothing of the Job is left, so it also ends a process
+  the command left behind.
+- The PC has two GPUs, and a check for "enough free memory" on either says
+  nothing about which one the program takes. With more than one, a Job that
+  names its GPU memory sees only the one with the most free memory.
 
 `Job` gains `runs`: for each one its Session, start, end, exit code and the
 reason it ended. `session_id` stays the newest, for older clients.
@@ -168,8 +187,9 @@ While a list runs or a Job is active, the daemon runs the system's own tool,
 and ends it afterwards:
 
 - **Mac:** `caffeinate -i`. A closed lid still sleeps; the page says so.
-- **Linux:** `systemd-inhibit --what=sleep`. It may be refused for a service
-  without a desktop login. This must be tried on the PC.
+- **Linux:** `systemd-inhibit --what=idle`. Tried on the owner's PC on
+  2026-12-26: `--what=sleep` is refused to a service, and `idle` is allowed. It
+  is also the better one, because it never stops you from suspending the PC.
 
 If that fails, the list still runs and carries the note "This Machine may fall
 asleep".

@@ -56,9 +56,27 @@ pub fn spec(new: NewJob, here: Option<&str>) -> Result<JobSpec, String> {
         after: new.after.into_iter().map(JobId).collect(),
         gpu_memory_bytes,
         proof: new.proof,
+        retries: new.retries,
+        time_limit_ms: new.time_limit,
     };
     spec.validate().map_err(|error| error.to_string())?;
     Ok(spec)
+}
+
+/// `90m`, `12h` or `2d` in milliseconds.
+pub(crate) fn parse_span(text: &str) -> Result<i64, String> {
+    let (number, minutes) = match text.char_indices().next_back() {
+        Some((end, 'm')) => (&text[..end], 1),
+        Some((end, 'h')) => (&text[..end], 60),
+        Some((end, 'd')) => (&text[..end], 24 * 60),
+        _ => ("", 0),
+    };
+    number
+        .parse::<u32>()
+        .ok()
+        .map(|number| i64::from(number) * minutes * 60_000)
+        .filter(|ms| protocol::job::JOB_TIME_LIMIT_MS.contains(ms))
+        .ok_or_else(|| "a time is 1m to 30d, e.g. 90m, 12h or 2d".into())
 }
 
 /// The word for a state, as on the Jobs page.
@@ -143,6 +161,12 @@ pub fn status(job: &Job, terminal: Option<&str>, now: Timestamp) -> String {
     if let Some(proof) = &job.spec.proof {
         line("Proof", proof);
     }
+    if let Some(retries) = job.spec.retries {
+        line("Retries", &format!("up to {retries}"));
+    }
+    if let Some(limit) = job.spec.time_limit_ms {
+        line("Limit", &span(limit));
+    }
     if let Some(code) = &job.code {
         let commit: String = code.commit.chars().take(10).collect();
         let dirty = if code.dirty { ", with changes" } else { "" };
@@ -150,6 +174,19 @@ pub fn status(job: &Job, terminal: Option<&str>, now: Timestamp) -> String {
     }
     if let Some(exit) = job.exit_code {
         line("Exit code", &exit.to_string());
+    }
+    // The only run of a finished Job is what the lines above already say.
+    let told = job.state.is_finished() && job.runs.len() == 1;
+    for (index, run) in job.runs.iter().enumerate().filter(|_| !told) {
+        let session = run
+            .session_id
+            .map_or(String::new(), |id| format!(", Session {}", id.0));
+        let reason = run.reason.as_deref().unwrap_or("Done.");
+        let took = span(run.ended_at.0 - run.started_at.0);
+        line(
+            &format!("Run {}", index + 1),
+            &format!("{took}{session}: {reason}"),
+        );
     }
     for reason in &job.reasons {
         line("Why", reason);

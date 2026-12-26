@@ -16,13 +16,13 @@ function job(id: number, name: string, more: Partial<JobView> = {}): JobView {
     id,
     spec: { name, cwd: "~/work", command: `run ${name}`, inputs: [], after: [], gpu_memory_bytes: null, proof: null },
     state: "QUEUED", reasons: [], notes: [], code: null, needs_accept: false, exit_code: null,
-    added_at: 1, started_at: null, ended_at: null, usual_ms: null, ...more,
+    added_at: 1, started_at: null, ended_at: null, usual_ms: null, fingerprint: `print-${id}`, runs: [], list_id: null, retry_at: null, stopping_at: null, ...more,
   };
 }
 
 function show(lists: MachineJobs[]) {
   vi.spyOn(dataAdapter, "getJobs").mockResolvedValue(lists);
-  const change = vi.spyOn(dataAdapter, "changeJobs").mockImplementation(async (id) => lists.find((l) => l.machineId === id)!.jobs);
+  const change = vi.spyOn(dataAdapter, "changeJobs").mockImplementation(async (id) => lists.find((l) => l.machineId === id)!);
   renderAt("/app/jobs", [{ path: "jobs", element: <JobsPage /> }]);
   return change;
 }
@@ -81,6 +81,57 @@ describe.each([1440, 390])("the Jobs page at %d px", (width) => {
     expect(change).toHaveBeenLastCalledWith("rtx", { type: "CANCEL_JOB", job_id: 2 });
   });
 
+  it("shows a list before it runs, and approves exactly what was shown", async () => {
+    const change = show([{ machineId: "rtx", queue: { list: null, hands_off: false, notes: [] }, jobs: [
+      job(1, "a", { usual_ms: HOUR }), job(2, "b"), job(3, "c"), job(4, "stuck", { state: "BLOCKED" }),
+    ] }]);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Run a list" }, { timeout: 5000 }));
+    const form = within(screen.getByRole("form", { name: "Run a list on RTX-PC" }));
+    expect(change).not.toHaveBeenCalled();
+    expect(form.queryByText("stuck")).not.toBeInTheDocument();
+    expect(form.getByText("run a")).toBeInTheDocument();
+    expect(form.getAllByText("~/work")).toHaveLength(3);
+    await user.click(form.getByRole("checkbox", { name: /^b/ }));
+    expect(form.getByText(/About 1h 0m, and 1 job of unknown length.*Nothing starts after \w+ 08:00/)).toBeInTheDocument();
+    change.mockRejectedValueOnce(new Error("daemon request failed: the Jobs changed since you saw them"));
+    await user.click(form.getByRole("button", { name: "Start this list" }));
+    expect(await screen.findByText("The Jobs changed since you saw them")).toBeInTheDocument();
+    await user.click(form.getByRole("button", { name: "Start this list" }));
+    expect(change).toHaveBeenLastCalledWith("rtx", {
+      type: "APPROVE_JOB_LIST", ends_at: expect.any(Number),
+      jobs: [{ job_id: 1, fingerprint: "print-1" }, { job_id: 3, fingerprint: "print-3" }],
+    });
+    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+  });
+
+  it("has no line for a Machine whose queue has nothing to do", async () => {
+    show([{ machineId: "rtx", queue: { list: null, hands_off: false, notes: [] }, jobs: [] }]);
+    await section("Ready");
+    expect(screen.queryByRole("group", { name: /^Queue/ })).not.toBeInTheDocument();
+  });
+
+  it("tells what the queue does, and stops it", async () => {
+    const list = { id: 1, jobs: [{ job_id: 1, fingerprint: "print-1" }, { job_id: 2, fingerprint: "old" }], approved_at: 1, ends_at: Date.now() + HOUR, ended: null };
+    const change = show([{ machineId: "rtx", queue: { list, hands_off: false, notes: ["This Machine may fall asleep."] }, jobs: [
+      job(9, "now", { state: "RUNNING", started_at: 1, sessionId: "qwen" }), job(1, "a"), job(2, "b"), job(3, "c"),
+    ] }]);
+    const user = userEvent.setup();
+    const ready = within(await section("Ready"));
+    expect(ready.getByText("In the approved list")).toBeInTheDocument();
+    expect(ready.getByText("Changed since you approved the list")).toBeInTheDocument();
+    expect(ready.getByText("Not in the approved list")).toBeInTheDocument();
+    expect(screen.getByText(/^2 of 2 approved jobs left/)).toBeInTheDocument();
+    expect(screen.getByText("This Machine may fall asleep.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Hands off" }));
+    expect(change).toHaveBeenLastCalledWith("rtx", { type: "SET_HANDS_OFF", on: true });
+    await waitFor(() => expect(screen.getByRole("button", { name: "End the list" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "End the list" }));
+    expect(change).toHaveBeenLastCalledWith("rtx", { type: "END_JOB_LIST" });
+    await user.click(screen.getByRole("button", { name: "Stop: now" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("The next job of the approved list starts after it");
+  });
+
   it("asks before it stops a running Job", async () => {
     const change = show([{ machineId: "rtx", jobs: [job(1, "now", { state: "RUNNING", started_at: 1, sessionId: "qwen" })] }]);
     const user = userEvent.setup();
@@ -123,6 +174,43 @@ describe.each([1440, 390])("the Jobs page at %d px", (width) => {
       name: "make train", command: "make train", cwd: "~/work", after: [1],
     }) });
     await waitFor(() => expect(screen.queryByRole("form", { name: "Add a job" })).not.toBeInTheDocument());
+  });
+
+  it("offers retries and a limit only where the Machine keeps to them, and shows them before a list runs", async () => {
+    const change = show([
+      { machineId: "rtx", queue: { list: null, hands_off: false, notes: [] }, jobs: [
+        job(1, "a", { spec: { ...job(1, "a").spec, retries: 2, time_limit_ms: 12 * HOUR } }),
+      ] },
+      { machineId: "mini", jobs: [] },
+    ]);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Run a list on RTX-PC" }, { timeout: 5000 }));
+    expect(within(screen.getByRole("form")).getByText("Tried again up to 2 times if it fails. Stopped after 12h.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Not now" }));
+
+    await user.click(screen.getByRole("button", { name: "Add a job" }));
+    const form = within(screen.getByRole("form", { name: "Add a job" }));
+    await user.type(form.getByLabelText("Command"), "make");
+    await user.type(form.getByLabelText("Folder"), "~/work");
+    await user.type(form.getByLabelText(/^Tries again if it fails/), "3");
+    await user.type(form.getByLabelText(/^Stop it after/), "90m");
+    await user.click(form.getByRole("button", { name: "Mac Mini" }));
+    expect(form.queryByLabelText(/^Stop it after/)).not.toBeInTheDocument();
+    await user.click(form.getByRole("button", { name: "RTX-PC" }));
+    await user.click(form.getByRole("button", { name: "Add to the list" }));
+    expect(change).toHaveBeenLastCalledWith("rtx", { type: "ADD_JOB", spec: expect.objectContaining({ retries: 3, time_limit_ms: 1.5 * HOUR }) });
+  });
+
+  it("links the runs before this one", async () => {
+    const at = Date.now() - 5 * HOUR;
+    const run = { started_at: at, ended_at: at + HOUR, exit_code: 3, reason: "It exited with code 3.", sessionId: "first" };
+    show([{ machineId: "rtx", jobs: [
+      job(1, "again", { runs: [run], retry_at: at + HOUR }),
+      job(2, "once", { state: "FAILED", started_at: at, ended_at: at + HOUR, runs: [run] }),
+    ] }]);
+    const link = within(await section("Ready")).getByRole("link", { name: /^Earlier run .*, 1h 0m$/ });
+    expect(link).toHaveAttribute("href", "/app/sessions/first");
+    expect(within(await section("Finished")).queryByText(/Earlier run/)).not.toBeInTheDocument();
   });
 
   it("fills the form from a finished Job", async () => {

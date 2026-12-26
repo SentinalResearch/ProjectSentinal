@@ -349,6 +349,22 @@ pub enum ClientRequest {
         /// The Job.
         job_id: crate::JobId,
     },
+    /// Approve these Jobs together: this Machine starts them one at a time, in
+    /// this order as far as each can start. It replaces an earlier list. Any
+    /// Job that is not as the owner saw it refuses the whole approval.
+    ApproveJobList {
+        /// The Jobs as shown to the owner.
+        jobs: Vec<crate::ListedJob>,
+        /// Nothing starts from the list after this time.
+        ends_at: Timestamp,
+    },
+    /// Start nothing more from the approved list. A running Job goes on.
+    EndJobList,
+    /// Tell the queue to start nothing until this is turned off again.
+    SetHandsOff {
+        /// On or off.
+        on: bool,
+    },
     /// Read default and per-Session notification rules.
     GetNotificationRules,
     /// Replace the default rule or one Session override.
@@ -462,6 +478,9 @@ impl ClientRequest {
                 })
             }
             ClientRequest::AddJob { spec } => spec.validate(),
+            ClientRequest::ApproveJobList { jobs, ends_at } => {
+                crate::job_list::validate_approval(jobs, *ends_at)
+            }
             ClientRequest::StartJob { job_id }
             | ClientRequest::AcceptJob { job_id }
             | ClientRequest::CancelJob { job_id }
@@ -1095,6 +1114,10 @@ pub enum DaemonMessage {
     Jobs {
         /// The Jobs.
         jobs: Vec<crate::Job>,
+        /// What the queue does by itself; absent from a daemon without one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        queue: Option<crate::JobQueue>,
     },
     /// These Sessions were permanently erased (reply to `DELETE_SESSION`).
     SessionsDeleted {

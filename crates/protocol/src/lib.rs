@@ -44,6 +44,7 @@ pub mod health;
 pub mod health_report;
 pub mod ids;
 pub mod job;
+pub mod job_list;
 pub mod link;
 pub mod local;
 pub mod machine;
@@ -90,7 +91,8 @@ pub use health::{
     Health, HealthLevel, HealthOverall, MAX_HEALTH_EVIDENCE, MAX_HEALTH_EVIDENCE_BYTES,
 };
 pub use ids::{CommandId, EventId, JobId, MachineId, ProjectId, SessionId};
-pub use job::{CodeVersion, Job, JobSpec, JobState};
+pub use job::{CodeVersion, Job, JobRun, JobSpec, JobState};
+pub use job_list::{JobList, JobListEnd, JobListEndReason, JobQueue, ListedJob};
 pub use link::{MachineCapability, MachineRole, Secret};
 pub use machine::{Gpu, Machine, MachineStatus, Os};
 pub use machine_details::{

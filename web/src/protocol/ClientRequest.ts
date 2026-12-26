@@ -3,6 +3,7 @@ import type { CommandId } from "./CommandId";
 import type { EventId } from "./EventId";
 import type { JobId } from "./JobId";
 import type { JobSpec } from "./JobSpec";
+import type { ListedJob } from "./ListedJob";
 import type { MetricRange } from "./MetricRange";
 import type { NotificationRuleSet } from "./NotificationRuleSet";
 import type { Recipe } from "./Recipe";
@@ -10,6 +11,7 @@ import type { SearchFilters } from "./SearchFilters";
 import type { SearchScope } from "./SearchScope";
 import type { SessionId } from "./SessionId";
 import type { SessionOrigin } from "./SessionOrigin";
+import type { Timestamp } from "./Timestamp";
 import type { ViewerMode } from "./ViewerMode";
 
 /**
@@ -381,6 +383,25 @@ export type ClientRequest =
      * The Job.
      */
     job_id: JobId;
+  }
+  | {
+    "type": "APPROVE_JOB_LIST";
+    /**
+     * The Jobs as shown to the owner.
+     */
+    jobs: Array<ListedJob>;
+    /**
+     * Nothing starts from the list after this time.
+     */
+    ends_at: Timestamp;
+  }
+  | { "type": "END_JOB_LIST" }
+  | {
+    "type": "SET_HANDS_OFF";
+    /**
+     * On or off.
+     */
+    on: boolean;
   }
   | { "type": "GET_NOTIFICATION_RULES" }
   | {

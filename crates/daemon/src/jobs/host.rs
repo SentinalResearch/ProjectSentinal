@@ -1,6 +1,6 @@
 //! What a Machine's Jobs learn from the Machine. Tests give their own answers.
 
-use super::room::Memory;
+use super::{room::Memory, Stop};
 use crate::{insights::MachineInsights, pty::PtyBackend, session_manager::Clock};
 use protocol::SessionId;
 use std::{
@@ -30,6 +30,11 @@ pub struct JobHost {
     /// Names of the processes a Session started that still run, given its
     /// shell's PID.
     pub leftovers: Arc<dyn Fn(SessionId, Option<u32>) -> Vec<String> + Send + Sync>,
+    /// Tells what a Session started to stop, given its shell's PID and whether
+    /// that shell still runs.
+    pub signal: Arc<dyn Fn(SessionId, Option<u32>, bool, Stop) + Send + Sync>,
+    /// Holds off idle sleep.
+    pub keep_awake: super::KeepAwake,
 }
 
 impl JobHost {
@@ -38,6 +43,7 @@ impl JobHost {
     pub fn system(clock: Clock, insights: MachineInsights, socket: String) -> Self {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
         let login_shell = shell.clone();
+        let own_socket = socket.clone();
         JobHost {
             clock,
             shell,
@@ -62,6 +68,10 @@ impl JobHost {
             }),
             free_disk: Arc::new(free_disk),
             leftovers: Arc::new(move |session, shell| leftovers(session, shell, &socket)),
+            signal: Arc::new(move |session, shell, shell_runs, stop| {
+                signal(session, shell, shell_runs, &own_socket, stop);
+            }),
+            keep_awake: Arc::new(super::awake::system),
         }
     }
 }
@@ -127,6 +137,53 @@ fn leftovers(session: SessionId, shell: Option<u32>, socket: &str) -> Vec<String
     names
 }
 
+/// Tell a Job's processes to stop. The first signal goes where Ctrl-C would
+/// go; the later ones to everything the Session started.
+fn signal(session: SessionId, shell: Option<u32>, shell_runs: bool, socket: &str, stop: Stop) {
+    use nix::{
+        sys::signal::{kill, Signal},
+        unistd::{getpgid, Pid as UnixPid},
+    };
+    let name = match stop {
+        Stop::Ask => Signal::SIGINT,
+        Stop::Insist => Signal::SIGTERM,
+        Stop::Force => Signal::SIGKILL,
+    };
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_environ(UpdateKind::Always),
+    );
+    let leader = shell.map(Pid::from_u32);
+    // Its PID is the shell's while that runs, and nobody's once it is gone.
+    let leads = leader.filter(|leader| shell_runs || system.process(*leader).is_none());
+    let ours = format!("SENTINAL_SESSION_ID={}", session.0);
+    let daemon = format!("{}={socket}", protocol::local::SOCKET_ENV);
+    let mut members: Vec<UnixPid> = system
+        .processes()
+        .values()
+        .filter(|process| process.thread_kind().is_none())
+        .filter(|process| process.pid().as_u32() != std::process::id())
+        .filter(|process| {
+            let has = |wanted: &str| process.environ().iter().any(|entry| *entry == *wanted);
+            // Both must match: a wrong guess here would end somebody's work.
+            (leads.is_some() && process.session_id() == leads) || (has(&ours) && has(&daemon))
+        })
+        .filter_map(|process| i32::try_from(process.pid().as_u32()).ok())
+        .filter(|pid| *pid > 1)
+        .map(UnixPid::from_raw)
+        .collect();
+    if stop == Stop::Ask && shell_runs {
+        let group = shell.and_then(|shell| i32::try_from(shell).ok());
+        members.retain(|pid| getpgid(Some(*pid)).is_ok_and(|of| Some(of.as_raw()) == group));
+    }
+    for pid in members {
+        // It may be gone already, which is what was wanted.
+        let _ = kill(pid, name);
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -179,6 +236,54 @@ mod tests {
         // It may still be the shell that is about to become `sleep`.
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].ends_with(&format!("(PID {sleeper})")));
+    }
+
+    #[test]
+    fn a_stop_reaches_the_shells_session_and_nothing_else() {
+        // The shell ignores INT and TERM, as a hung program may.
+        let start = |line: &str| {
+            std::process::Command::new("perl")
+                .args(["-MPOSIX", "-e", "POSIX::setsid(); $|=1; exec @ARGV"])
+                .args(["/bin/sh", "-c", line])
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        };
+        let line = "trap '' INT TERM; echo up; while :; do /bin/sleep 0.1; done";
+        let mut job = start(line);
+        let mut other = start(line);
+        for child in [&mut job, &mut other] {
+            let mut up = [0_u8; 3];
+            std::io::Read::read_exact(child.stdout.as_mut().unwrap(), &mut up).unwrap();
+        }
+        let tell = |stop| {
+            signal(
+                SessionId(u64::MAX),
+                Some(job.id()),
+                true,
+                "/run/x.sock",
+                stop,
+            )
+        };
+        tell(Stop::Ask);
+        tell(Stop::Insist);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert_eq!(job.try_wait().unwrap(), None, "it ignores both");
+        signal(
+            SessionId(u64::MAX),
+            Some(job.id()),
+            true,
+            "/run/x.sock",
+            Stop::Force,
+        );
+        let ended = job.wait().unwrap();
+        assert_eq!(
+            std::os::unix::process::ExitStatusExt::signal(&ended),
+            Some(9)
+        );
+        assert_eq!(other.try_wait().unwrap(), None);
+        other.kill().unwrap();
+        other.wait().unwrap();
     }
 
     /// The process the first test starts: it waits until it is killed.

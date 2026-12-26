@@ -2,214 +2,18 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod job_support;
+
 use daemon::{
-    audit::{AuditLog, InputSource},
-    jobs::{room::Memory, JobError, JobHost, Jobs},
+    audit::AuditLog,
+    jobs::{JobError, JobHost, Jobs},
     link_audit::LinkAudit,
     pty::FakePty,
     session_manager::{SessionManager, SessionManagerConfig},
 };
-use protocol::{
-    CodeVersion, GpuHolder, GpuUse, Job, JobId, JobSpec, JobState, MachineId, SessionId,
-    SessionState, Timestamp,
-};
-use std::{
-    path::PathBuf,
-    sync::{
-        atomic::{AtomicI64, Ordering},
-        Arc, Mutex,
-    },
-};
-use store::Store;
-
-const GB: u64 = 1 << 30;
-
-struct Setup {
-    host: JobHost,
-    jobs: Jobs,
-    sessions: SessionManager,
-    fake: Arc<FakePty>,
-    store: Arc<Store>,
-    dir: PathBuf,
-    now: Arc<AtomicI64>,
-    left: Arc<Mutex<Vec<String>>>,
-    used: Arc<Mutex<u64>>,
-}
-
-impl Drop for Setup {
-    /// The runtime waits for every PTY reader, so no fake shell may outlive its test.
-    fn drop(&mut self) {
-        for session in self.store.sessions().unwrap_or_default() {
-            let _ = self.fake.exit(session.id, 0);
-        }
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
-fn setup(name: &str) -> Setup {
-    let dir = std::env::temp_dir().join(format!("sentinal-jobs-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("work")).unwrap();
-    let store = Arc::new(Store::open_in_memory().unwrap());
-    let fake = Arc::new(FakePty::new());
-    let now = Arc::new(AtomicI64::new(1_000));
-    let clock_now = now.clone();
-    let clock = Arc::new(move || Timestamp(clock_now.load(Ordering::SeqCst)));
-    let sessions = SessionManager::with_store(
-        fake.clone(),
-        SessionManagerConfig {
-            machine_id: MachineId("m".into()),
-            data_dir: dir.join("data"),
-            scrollback_lines: 100,
-            clock: clock.clone(),
-        },
-        AuditLog::new(&dir),
-        store.clone(),
-    )
-    .unwrap();
-    let left = Arc::new(Mutex::new(Vec::new()));
-    let used = Arc::new(Mutex::new(0));
-    let (host_left, host_used) = (left.clone(), used.clone());
-    let host = JobHost {
-        clock,
-        shell: "/bin/zsh".into(),
-        home: dir.clone(),
-        search_path: Arc::new(|| Some("/bin:/usr/bin".into())),
-        memory: Arc::new(move || {
-            let used = *host_used.lock().unwrap();
-            Memory {
-                gpus: vec![GpuUse {
-                    index: 0,
-                    vram_used_bytes: used,
-                    vram_total_bytes: 24 * GB,
-                    holders: vec![GpuHolder {
-                        pid: 7,
-                        name: Some("llama-server".into()),
-                        command: None,
-                        mem_bytes: Some(used),
-                        session_id: None,
-                    }],
-                    unexplained_bytes: Some(0),
-                }],
-                ..Memory::default()
-            }
-        }),
-        free_disk: Arc::new(|_| Some(500 * GB)),
-        leftovers: Arc::new(move |_, _| host_left.lock().unwrap().clone()),
-    };
-    Setup {
-        host: host.clone(),
-        jobs: Jobs::new(
-            store.clone(),
-            sessions.clone(),
-            host.clone(),
-            LinkAudit::new(&dir, "job-audit.jsonl"),
-        ),
-        sessions,
-        fake,
-        store,
-        dir,
-        now,
-        left,
-        used,
-    }
-}
-
-fn owner() -> InputSource {
-    InputSource::address("127.0.0.1:9")
-}
-
-fn spec(name: &str) -> JobSpec {
-    JobSpec {
-        name: name.into(),
-        cwd: "~/work".into(),
-        command: "ls --private-flag | cat".into(),
-        inputs: Vec::new(),
-        after: Vec::new(),
-        gpu_memory_bytes: None,
-        proof: None,
-    }
-}
-
-impl Setup {
-    /// The Jobs as a daemon started now sees them.
-    fn jobs_again(&self) -> Jobs {
-        Jobs::new(
-            self.store.clone(),
-            self.sessions.clone(),
-            self.host.clone(),
-            LinkAudit::new(&self.dir, "job-audit.jsonl"),
-        )
-    }
-
-    async fn add(&self, spec: JobSpec) -> JobId {
-        self.jobs.add(spec, &owner()).await.unwrap();
-        self.store.jobs().unwrap().last().unwrap().id
-    }
-
-    fn shown(&self, id: JobId) -> Job {
-        let list = self.jobs.list().unwrap();
-        list.into_iter().find(|job| job.id == id).unwrap()
-    }
-
-    fn names(&self) -> Vec<String> {
-        let list = self.jobs.list().unwrap();
-        list.into_iter().map(|job| job.spec.name).collect()
-    }
-
-    /// Press start; the shell has not begun the command yet.
-    async fn press_start(&self, id: JobId) -> SessionId {
-        self.jobs.start(id, &owner()).await.unwrap();
-        assert_eq!(self.shown(id).state, JobState::Starting);
-        self.shown(id).session_id.unwrap()
-    }
-
-    /// Start, and the shell's hook reports that the command began.
-    async fn start(&self, id: JobId) -> SessionId {
-        let session = self.press_start(id).await;
-        let request = self.fake.spawn_request(session).unwrap();
-        let (_, nonce) = request
-            .env
-            .iter()
-            .find(|(key, _)| key == "SENTINAL_OSC_NONCE")
-            .unwrap();
-        let marks =
-            format!("\x1b]7420;cmd=bHM=;sentinal={nonce}\x07\x1b]133;B;sentinal={nonce}\x07");
-        self.fake.output(session, marks.as_bytes()).unwrap();
-        for _ in 0..200 {
-            if self
-                .sessions
-                .session(session)
-                .unwrap()
-                .current_command
-                .is_some()
-            {
-                self.jobs.tick().await.unwrap();
-                assert_eq!(self.shown(id).state, JobState::Running);
-                return session;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
-        panic!("the command did not begin");
-    }
-
-    /// The command ends with `code`; then the queue looks.
-    async fn end(&self, session: SessionId, code: i32) {
-        self.fake.exit(session, code).unwrap();
-        self.sessions_end(session).await;
-        self.jobs.tick().await.unwrap();
-    }
-
-    async fn sessions_end(&self, session: SessionId) {
-        for _ in 0..200 {
-            if self.sessions.session(session).unwrap().state.is_finished() {
-                return;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
-        panic!("the Session did not end");
-    }
-}
+use job_support::*;
+use protocol::{CodeVersion, JobSpec, JobState, MachineId, SessionState, Timestamp};
+use std::sync::{atomic::Ordering, Arc};
 
 #[tokio::test]
 async fn a_job_waits_until_the_owner_starts_it_and_is_done_when_it_exits_with_0() {
@@ -284,6 +88,8 @@ async fn the_proof_file_decides_whether_a_clean_exit_counts() {
     let s = setup("proof");
     let with_proof = |name: &str| JobSpec {
         proof: Some("model.bin".into()),
+        retries: None,
+        time_limit_ms: None,
         ..spec(name)
     };
     let missing = s.add(with_proof("missing")).await;

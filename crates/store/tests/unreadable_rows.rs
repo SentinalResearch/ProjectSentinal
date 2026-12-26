@@ -331,6 +331,8 @@ fn a_job_from_a_newer_release_is_skipped_not_fatal() {
             after: Vec::new(),
             gpu_memory_bytes: None,
             proof: None,
+            retries: None,
+            time_limit_ms: None,
         },
         state: JobState::Queued,
         reasons: Vec::new(),
@@ -343,6 +345,11 @@ fn a_job_from_a_newer_release_is_skipped_not_fatal() {
         started_at: None,
         ended_at: None,
         usual_ms: None,
+        fingerprint: None,
+        runs: Vec::new(),
+        list_id: None,
+        retry_at: None,
+        stopping_at: None,
     };
     for name in ["a", "b", "c"] {
         store.insert_job(&job(name)).unwrap();

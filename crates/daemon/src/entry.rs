@@ -952,7 +952,7 @@ fn spawn_pause_checks(sessions: SessionManager, insights: MachineInsights) {
     });
 }
 
-/// Notice when a started Job ends. It never starts one (J2).
+/// Notice when a started Job ends, and start the next one of an approved list.
 fn spawn_jobs(jobs: crate::jobs::Jobs) {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(2));
@@ -960,7 +960,7 @@ fn spawn_jobs(jobs: crate::jobs::Jobs) {
         loop {
             interval.tick().await;
             if let Err(error) = jobs.tick().await {
-                tracing::warn!(%error, "could not catch up with a started Job");
+                tracing::warn!(%error, "the Job queue could not take its next step");
             }
         }
     });
