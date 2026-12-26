@@ -364,6 +364,7 @@ impl SessionManager {
             })?;
         }
         let reduced = lock_session(&handle)?.capture != CaptureLevel::Full;
+        super::kept::catch_up(&handle, false);
         // A quiet screen still needs looking at: a question draws once, then waits.
         tasks::sample_screen(
             session_id,

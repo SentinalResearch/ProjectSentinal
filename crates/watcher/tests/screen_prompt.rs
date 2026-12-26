@@ -3,7 +3,7 @@
 //! shapes real agents draw (Claude Code 2.1, Mistral Vibe 3.0).
 
 use protocol::{Command, CommandId, EventKind, MachineId, PromptOption, SessionId, Timestamp};
-use watcher::{EventEngine, Observation};
+use watcher::{EventEngine, MetricsObservation, Observation, ObservationKind};
 
 fn engine(text: &str) -> EventEngine {
     let command = Command::start(
@@ -373,4 +373,97 @@ fn a_marker_past_the_offered_answers_is_not_reported() {
     );
     let mut e = engine("vibe");
     assert_eq!(marked_row(&settle(&mut e, &screen)), Some(None));
+}
+
+/// After a daemon restart (T5) the watcher is new but the question is not:
+/// it goes on waiting and does not report it, or notify, a second time.
+#[test]
+fn a_question_asked_before_a_restart_is_carried_on_not_asked_again() {
+    let mut before = engine("claude");
+    look(&mut before, 0, CLAUDE);
+    let (events, _) = look(&mut before, 1_000, CLAUDE);
+    let (prompt, _) = asked(&events).unwrap();
+
+    let mut after = engine("claude");
+    assert!(after.resume_question(Timestamp(5_000), &rows(CLAUDE), true, &prompt));
+    for at in [5_000, 7_000, 9_000] {
+        let (events, waiting) = look(&mut after, at, CLAUDE);
+        assert!(waiting && asked(&events).is_none(), "at {at}");
+    }
+    // It still ends like any question.
+    look(&mut after, 10_000, "done");
+    assert!(!look(&mut after, 12_000, "done").1);
+}
+
+#[test]
+fn a_line_question_is_carried_on_only_while_it_is_the_last_thing_on_screen() {
+    let prompt = "Delete them? [y/N]";
+    let mut after = engine("./cleanup.sh");
+    let screen = rows("Found 3 files\nDelete them? [y/N]\n\n");
+    assert!(after.resume_question(Timestamp(0), &screen, false, prompt));
+    assert!(
+        after
+            .observe(&Observation::screen(Timestamp(1), screen, false))
+            .waiting
+    );
+    assert!(
+        !after
+            .observe(&Observation::output(Timestamp(2), "removed"))
+            .waiting
+    );
+
+    // Wrapped over two rows of a narrow terminal.
+    let wrapped = rows("Delete the\nm? [y/N]");
+    assert!(engine("./cleanup.sh").resume_question(Timestamp(0), &wrapped, false, prompt));
+    // Answered or scrolled past: not a question any more.
+    let gone = rows("Delete them? [y/N] y\nremoved");
+    assert!(!engine("./cleanup.sh").resume_question(Timestamp(0), &gone, false, prompt));
+}
+
+fn quiet_for(engine: &mut EventEngine, from: i64, minutes: i64) -> bool {
+    (0..=minutes).any(|minute| {
+        engine
+            .observe(&Observation {
+                at: Timestamp(from + minute * 60_000),
+                kind: ObservationKind::MetricsSample(MetricsObservation {
+                    cpu_percent: 0.0,
+                    cpu_machine_percent: None,
+                    gpu_percent: None,
+                    ram_percent: None,
+                    vram_percent: None,
+                }),
+            })
+            .events
+            .iter()
+            .any(|event| matches!(event, EventKind::PossiblyStalled { .. }))
+    })
+}
+
+/// A menu waits for a person; that is not a program that stopped working.
+#[test]
+fn a_question_on_screen_is_never_a_stall() {
+    let mut asking = engine("claude");
+    asking.observe(&Observation::output(Timestamp(0), "working"));
+    look(&mut asking, 0, CLAUDE);
+    look(&mut asking, 1_000, CLAUDE);
+    assert!(!quiet_for(&mut asking, 1_000, 30));
+}
+
+/// After a restart the silence before it is unknown, so it does not count:
+/// otherwise every quiet terminal is reported stalled again at once.
+#[test]
+fn a_command_taken_up_after_a_restart_is_not_stalled_at_once() {
+    let command = Command::start(
+        CommandId(1),
+        SessionId(1),
+        MachineId("m".into()),
+        "python3 serve.py",
+        "/work",
+        Timestamp(0),
+    );
+    let hour = 3_600_000;
+    let mut after = EventEngine::new(None, Vec::new());
+    after.resume_command(command, Timestamp(hour));
+    assert!(!quiet_for(&mut after, hour, 5));
+    assert!(quiet_for(&mut after, hour, 30), "it still can stall later");
 }

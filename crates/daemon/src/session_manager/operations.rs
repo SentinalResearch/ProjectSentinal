@@ -168,6 +168,8 @@ impl SessionManager {
         };
         let mut interrupted = 0;
         for handle in handles {
+            // Its keeper goes on; the next daemon starts exactly here.
+            super::kept::catch_up(&handle, true);
             let live = lock_session(&handle).is_ok_and(|session| {
                 session.capture == protocol::CaptureLevel::Full
                     && !session.state.is_finished()

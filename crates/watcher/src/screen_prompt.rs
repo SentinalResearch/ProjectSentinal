@@ -76,6 +76,20 @@ impl ScreenPrompts {
         self.alternate
     }
 
+    /// Go on waiting for `prompt`, asked before the watcher was started over,
+    /// if this screen still shows it. False, and nothing changes, if not.
+    pub(crate) fn resume(&mut self, rows: &[String], alternate: bool, prompt: &str) -> bool {
+        let Some(found) = find_question(rows).filter(|found| found.question == prompt) else {
+            return false;
+        };
+        *self = ScreenPrompts {
+            current: Some(found),
+            alternate,
+            ..ScreenPrompts::default()
+        };
+        true
+    }
+
     /// Input was sent to the Session.
     pub(crate) fn input(&mut self) {
         if self.current.is_some() {

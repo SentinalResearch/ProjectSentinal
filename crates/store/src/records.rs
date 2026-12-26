@@ -138,6 +138,23 @@ impl Store {
         self.events(None, Some(after), u32::MAX)
     }
 
+    /// The newest question a Session asked, among its latest `within` Events.
+    pub fn last_question(
+        &self,
+        session: SessionId,
+        within: u32,
+    ) -> Result<Option<Event>, StoreError> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT id, session_id, command_id, at, kind_json FROM events
+             WHERE session_id=?1 ORDER BY id DESC LIMIT ?2",
+        )?;
+        let rows = statement.query_map(params![to_sql_id(session.0)?, within], event_from_row)?;
+        Ok(readable_rows(rows, "events")?
+            .into_iter()
+            .find(|event| matches!(event.kind, EventKind::WaitingForInput { .. })))
+    }
+
     /// Return a bounded Event page, optionally filtered by Session and ID.
     pub fn events(
         &self,

@@ -110,6 +110,9 @@ pub(super) struct Kept {
     frame_bytes: usize,
     checkpointed: Instant,
     changed: bool,
+    /// Whether the last read left nothing half-read, and nothing held back
+    /// from the screen.
+    at_rest: (bool, bool),
 }
 
 impl Kept {
@@ -126,6 +129,7 @@ impl Kept {
             frame_bytes: 0,
             checkpointed: long_ago,
             changed: false,
+            at_rest: (false, false),
         }
     }
 
@@ -146,10 +150,13 @@ impl Kept {
         osc_idle: bool,
         screen_clean: bool,
     ) {
+        self.at_rest = (osc_idle, screen_clean);
         if !osc_idle {
             return;
         }
-        if self.frame_bytes >= FRAME_BYTES || self.frame_opened.elapsed() >= FRAME_AGE {
+        if self.frame_bytes >= FRAME_BYTES
+            || (self.frame_bytes > 0 && self.frame_opened.elapsed() >= FRAME_AGE)
+        {
             match log.close_frame() {
                 Ok(length) => {
                     if let Err(error) = write_offset(&self.offset_path, self.offset, length) {
@@ -168,6 +175,41 @@ impl Kept {
             self.checkpointed = Instant::now();
             self.changed = false;
         }
+    }
+
+    /// Record what was read since the last frame closed, with no new read to
+    /// do it: a question is the last thing printed, so without this it would
+    /// be replayed as new output, and asked again, after every restart.
+    /// `now` does not wait for the frame's age (the daemon is stopping).
+    pub(super) fn catch_up(
+        &mut self,
+        log: &mut FramedLog,
+        screen: &crate::screen::Screen,
+        now: bool,
+    ) {
+        if self.frame_bytes == 0 && !self.changed {
+            return;
+        }
+        if now {
+            let due = Instant::now().checked_sub(CHECKPOINT_EVERY);
+            self.frame_opened = due.unwrap_or(self.frame_opened);
+            self.checkpointed = due.unwrap_or(self.checkpointed);
+        }
+        let (osc_idle, screen_clean) = self.at_rest;
+        self.settle(log, screen, osc_idle, screen_clean);
+    }
+}
+
+/// [`Kept::catch_up`] for a Session, if a keeper holds it.
+pub(super) fn catch_up(handle: &super::SessionHandle, now: bool) {
+    let mut recording = handle.recording.lock();
+    if let Some(super::recording::Recording {
+        encoder,
+        kept: Some(kept),
+        ..
+    }) = recording.as_mut()
+    {
+        kept.catch_up(encoder, &handle.screen, now);
     }
 }
 

@@ -114,6 +114,33 @@ impl EventEngine {
         engine
     }
 
+    /// Take up a Command that was already running when this engine replaced
+    /// another one (a daemon restart, T5). Its silence is counted from `now`:
+    /// how long it was quiet before is not known.
+    pub fn resume_command(&mut self, command: Command, now: Timestamp) {
+        self.observe(&Observation {
+            at: command.started_at,
+            kind: ObservationKind::CommandStarted(command),
+        });
+        self.generic.heard_at(now);
+    }
+
+    /// Carry on a question asked before this engine replaced another one (a
+    /// daemon restart, T5): it waits again without reporting it again. False
+    /// when the screen no longer shows `prompt`; it is then asked anew if it
+    /// comes back.
+    pub fn resume_question(
+        &mut self,
+        at: Timestamp,
+        rows: &[String],
+        alternate: bool,
+        prompt: &str,
+    ) -> bool {
+        self.command_active
+            && (self.screen.resume(rows, alternate, prompt)
+                || self.generic.resume_question(at, rows, prompt))
+    }
+
     /// How long earlier successful runs of the running command took (B1).
     pub fn set_history(&mut self, durations_ms: &[i64]) {
         self.estimator.set_history(durations_ms);
@@ -204,6 +231,12 @@ impl EventEngine {
                 .selected
                 .as_ref()
                 .is_some_and(|adapter| adapter.owns_prompts());
+            let asked = self.screen.waiting()
+                || self
+                    .selected
+                    .as_ref()
+                    .is_some_and(|adapter| adapter.waiting());
+            self.generic.set_asked_elsewhere(asked);
             events.extend(
                 self.generic
                     .observe(observation)

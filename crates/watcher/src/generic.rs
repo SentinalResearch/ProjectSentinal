@@ -22,6 +22,8 @@ pub struct GenericAdapter {
     last_output_at: Option<Timestamp>,
     prompt: Option<(String, Timestamp)>,
     last_metrics: Option<(f32, Option<f32>)>,
+    /// Another reader found a question, so silence is a person's turn.
+    asked_elsewhere: bool,
     state: GenericState,
 }
 
@@ -33,12 +35,46 @@ impl GenericAdapter {
             last_output_at: None,
             prompt: None,
             last_metrics: None,
+            asked_elsewhere: false,
             state: GenericState {
                 last_line: None,
                 waiting: false,
                 stalled: false,
             },
         }
+    }
+
+    /// Whether a question this adapter does not see (a menu, an agent's
+    /// dialog) is waiting for a person: that is not a stall.
+    pub(crate) fn set_asked_elsewhere(&mut self, asked: bool) {
+        self.asked_elsewhere = asked;
+    }
+
+    /// Count silence from here.
+    pub(crate) fn heard_at(&mut self, at: Timestamp) {
+        self.last_output_at = Some(at);
+    }
+
+    /// Go on waiting for a line question asked before the watcher was started
+    /// over, if it is still the last thing on this screen (wrapped or not).
+    pub(crate) fn resume_question(&mut self, at: Timestamp, rows: &[String], prompt: &str) -> bool {
+        let squeezed = |text: &str| -> String { text.split_whitespace().collect() };
+        let wanted = squeezed(prompt);
+        let mut end = String::new();
+        for row in rows.iter().rev() {
+            end.insert_str(0, &squeezed(row));
+            if end.len() >= wanted.len() {
+                break;
+            }
+        }
+        if wanted.is_empty() || !end.ends_with(&wanted) {
+            return false;
+        }
+        self.last_output_at = Some(at);
+        self.prompt = Some((prompt.to_string(), at));
+        self.state.last_line = Some(prompt.to_string());
+        self.state.waiting = true;
+        true
     }
 
     fn timers(&mut self, at: Timestamp) -> Vec<EventKind> {
@@ -55,7 +91,7 @@ impl GenericAdapter {
                 }
             }
         }
-        if !self.state.stalled && self.prompt.is_none() {
+        if !self.state.stalled && self.prompt.is_none() && !self.asked_elsewhere {
             if let (Some(last), Some((cpu, gpu))) = (self.last_output_at, self.last_metrics) {
                 let quiet = at.0.saturating_sub(last.0);
                 let quiet = u64::try_from(quiet).unwrap_or(0);

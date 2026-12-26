@@ -7,7 +7,8 @@
 use daemon::framing::{decode_terminal_frame, encode_terminal_frame};
 use futures_util::{SinkExt, StreamExt};
 use protocol::{
-    ClientRequest, DaemonMessage, Envelope, Session, SessionId, SessionOrigin, SessionState,
+    ClientRequest, DaemonMessage, Envelope, EventKind, Session, SessionId, SessionOrigin,
+    SessionState,
 };
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -17,6 +18,23 @@ use tokio_tungstenite::tungstenite::{client::IntoClientRequest, http::HeaderValu
 
 const TOKEN: &str = "keeper-restart-test-token-0123456789";
 
+/// A port nothing answers on, each given out once. It is never opened to try
+/// it: a program another test starts in that instant inherits the open socket
+/// and keeps the port from the daemon. Below 32768, so no outgoing connection
+/// is given it either.
+fn unused_port() -> u16 {
+    use std::sync::atomic::{AtomicU16, Ordering};
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    // A block of its own for each test process, so neighbours do not meet.
+    let base = 20_000 + (std::process::id() % 400) as u16 * 30;
+    loop {
+        let port = base + NEXT.fetch_add(1, Ordering::Relaxed);
+        if std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+            return port;
+        }
+    }
+}
+
 struct Daemon {
     child: Option<Child>,
     port: u16,
@@ -24,11 +42,7 @@ struct Daemon {
 
 impl Daemon {
     fn start(dir: &Path) -> Self {
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        let port = unused_port();
         let config_dir = dir.join("config");
         std::fs::create_dir_all(&config_dir).unwrap();
         std::fs::write(config_dir.join("token"), TOKEN).unwrap();
@@ -54,7 +68,7 @@ impl Daemon {
                 .count()
         });
         let log = std::fs::File::create(dir.join(format!("daemon-{starts}.log"))).unwrap();
-        let child = Command::new(env!("CARGO_BIN_EXE_sentinald"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_sentinald"))
             .env("TA_CONFIG", &config)
             .env("HOME", dir)
             .env("NO_COLOR", "1")
@@ -63,16 +77,20 @@ impl Daemon {
             .stderr(log)
             .spawn()
             .unwrap();
-        let daemon = Daemon {
-            child: Some(child),
-            port,
-        };
         let deadline = Instant::now() + Duration::from_secs(20);
         while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "the daemon exited at startup; see its log in {}",
+                dir.display()
+            );
             assert!(Instant::now() < deadline, "the daemon did not start");
             std::thread::sleep(Duration::from_millis(50));
         }
-        daemon
+        Daemon {
+            child: Some(child),
+            port,
+        }
     }
 
     /// SIGTERM, as launchd, systemd and an update stop the service; waits
@@ -195,11 +213,15 @@ async fn sessions(port: u16) -> Vec<Session> {
 }
 
 async fn create_and_attach(port: u16, dir: &Path) -> (Socket, Session) {
+    create_with(port, dir, "/bin/sh").await
+}
+
+async fn create_with(port: u16, dir: &Path, shell: &str) -> (Socket, Session) {
     let mut socket = connect(port).await;
     send(
         &mut socket,
         ClientRequest::CreateSession {
-            shell: Some("/bin/sh".into()),
+            shell: Some(shell.into()),
             cwd: Some(dir.display().to_string()),
             cols: 80,
             rows: 24,
@@ -677,6 +699,89 @@ async fn a_resumed_terminal_keeps_its_text_and_survives_a_crash() {
         assert_eq!(log.matches(text).count(), 1, "{text} once in:\n{log}");
     }
     assert!(!log.contains("late-69"), "the old shell has no say:\n{log}");
+    drop(daemon);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A question asked before a restart is still the question after it: the
+/// Session stays WAITING and the answer to the original Event (which a
+/// notification may already carry) still reaches the program.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_waiting_question_survives_a_stop_and_can_still_be_answered() {
+    question_survives("askstop", Daemon::stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_waiting_question_survives_a_crash_and_can_still_be_answered() {
+    question_survives("askcrash", |daemon| {
+        // A crash records nothing; the regular tick already did.
+        std::thread::sleep(Duration::from_secs(5));
+        daemon.crash();
+    })
+    .await;
+}
+
+async fn question_survives(name: &str, end: impl Fn(&mut Daemon)) {
+    let dir = temp_dir(name);
+    let _keepers = Keepers::of(&dir);
+    std::fs::write(
+        dir.join("line.sh"),
+        "printf 'Delete them? [y/N] '; read a; echo \"line-$a-answered\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("menu.sh"),
+        "echo 'Do you want to proceed?'; echo '\u{276f} 1. Yes'; echo '  2. No'; read a; echo \"menu-$a-answered\"\n",
+    )
+    .unwrap();
+    let mut daemon = Daemon::start(&dir);
+    let mut asked = Vec::new();
+    for script in ["line.sh", "menu.sh"] {
+        let (mut socket, session) = create_with(daemon.port, &dir, "/bin/bash").await;
+        assert!(session.kept);
+        type_line(&mut socket, session.id, &format!("sh {script}")).await;
+        let event = match expect(&mut socket, |m| {
+            matches!(m, DaemonMessage::Event { event }
+                if event.session_id == session.id
+                    && matches!(event.kind, EventKind::WaitingForInput { .. }))
+        })
+        .await
+        {
+            DaemonMessage::Event { event } => event.id,
+            _ => unreachable!(),
+        };
+        asked.push((session.id, event));
+    }
+    end(&mut daemon);
+
+    let daemon = Daemon::start(&dir);
+    // Longer than the watcher needs to look at a quiet screen again.
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let listed = sessions(daemon.port).await;
+    for (id, _) in &asked {
+        let session = listed.iter().find(|s| s.id == *id).unwrap();
+        assert_eq!(session.state, SessionState::Waiting, "{id:?} still asks");
+    }
+    let answers = [
+        (Some("y"), None, "line-y-answered"),
+        (None, Some(0), "menu--answered"),
+    ];
+    for ((id, event_id), (text, option, reply)) in asked.into_iter().zip(answers) {
+        let mut socket = connect(daemon.port).await;
+        attach(&mut socket, id).await;
+        send(
+            &mut socket,
+            ClientRequest::AnswerPrompt {
+                session_id: id,
+                event_id,
+                option,
+                text: text.map(str::to_owned),
+                submit: text.is_some(),
+            },
+        )
+        .await;
+        output_until(&mut socket, id, reply).await;
+    }
     drop(daemon);
     let _ = std::fs::remove_dir_all(dir);
 }

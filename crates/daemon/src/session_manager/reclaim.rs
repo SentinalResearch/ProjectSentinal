@@ -165,12 +165,21 @@ impl SessionManager {
                 self.inner.config.machine_id.clone(),
                 session.cwd.clone(),
                 self.inner.tracker_ids.clone(),
-                current,
+                current.clone(),
             ),
             initial_command: None,
         });
         super::failures::start(id, &handle.failures);
         rebuild_screen(&handle.screen, &claimed, redraw, &record.osc_nonce);
+        if let Some(command) = current {
+            carry_on_watching(
+                &handle,
+                &store,
+                &session,
+                command,
+                (self.inner.config.clock)(),
+            );
+        }
         if claimed.gap.is_some() {
             // Bytes are missing from the screen: a full-screen program redraws
             // on a resize to the same size.
@@ -210,6 +219,57 @@ impl SessionManager {
             Some(store),
         );
         Ok((replayed, claimed.checkpoint.is_some()))
+    }
+}
+
+/// Events looked at for the question a WAITING Session was on. While it waits
+/// a Session has few others (resource alerts).
+const QUESTION_WITHIN: u32 = 200;
+
+/// Tell the new watcher which Command is running, so its adapter is chosen and
+/// its screen is read, and carry on the question it was asking, under the Event
+/// that asked: a notification already sent still answers it.
+fn carry_on_watching(
+    handle: &super::SessionHandle,
+    store: &store::Store,
+    session: &protocol::Session,
+    command: protocol::Command,
+    now: protocol::Timestamp,
+) {
+    let Ok(mut watcher) = handle.watcher.lock() else {
+        return;
+    };
+    watcher.resume_command(command, now);
+    if session.state != protocol::SessionState::Waiting {
+        return;
+    }
+    let event = match store.last_question(session.id, QUESTION_WITHIN) {
+        Ok(Some(event)) => event,
+        Ok(None) => return,
+        Err(error) => {
+            tracing::warn!(session = session.id.0, %error, "the question asked before the restart could not be read");
+            return;
+        }
+    };
+    let protocol::EventKind::WaitingForInput {
+        prompt: Some(prompt),
+        options,
+        ..
+    } = event.kind
+    else {
+        return;
+    };
+    let Some(screen) = handle.screen.rows() else {
+        return;
+    };
+    if watcher.resume_question(now, &screen.rows, screen.alternate, &prompt) {
+        if let Ok(mut asked) = handle.asked.lock() {
+            *asked = Some(super::answer::Asked {
+                event_id: event.id,
+                prompt: Some(prompt),
+                options,
+            });
+        }
     }
 }
 
